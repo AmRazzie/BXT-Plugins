@@ -1,0 +1,58 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    outputs:
+      plugins: ${{ steps.list.outputs.plugins }}
+    steps:
+    - uses: actions/checkout@v6
+    - run: cmake -B build -A Win32
+    - run: cmake --build build --config Release -j $env:NUMBER_OF_PROCESSORS
+    - run: ctest --test-dir build -C Release --output-on-failure
+    - uses: actions/upload-artifact@v7
+      with:
+        name: all-plugins-Windows
+        path: build/bxt_plugins
+    - id: list
+      shell: bash
+      run: echo "plugins=$(ls build/bxt_plugins | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+  # Each plugin is also its own download, with its folder inside.
+  package:
+    needs: windows
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        plugin: ${{ fromJSON(needs.windows.outputs.plugins) }}
+    steps:
+    - uses: actions/download-artifact@v7
+      with:
+        name: all-plugins-Windows
+        path: all
+    - run: mkdir one && mv "all/${{ matrix.plugin }}" one/
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ matrix.plugin }}
+        path: one
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v6
+    - run: |
+        sudo dpkg --add-architecture i386
+        sudo apt-get update
+        sudo apt-get install g++-multilib ninja-build libgl-dev:i386
+    - run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    - run: cmake --build build
+    - run: ctest --test-dir build --output-on-failure
+    - uses: actions/upload-artifact@v7
+      with:
+        name: all-plugins-Linux
+        path: build/bxt_plugins
