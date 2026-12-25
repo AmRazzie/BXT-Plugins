@@ -1,0 +1,33 @@
+#pragma once
+
+#include <bxt_plugin.h>
+#include <hlsdk.hpp>
+
+#include "camera.hpp"
+
+namespace camera
+{
+	// What the camera needs from the game.
+	class BxtGame : public Camera::Game
+	{
+	public:
+		BxtGame(const bxt_api* api, bxt_plugin* plugin);
+
+		cl_entity_t* ViewModel() override;
+		cl_entity_t* LocalPlayer() override;
+		void AddVisibleEntity(int type, cl_entity_t* entity) override;
+		bool LocalServer() override;
+		bool VisibleSet(const Vec3& origin, unsigned char* player_set, std::vector<unsigned char>& out) override;
+		int CountVisible(unsigned char* player_set) override;
+		void GetViewport(int viewport[4]) override;
+		void SetScissor(const int* rectangle) override;
+		void ClearToBlack() override;
+
+		cl_enginefunc_t* Client() const;
+		edict_t* PlayerEdict() const;
+
+	private:
+		const bxt_api* const api;
+		bxt_plugin* const plugin;
+	};
+}
