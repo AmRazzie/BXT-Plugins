@@ -15,6 +15,7 @@
 #include <string>
 
 #include "game.hpp"
+#include "playback.hpp"
 #include "recording.hpp"
 #include "saved.hpp"
 
@@ -29,6 +30,7 @@ namespace
 	constexpr int MARGIN = 10;
 	constexpr float MIN_FOV = 10, MAX_FOV = 150;
 	constexpr float DEFAULT_SPEED = 320;
+	constexpr float DEFAULT_DEMO_SECONDS = 5;
 	constexpr int STOP = 1 << 5; // SND_STOP
 
 	const bxt_api* api;
@@ -38,6 +40,7 @@ namespace
 	std::unique_ptr<Camera> view;
 	std::unique_ptr<Mixer> mixer;
 	std::unique_ptr<SavedCameras> saved;
+	Playback playback;
 	std::filesystem::path folder;
 
 	struct
@@ -73,6 +76,7 @@ namespace
 	{
 		// The player's keys and mouse move the camera.
 		bool enabled = false;
+		void Demo();
 	}
 
 	void Print(const std::string& text)
@@ -94,6 +98,10 @@ namespace
 	void (__cdecl* next_R_PreDrawViewModel)();
 	void (__cdecl* next_R_DrawParticles)();
 	void (__cdecl* next_R_SetFrustum)();
+	int (__cdecl* next_Host_FilterTime)(float);
+	void (__cdecl* next_Cbuf_Execute)();
+	void (__cdecl* next_Cbuf_AddText)(const char*);
+	void (__cdecl* next_Key_Event)(int, int);
 	void (__cdecl* next_S_StartDynamicSound)(int, int, void*, float*, float, float, int, int);
 	int (__cdecl* next_AddToFullPack)(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*);
 
@@ -174,12 +182,14 @@ namespace
 	void __cdecl HUD_VidInit()
 	{
 		view->ForgetEntities();
-		if (game->PlayingDemo())
+		if (game->PlayingDemo()) {
 			mixer->Reset();
-		else
+			playback.NewLevel();
+		} else {
 			mixer->Restart();
-		// A new map or a loaded save, where the player has to be able to move.
-		control::enabled = false;
+			// A new map or a loaded save, where the player has to be able to move.
+			control::enabled = false;
+		}
 		next_HUD_VidInit();
 	}
 
@@ -189,7 +199,7 @@ namespace
 		view->EndFrame();
 		// While there's a video, the picture in the corner is a copy of it.
 		int rectangle[4];
-		if (recording->Active() && view->CornerRectangle(rectangle))
+		if (recording->Active() && !game->video_waits && view->CornerRectangle(rectangle))
 			recording->DrawPicture(rectangle, Camera::BORDER);
 		next_HUD_Redraw(time, intermission);
 	}
@@ -198,6 +208,7 @@ namespace
 	{
 		// Also if there was no HUD.
 		view->EndFrame();
+		control::Demo();
 		next_HUD_Frame(time);
 	}
 
@@ -438,6 +449,9 @@ namespace
 	void __cdecl S_StartDynamicSound(int entity, int channel, void* sound, float* origin, float volume, float attenuation,
 		int flags, int pitch)
 	{
+		// All sounds on the way at once would be loud.
+		if (playback.Moving() && !(flags & STOP))
+			return;
 		next_S_StartDynamicSound(entity, channel, sound, origin, volume, attenuation, flags, pitch);
 
 		// The first thing in there is the name. Negative channels are for the sounds of menus.
@@ -507,27 +521,51 @@ namespace
 			placed.origin.z += (forward[2] * cmd.forwardmove + right[2] * cmd.sidemove + vertical) * time;
 		}
 
+		void Fly(cl_enginefunc_t& client, Placed& placed, float frame_time, usercmd_t* cmd)
+		{
+			// The game turns the camera as if it was the player, with the same sensitivity and limits.
+			auto& angles = placed.angles;
+			float player[3], turned[] = { angles.x, angles.y, 0 };
+			client.GetViewAngles(player);
+			client.SetViewAngles(turned);
+			original(frame_time, cmd, 1);
+			client.GetViewAngles(turned);
+			client.SetViewAngles(player);
+			angles = { turned[0], turned[1], 0 };
+			Move(placed, *cmd, frame_time);
+		}
+
+		// The engine doesn't ask for the player's keys while a demo plays, so this does. It uses the real time, because
+		// the demo can be paused.
+		void Demo()
+		{
+			static double last = 0;
+			const double now = Now();
+			const auto frame_time = static_cast<float>(std::min(now - last, 0.1));
+			last = now;
+			const auto client = game->Client();
+			if (!enabled || !original || !client || !game->PlayingDemo())
+				return;
+			const auto placed = cameras.find(Map());
+			usercmd_t cmd = {};
+			if (placed != cameras.end())
+				Fly(*client, placed->second, frame_time, &cmd);
+		}
+
 		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active)
 		{
 			const auto client = game->Client();
 			const auto placed = enabled && active && client ? cameras.find(Map()) : cameras.end();
-			if (placed == cameras.end()) {
+			if (placed == cameras.end() || game->PlayingDemo()) {
 				original(frame_time, cmd, active);
 				if (!enabled)
 					player_buttons = cmd->buttons;
 				return;
 			}
 
-			// The game turns the camera as if it was the player, with the same sensitivity and limits.
-			auto& angles = placed->second.angles;
-			float player[3], turned[] = { angles.x, angles.y, 0 };
+			float player[3];
 			client->GetViewAngles(player);
-			client->SetViewAngles(turned);
-			original(frame_time, cmd, active);
-			client->GetViewAngles(turned);
-			client->SetViewAngles(player);
-			angles = { turned[0], turned[1], 0 };
-			Move(placed->second, *cmd, frame_time);
+			Fly(*client, placed->second, frame_time, cmd);
 
 			// The player stands still, and keeps ducking if they did before.
 			for (int i = 0; i < 3; ++i)
@@ -538,6 +576,176 @@ namespace
 			cmd->weaponselect = 0;
 		}
 	}
+
+	namespace demo
+	{
+		std::string name; // For starting it again.
+
+		double* clock = nullptr; // The engine's time, see ClockFinder.
+		// The engine's time is behind the real one by this, only while it draws a frame.
+		double behind = 0;
+		bool changed = false;
+		double last_time = 0;
+
+		Playback::State State()
+		{
+			Playback::State state;
+			const auto client = game->Client();
+			state.playing = game->PlayingDemo();
+			if (!state.playing)
+				return state;
+			const auto player = client->GetLocalPlayer();
+			state.time = client->GetClientTime();
+			state.ready = player && player->curstate.messagenum > 0 && state.time > 0;
+			return state;
+		}
+
+		// The start of the function. Bunnymod XT moves the first instructions somewhere else, with a jump to the rest.
+		std::vector<uint8_t> Code(uintptr_t function, uintptr_t engine, size_t engine_size)
+		{
+			std::vector<uint8_t> code;
+			const auto add = [&](uintptr_t address, size_t size) {
+				uint8_t bytes[16];
+				for (size_t i = 0; i < size; i += sizeof(bytes)) {
+					if (!api->read_memory(plugin, reinterpret_cast<void*>(address + i), bytes, sizeof(bytes)))
+						return;
+					code.insert(code.end(), bytes, bytes + sizeof(bytes));
+				}
+			};
+			add(function, 32);
+			for (size_t i = 5; i + 5 <= code.size(); ++i) {
+				int32_t distance;
+				std::memcpy(&distance, &code[i + 1], 4);
+				const uintptr_t target = function + i + 5 + distance;
+				if (code[i] == 0xE9 && target >= engine && target < engine + engine_size) {
+					code.resize(i);
+					add(target, 640);
+					return code;
+				}
+			}
+			code.clear();
+			add(function, 640);
+			return code;
+		}
+
+		void FindClock(float passed, int& result)
+		{
+			static ClockFinder finder([](uintptr_t address, void* out, size_t size) {
+				return api->read_memory(plugin, reinterpret_cast<void*>(address), out, size) != 0;
+			});
+			if (!finder.Started()) {
+				size_t size = 0;
+				const auto engine = reinterpret_cast<uintptr_t>(api->module(plugin, "engine", &size));
+				const auto function = reinterpret_cast<uintptr_t>(api->game_function(plugin, "engine:Host_FilterTime"));
+				if (engine && function)
+					finder.Start(Code(function, engine, size), engine, size);
+			}
+			finder.Before();
+			result = next_Host_FilterTime(passed);
+			clock = reinterpret_cast<double*>(finder.After(passed));
+			if (clock)
+				last_time = *clock;
+		}
+
+		// How far a demo is depends on the engine's time. So for a pause that time stands still in every frame, and the
+		// real one continues when the engine checks if it's time for the next frame.
+		int __cdecl Host_FilterTime(float passed)
+		{
+			int run = 0;
+			if (!clock) {
+				FindClock(passed, run);
+				return run;
+			}
+			if (changed)
+				*clock += behind;
+			changed = false;
+			run = next_Host_FilterTime(passed);
+			if (!run)
+				return run;
+
+			const double time = *clock;
+			const double real = std::min(std::max(time - last_time, 0.0), 1.0);
+			last_time = time;
+			const auto state = State();
+			const bool moving = playback.Moving();
+			const double wanted = playback.Step(real, state);
+			if (moving && !playback.Moving())
+				mixer->Restart();
+			game->video_waits = playback.Paused() || playback.Moving();
+			if (!state.playing && !playback.Moving()) {
+				// The time shouldn't go back for the engine after a demo.
+				if (behind < 0) {
+					*clock -= behind;
+					last_time = *clock;
+				}
+				behind = 0;
+				return run;
+			}
+			behind += real - wanted;
+			*clock = time - behind;
+			changed = true;
+			if (wanted != real)
+				if (const auto frame_time = static_cast<double*>(api->get_interface(plugin, "engine:host_frametime")))
+					*frame_time = std::max(wanted, 0.00001); // The engine may divide by it.
+			return run;
+		}
+
+		void Started(const std::string& new_name)
+		{
+			name = new_name;
+			playback.NewDemo();
+		}
+
+		void __cdecl Cbuf_AddText(const char* text)
+		{
+			const std::string command = text ? text : "";
+			if (command.compare(0, 9, "playdemo ") == 0) {
+				const auto start = command.find_first_not_of(" \t\"", 9);
+				const auto end = command.find_first_of(" \t\";\r\n", start);
+				if (start != std::string::npos)
+					Started(command.substr(start, end == std::string::npos ? end : end - start));
+			}
+			next_Cbuf_AddText(text);
+		}
+
+		// The name of the demo, if that was the last command.
+		std::string LastCommand()
+		{
+			const auto client = game->Client();
+			if (!client || !client->Cmd_Argc || client->Cmd_Argc() < 2)
+				return "";
+			const std::string command = client->Cmd_Argv(0);
+			return command == "playdemo" ? client->Cmd_Argv(1) : "";
+		}
+
+		void __cdecl Cbuf_Execute()
+		{
+			next_Cbuf_Execute();
+			// For the ways that don't use Cbuf_AddText().
+			const auto last = LastCommand();
+			if (!last.empty())
+				name = last;
+		}
+
+		// Without this, the engine opens the menu for every key while a demo plays. bxt_allow_keypresses_in_demo does
+		// the same, but then the player would have to know about it.
+		void __cdecl Key_Event(int key, int down)
+		{
+			const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback"));
+			if (!playing || !*playing || !game->PlayingDemo()) {
+				next_Key_Event(key, down);
+				return;
+			}
+			const int value = *playing;
+			*playing = 0;
+			next_Key_Event(key, down);
+			*playing = value;
+		}
+	}
+	using demo::Host_FilterTime;
+	using demo::Cbuf_Execute;
+	using demo::Cbuf_AddText;
+	using demo::Key_Event;
 
 	struct ClientHook
 	{
@@ -615,6 +823,10 @@ namespace
 		FUNCTION("engine", R_PreDrawViewModel, nullptr),
 		FUNCTION("engine", R_DrawParticles, nullptr),
 		FUNCTION("engine", R_SetFrustum, "bxt_camera_fov doesn't work"),
+		FUNCTION("engine", Host_FilterTime, "demos can't be paused and moved"),
+		FUNCTION("engine", Cbuf_Execute, nullptr),
+		FUNCTION("engine", Cbuf_AddText, nullptr),
+		FUNCTION("engine", Key_Event, "keys open the menu while a demo plays"),
 		FUNCTION("engine", S_StartDynamicSound, "videos of demos only have sounds if bxt_camera_demo_everything was on"),
 		FUNCTION("server", AddToFullPack, "there are no far entities"),
 	};
@@ -731,6 +943,57 @@ namespace
 	void BXT_CALL ZoomOutCommand(bxt_plugin*, int, const char* const*, void*)
 	{
 		Zoom(1);
+	}
+
+	// Returns false and says why if there's no demo that can be controlled.
+	bool HasDemo()
+	{
+		if (!game->PlayingDemo()) {
+			Print("This only works while a demo plays.");
+			return false;
+		}
+		if (!demo::clock) {
+			Print("The time of this game wasn't found, so demos can't be paused and moved.");
+			return false;
+		}
+		return true;
+	}
+
+	void BXT_CALL DemoPauseCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		if (HasDemo())
+			playback.Pause();
+	}
+
+	void MoveDemo(int argc, const char* const* argv, float direction, const char* usage)
+	{
+		float seconds = DEFAULT_DEMO_SECONDS;
+		if (argc > 0) {
+			char* end;
+			seconds = std::strtof(argv[0], &end);
+			if (argc > 1 || end == argv[0] || *end || !(seconds > 0) || seconds > 100000) {
+				Print(usage);
+				return;
+			}
+		}
+		if (!HasDemo())
+			return;
+		if (direction < 0 && demo::name.empty()) {
+			Print("To go back, start the demo with playdemo <name>.");
+			return;
+		}
+		if (playback.Move(seconds * direction, demo::State()))
+			api->run(plugin, ("playdemo \"" + demo::name + "\"").c_str());
+	}
+
+	void BXT_CALL DemoForwardCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+	{
+		MoveDemo(argc, argv, 1, "Usage: bxt_camera_demo_forward [seconds]");
+	}
+
+	void BXT_CALL DemoBackCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+	{
+		MoveDemo(argc, argv, -1, "Usage: bxt_camera_demo_back [seconds]");
 	}
 
 	void StopControl()
@@ -888,9 +1151,12 @@ namespace
 	{
 		bxt_screen screen;
 		api->screen(plugin, &screen);
+		if (playback.Moving() || playback.Paused())
+			api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
+				playback.Moving() ? "Moving in the demo" : "The demo is paused", nullptr);
 		const bool show = Enabled(cvars.show);
 		const auto placed = show || recording->Active() ? cameras.find(Map()) : cameras.end();
-		if (!show || placed == cameras.end())
+		if ((!show || placed == cameras.end()) && !playback.Moving())
 			StopControl();
 		if (placed == cameras.end()) {
 			view->Set(nullptr);
@@ -982,6 +1248,10 @@ namespace
 	{
 		StopRecording();
 		control::enabled = false;
+		if (demo::changed && demo::behind > 0)
+			*demo::clock += demo::behind;
+		demo::changed = false;
+		demo::behind = 0;
 		view->Set(nullptr);
 		view->EndFrame();
 		// The engine can keep this from the last view, and then it wouldn't draw the player's view anymore.
@@ -1028,6 +1298,9 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !api->command(plugin, "bxt_camera_zoom_in", ZoomInCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_zoom_out", ZoomOutCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_control", ControlCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_demo_pause", DemoPauseCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_demo_forward", DemoForwardCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_demo_back", DemoBackCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_save", SaveCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_load", LoadCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_record", RecordCommand, nullptr))

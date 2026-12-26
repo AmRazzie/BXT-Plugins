@@ -17,6 +17,8 @@ If you have the older camera with a `main.lua`, delete that file. A plugin can't
 | `bxt_camera_zoom_in`, `bxt_camera_zoom_out` | Zooms in and out by one step. |
 | `bxt_camera_save <name>` | Saves the camera's position, angles and zoom. Saving with the same name again replaces it. |
 | `bxt_camera_load <name>` | Puts the camera where it was saved. Without a name, it lists the saved cameras of the map. |
+| `bxt_camera_demo_pause` | Pauses a demo while it plays, or continues it. |
+| `bxt_camera_demo_forward [seconds]`, `bxt_camera_demo_back [seconds]` | Goes forward or back in a demo, by 5 seconds without a number. |
 | `bxt_camera_record [name]` | Records the camera's view to a video. Use it again to stop. |
 
 Every map has its own camera. It stays when you load a save or come back to the map, until you close the game or reload the plugin. Save it to keep it for longer.
@@ -55,7 +57,22 @@ The videos are MP4 files in the `videos` folder of the plugin. Without a name, t
 
 A demo only has what the game sent to you while you recorded it, and nothing can add the rest later. Turn on `bxt_camera_demo_everything 1` before you record a demo, and it has the monsters, objects, effects and sounds of the whole level. When you play the demo, you can place the camera anywhere. You don't need a camera while you record.
 
-- It only does something while a demo is recorded. Your own view doesn't change, but the demos are bigger.
+While a demo plays, you can also fly the camera with `bxt_camera_control`, and move in the demo:
+
+```
+bind SPACE "bxt_camera_demo_pause"
+bind RIGHTARROW "bxt_camera_demo_forward"
+bind LEFTARROW "bxt_camera_demo_back 10"
+```
+
+- The camera can still move while the demo is paused. Jump and duck also move it, so choose other keys than these if you control the camera with them.
+- To go back, the demo starts again and quickly goes to the right place, so it loads the level again and takes longer in long demos. Start the demo with `playdemo <name>` for this.
+- A video that you record waits while the demo is paused or moves to another place.
+- Your keys work while a demo plays, instead of opening the menu.
+
+About recording demos:
+
+- `bxt_camera_demo_everything` only does something while a demo is recorded. Your own view doesn't change, but the demos are bigger.
 - The game can only send 256 entities at once. What's near you comes first, then what's near the camera, and then the rest. In levels with more, some far ones are missing.
 - At the start of the demo and after loading, it takes a moment until all of them are there.
 - You only hear the far sounds in the videos you record from the demo, not while you play it.

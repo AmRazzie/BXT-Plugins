@@ -15,6 +15,7 @@
 
 #include "camera.hpp"
 #include "camera_fakes.hpp"
+#include "playback.hpp"
 #include "recording.hpp"
 #include "saved.hpp"
 #include "sound.hpp"
@@ -327,7 +328,7 @@ extern "C" {
 // A game and a Bunnymod XT without anything in them.
 struct Fake
 {
-	std::string console;
+	std::string console, ran;
 	std::map<std::string, std::string> cvars;
 	std::map<std::string, bxt_command_fn> commands;
 	std::map<int, bxt_event_fn> events;
@@ -397,7 +398,42 @@ static void __cdecl GameEffects(double, double, double, TEMPENTITY**, TEMPENTITY
 	seen_effects += add(&fake.entities[9]);
 }
 
-static ref_params_t params;
+// The memory of the engine, with the parameters and its time.
+static struct
+{
+	ref_params_t params;
+	double other_time, time;
+} engine;
+static auto& params = engine.params;
+static double frame_time;
+static int demo_playing;
+// The time of the first and the next packet in the demo, and where the demo started.
+static double demo_start = 100, demo_begins, client_time;
+static bool filter_runs = true;
+static int __cdecl GameFilterTime(float passed)
+{
+	engine.time += passed;
+	engine.other_time += passed * 2;
+	frame_time = passed;
+	return filter_runs;
+}
+static void __cdecl GameExecute() {}
+static void __cdecl GameAddText(const char*) {}
+static int key_saw_demo = -1;
+static void __cdecl GameKey(int, int) { key_saw_demo = demo_playing; }
+static std::vector<uint8_t> FilterCode()
+{
+	std::vector<uint8_t> code(700, 0x90);
+	const auto put = [&](size_t at, const void* address) {
+		const auto value = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(address));
+		std::memcpy(&code[at], &value, 4);
+	};
+	put(3, &engine.params);
+	put(21, &engine.other_time);
+	put(50, &engine.time);
+	put(77, &engine.time);
+	return code;
+}
 
 // Turns by 5 degrees each time, and the player holds the keys below.
 static usercmd_t keys;
@@ -467,13 +503,15 @@ static bxt_api MakeApi()
 		if (name == "globals") return &fake.globals;
 		if (name == "edicts") return fake.edicts.data();
 		if (name == "player") return &fake.edicts[1];
+		if (name == "engine:host_frametime") return &frame_time;
+		if (name == "engine:demoplayback") return &demo_playing;
 		if (name == "engine:scr_fov_value") return &fake.fov;
 		return nullptr;
 	};
 	// The parameters are the only thing in the engine here.
 	api.module = [](bxt_plugin*, const char*, size_t* size) -> void* {
-		*size = sizeof(ref_params_t);
-		return &params;
+		*size = sizeof(engine);
+		return &engine;
 	};
 	api.symbol = [](bxt_plugin*, const char*, const char* name) -> void* {
 		if (std::string(name) == "HUD_TempEntUpdate") return reinterpret_cast<void*>(GameEffects);
@@ -494,7 +532,11 @@ static bxt_api MakeApi()
 		*next = fake.functions[name];
 		return 1;
 	};
-	api.game_function = [](bxt_plugin*, const char* name) { return fake.functions[name]; };
+	api.run = [](bxt_plugin*, const char* command) { fake.ran = command; };
+	api.game_function = [](bxt_plugin*, const char* name) -> void* {
+		static auto code = FilterCode();
+		return std::string(name) == "engine:Host_FilterTime" ? code.data() : fake.functions[name];
+	};
 	return api;
 }
 
@@ -553,7 +595,8 @@ static void TestPlugin()
 	fake.client.GetViewModel = [] { return &fake.entities[2]; };
 	fake.client.GetEntityByIndex = [](int index) { return &fake.entities[index]; };
 	fake.client.CL_CreateVisibleEntity = [](int, cl_entity_t* entity) { fake.visible.push_back(entity); return 1; };
-	fake.demo.IsPlayingback = [] { return 0; };
+	fake.demo.IsPlayingback = [] { return demo_playing; };
+	fake.client.GetClientTime = [] { return static_cast<float>(client_time); };
 	fake.demo.IsRecording = [] { return static_cast<int>(fake.recording_demo); };
 	fake.server.pfnMessageBegin = GameMessageBegin;
 	fake.server.pfnEmitSound = GameEmitSound;
@@ -574,6 +617,10 @@ static void TestPlugin()
 	};
 	fake.client.COM_FreeFile = [](void* data) { delete[] static_cast<byte*>(data); };
 	add("engine:S_StartDynamicSound", GameStartSound);
+	add("engine:Host_FilterTime", GameFilterTime);
+	add("engine:Cbuf_Execute", GameExecute);
+	add("engine:Cbuf_AddText", GameAddText);
+	add("engine:Key_Event", GameKey);
 	fake.client.pDemoAPI = &fake.demo;
 	fake.globals.maxEntities = 20;
 	fake.server.pfnSetFatPVS = [](float*) { std::fill(player_pvs, player_pvs + 4, static_cast<unsigned char>(0xff)); return player_pvs; };
@@ -584,7 +631,7 @@ static void TestPlugin()
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
 	static const auto api = MakeApi();
 	CHECK(bxt_plugin_main(&api, nullptr));
-	CHECK(fake.detours.size() == 15);
+	CHECK(fake.detours.size() == 19);
 
 	// Nothing changes without a camera.
 	CHECK(DrawFrame() == 1 && weapons == 1 && particles == 1 && triangles == 1 && seen_fov == 90);
@@ -768,6 +815,186 @@ static void TestControl()
 	Detour<void __cdecl()>("client:HUD_VidInit")();
 	move(0.1f, &cmd, 1);
 	CHECK(cmd.buttons == IN_JUMP);
+}
+
+static void TestClockFinder()
+{
+	double values[4] = { 1, 1, 1, 1 };
+	const auto engine_start = reinterpret_cast<uintptr_t>(values);
+	std::vector<uint8_t> code(30, 0xCC);
+	for (int i = 0; i < 4; ++i) {
+		const auto address = static_cast<uint32_t>(engine_start + 8 * i);
+		std::memcpy(&code[1 + 7 * i], &address, 4);
+	}
+	bool readable = true;
+	ClockFinder finder([&](uintptr_t address, void* out, size_t size) {
+		std::memcpy(out, reinterpret_cast<void*>(address), size);
+		return readable;
+	});
+	finder.Before();
+	CHECK(finder.After(0.01f) == 0);
+	finder.Start(code, engine_start, sizeof(values));
+	const auto run = [&](int frames, bool good) {
+		uintptr_t found = 0;
+		for (int i = 0; i < frames && !found; ++i) {
+			finder.Before();
+			values[2] += good ? 0.01f : 0.5;
+			values[1] += i % 2 ? 0.01f : 0;
+			found = finder.After(0.01f);
+		}
+		return found;
+	};
+	CHECK(!run(5, true) && !run(20, false));
+	readable = false;
+	CHECK(!run(20, true));
+	readable = true;
+	CHECK(run(20, true) == engine_start + 16);
+}
+
+// Plays a demo in the fake engine, which reads packets when the engine's time is right.
+static void DemoFrame(float passed = 0.01f, int loading = 0)
+{
+	Detour<int __cdecl(float)>("engine:Host_FilterTime")(passed);
+	if (demo_playing && !loading) {
+		client_time = demo_start + engine.time - demo_begins;
+		fake.entities[1].curstate.messagenum = 1;
+	}
+	DrawFrame();
+}
+
+static void StartDemo()
+{
+	demo_playing = 1;
+	client_time = 0;
+	fake.entities[1].curstate.messagenum = 0;
+	DemoFrame(0.01f, 1);
+	Detour<void __cdecl()>("client:HUD_VidInit")();
+	demo_begins = engine.time;
+}
+
+static void TestPlayback()
+{
+	DrawFrame();
+	Command("bxt_camera_demo_pause");
+	CHECK(Printed("This only works while a demo plays."));
+	for (int i = 0; i < 20; ++i)
+		DemoFrame();
+	const auto add_text = Detour<void __cdecl(const char*)>("engine:Cbuf_AddText");
+	add_text("playdemo \"my demo\"\n");
+	add_text("playdemo test\n");
+	StartDemo();
+	const auto is = [](double time) { return std::abs(client_time - time) < 0.02; };
+	for (int i = 0; i < 1000; ++i)
+		DemoFrame();
+	CHECK(is(110));
+
+	// Keys work.
+	Detour<void __cdecl(int, int)>("engine:Key_Event")(1, 1);
+	CHECK(key_saw_demo == 0 && demo_playing == 1);
+
+	// The camera flies while the demo is paused, and the engine's time stands still.
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	fake.angles[1] = 20;
+	keys = {};
+	keys.forwardmove = 1000;
+	Command("bxt_camera_control");
+	Command("bxt_camera_demo_pause");
+	fake.drawn.clear();
+	const auto start_time = engine.time;
+	for (int i = 0; i < 100; ++i) {
+		DemoFrame();
+		CHECK(frame_time > 0 && frame_time < 0.0001);
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	DemoFrame();
+	CHECK(is(110) && std::abs(engine.time - start_time) < 0.0001);
+	CHECK(fake.drawn.find("The demo is paused") != std::string::npos && fake.angles[1] == 20);
+	fake.console.clear();
+	Command("bxt_camera_control");
+	CHECK(!Printed("bxt_camera_set 0.00 0.00 0.00") && Printed("bxt_camera_set"));
+
+	// Forward, and still paused after.
+	Command("bxt_camera_demo_forward");
+	Command("bxt_camera_demo_forward", { "20" });
+	int frames = 0;
+	for (; frames < 1000 && !is(135); ++frames)
+		DemoFrame();
+	CHECK(frames < 150);
+	DemoFrame();
+	DemoFrame();
+	CHECK(is(135));
+	Command("bxt_camera_demo_pause");
+	for (int i = 0; i < 100; ++i)
+		DemoFrame();
+	CHECK(is(136) && std::abs(frame_time - 0.01) < 0.0001);
+
+	// Back starts the demo again.
+	Command("bxt_camera_control");
+	Command("bxt_camera_demo_back", { "20" });
+	CHECK(fake.ran == "playdemo \"test\"");
+	add_text(fake.ran.c_str());
+	StartDemo();
+	for (frames = 0; frames < 1000 && client_time < 116; ++frames)
+		DemoFrame();
+	CHECK(frames < 150 && client_time < 116.2);
+	fake.drawn.clear();
+	DemoFrame();
+	CHECK(fake.drawn.find("Moving") == std::string::npos && fake.drawn.find("Controlling the camera") != std::string::npos);
+	Command("bxt_camera_control");
+	// To the start, and wrong values.
+	fake.ran.clear();
+	Command("bxt_camera_demo_back", { "500" });
+	add_text(fake.ran.c_str());
+	StartDemo();
+	for (int i = 0; i < 20; ++i)
+		DemoFrame();
+	CHECK(client_time < 100.5);
+	for (const auto text : { "0", "-1", "nan", "x" }) {
+		fake.console.clear();
+		Command("bxt_camera_demo_back", { text });
+		CHECK(Printed("Usage: bxt_camera_demo_back"));
+	}
+
+	// The next level, and back to the one before.
+	for (int i = 0; i < 300; ++i)
+		DemoFrame();
+	StartDemo();
+	for (int i = 0; i < 300; ++i)
+		DemoFrame();
+	fake.ran.clear();
+	Command("bxt_camera_demo_back", { "1" });
+	CHECK(!fake.ran.empty());
+	StartDemo();
+	for (int i = 0; i < 10; ++i)
+		DemoFrame();
+	CHECK(client_time > 110);
+	StartDemo();
+	for (int i = 0; i < 40; ++i)
+		DemoFrame();
+	CHECK(client_time > 101.9 && client_time < 102.4);
+
+	// Another demo isn't paused, and after it the engine's time never goes back.
+	Command("bxt_camera_demo_pause");
+	DemoFrame();
+	add_text("playdemo other");
+	StartDemo();
+	for (int i = 0; i < 100; ++i)
+		DemoFrame();
+	CHECK(is(101));
+	Command("bxt_camera_demo_forward", { "50" });
+	for (int i = 0; i < 200; ++i)
+		DemoFrame();
+	const auto time = engine.time;
+	demo_playing = 0;
+	DemoFrame();
+	CHECK(engine.time > time);
+	const auto after = engine.time;
+	DemoFrame();
+	CHECK(std::abs(engine.time - after - 0.01) < 0.0001);
+	fake.console.clear();
+	keys = {};
+	fake.angles[0] = 10;
+	fake.angles[1] = 20;
 }
 
 static void TestSaved(const std::filesystem::path& file)
@@ -1209,6 +1436,8 @@ int main(int, char** argv)
 	TestZoom();
 	TestControl();
 	TestDemo();
+	TestClockFinder();
+	TestPlayback();
 	TestVideo();
 	TestSound();
 	TestGameSounds();

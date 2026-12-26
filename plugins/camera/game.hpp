@@ -22,11 +22,13 @@ namespace camera
 		bool VisibleSet(const Vec3& origin, unsigned char* player_set, std::vector<unsigned char>& out) override;
 		bool RecordingDemo() override;
 		bool PlayingDemo();
+		// While a demo is paused or goes somewhere else.
+		bool video_waits = false;
 		int CountVisible(unsigned char* player_set) override;
 		void GetViewport(int viewport[4]) override;
 		void SetScissor(const int* rectangle) override;
 		void ClearToBlack() override;
-		Picture NextPicture(double seconds) override { return recording.Next(seconds); }
+		Picture NextPicture(double seconds) override { return video_waits ? Picture::CORNER : recording.Next(seconds); }
 		bool BeginVideoPicture(const int window[4]) override { return recording.Begin(window); }
 		bool LoadFile(const std::string& path, std::vector<uint8_t>& file) override;
 		bool EntityOrigin(int entity, Vec3& origin) override;
