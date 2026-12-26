@@ -1,6 +1,6 @@
 # BXT-Plugins
 
-Plugins for [Bunnymod XT with plugins](https://github.com/AmRazzie/BXT-Stuff/tree/plugin-system). There are two kinds:
+Plugins for [BunnymodXT-Plugin](https://github.com/AmRazzie/BunnymodXT-Plugin/tree/plugin-system). There are two kinds:
 
 - **Luau plugins** are scripts. They are easy to make, work in every version of the game, and can't use your files or start programs.
 - **DLL plugins** are compiled programs. They can change anything in the game.
@@ -16,10 +16,10 @@ Plugins for [Bunnymod XT with plugins](https://github.com/AmRazzie/BXT-Stuff/tre
 
 ## Installing
 
-1. Copy the plugin's folder to `bxt_plugins` next to `BunnymodXT.dll`. For DLL plugins you need the compiled folder, not the one with the code.
+1. Copy the plugin's folder to `bxt_plugins` next to `BunnymodXT-Plugin.dll`. For DLL plugins you need the compiled folder, not the one with the code.
 2. Run `bxt_plugins_enable 1` in the console.
 
-The compiled plugins are under Artifacts in the latest run on the [Actions](https://github.com/AmRazzie/BXT-Plugins/actions) page, each as its own download. The commands for managing plugins are in the [plugin system's guide](https://github.com/AmRazzie/BXT-Stuff/blob/plugin-system/plugins/README.md#using-plugins).
+The compiled plugins are under Artifacts in the latest run on the [Actions](https://github.com/AmRazzie/BXT-Plugins/actions) page, each as its own download. The commands for managing plugins are in the [plugin system's guide](https://github.com/AmRazzie/BunnymodXT-Plugin/blob/plugin-system/plugins/README.md#using-plugins).
 
 **Only use plugins from people you trust**, especially DLL plugins, which have full access to your computer.
 

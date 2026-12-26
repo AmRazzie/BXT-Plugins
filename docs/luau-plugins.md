@@ -6,7 +6,7 @@ If you need something that isn't on this page, such as changing how the game dra
 
 ## Getting started
 
-1. Copy [`examples/luau-example`](../examples/luau-example) to `bxt_plugins` next to `BunnymodXT.dll`, and give the folder a new name. It can have letters, digits, `-` and `_`.
+1. Copy [`examples/luau-example`](../examples/luau-example) to `bxt_plugins` next to `BunnymodXT-Plugin.dll`, and give the folder a new name. It can have letters, digits, `-` and `_`.
 2. Change the names of the commands and variables in `main.lua`, because two plugins can't use the same ones.
 3. Run `bxt_plugins_enable 1` in the console, and `bxt_plugin_load <name>` after each change. You don't need to restart the game.
 
