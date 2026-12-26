@@ -1,0 +1,5 @@
+{
+	"version": "0.4",
+	"description": "Shows the fastest bunnyhops through your checkpoints to the end of the level, and how good your strafes and jumps are.",
+	"api": 1
+}
