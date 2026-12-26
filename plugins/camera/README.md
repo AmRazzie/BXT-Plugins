@@ -58,7 +58,7 @@ A demo only has what the game sent to you while you recorded it, and nothing can
 - It only does something while a demo is recorded. Your own view doesn't change, but the demos are bigger.
 - The game can only send 256 entities at once. What's near you comes first, then what's near the camera, and then the rest. In levels with more, some far ones are missing.
 - At the start of the demo and after loading, it takes a moment until all of them are there.
-- Sounds that play all the time, such as machines in the background, aren't in the videos you record from a demo.
+- You only hear the far sounds in the videos you record from the demo, not while you play it.
 - On Linux, some far effects and sounds are missing.
 - Without it, a demo has what's near you, and near the camera if it was placed.
 

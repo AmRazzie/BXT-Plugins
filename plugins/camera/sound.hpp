@@ -50,6 +50,11 @@ namespace camera
 		int flags = 0, pitch = 100;
 	};
 
+	// A sound as data in a demo, or without a sound, the start of all of them.
+	std::vector<unsigned char> PackSound(const SoundStart* sound);
+	enum class PackedSound { OTHER, START, SOUND };
+	PackedSound UnpackSound(const unsigned char* data, int size, SoundStart& sound);
+
 	// Plays the game's sounds again, but as they would be heard from the camera. The player's own sound doesn't change.
 	class Mixer
 	{
@@ -77,6 +82,9 @@ namespace camera
 		void End();
 		// The sounds of the last map are over.
 		void Reset();
+
+		// The ones that repeat, see above.
+		const std::vector<SoundStart>& Remembered() const { return remembered; }
 
 		// Adds samples for the left and the right side.
 		void Mix(const Vec3& origin, const Vec3& angles, int count, double now, std::vector<int16_t>& out);

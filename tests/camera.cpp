@@ -415,11 +415,9 @@ static void GameMessageBegin(int destination, int, const float*, edict_t*) { fak
 static std::vector<std::string> heard;
 static void GameEmitSound(edict_t*, int, const char* name, float, float, int, int) { heard.push_back(std::string("near ") + name); }
 static void GameEmitAmbient(edict_t*, float*, const char* name, float, float, int, int) { heard.push_back(std::string("ambient ") + name); }
-static void GameBuildSound(edict_t*, int, const char* name, float volume, float, int, int, int to, int type, const float*, edict_t*)
-{
-	heard.push_back("message " + std::string(name) + " " + std::to_string(static_cast<int>(volume)));
-	CHECK(to == MSG_BROADCAST && type == 6);
-}
+static std::vector<std::vector<unsigned char>> demo_data;
+static void GameWriteBuffer(int size, unsigned char* data) { demo_data.emplace_back(data, data + size); }
+static void __cdecl GameReadBuffer(int, unsigned char*) { heard.push_back("other data"); }
 static void __cdecl GameStartSound(int, int, void*, float*, float, float, int, int) {}
 // Not empty, because Windows builds can merge functions that do the same.
 static void GamePlayEvent(int, float*, int, const char*, float, float, int, int) { heard.push_back("event"); }
@@ -479,6 +477,7 @@ static bxt_api MakeApi()
 	};
 	api.symbol = [](bxt_plugin*, const char*, const char* name) -> void* {
 		if (std::string(name) == "HUD_TempEntUpdate") return reinterpret_cast<void*>(GameEffects);
+		if (std::string(name) == "Demo_ReadBuffer") return reinterpret_cast<void*>(GameReadBuffer);
 		if (std::string(name) == "CL_CreateMove") return reinterpret_cast<void*>(GameCreateMove);
 		return nullptr;
 	};
@@ -559,7 +558,7 @@ static void TestPlugin()
 	fake.server.pfnMessageBegin = GameMessageBegin;
 	fake.server.pfnEmitSound = GameEmitSound;
 	fake.server.pfnEmitAmbientSound = GameEmitAmbient;
-	fake.server.pfnBuildSoundMsg = GameBuildSound;
+	fake.demo.WriteBuffer = GameWriteBuffer;
 	static event_api_t event_api{};
 	event_api.EV_PlaySound = GamePlayEvent;
 	event_api.EV_StopSound = GameStopEvent;
@@ -589,11 +588,11 @@ static void TestPlugin()
 
 	// Nothing changes without a camera.
 	CHECK(DrawFrame() == 1 && weapons == 1 && particles == 1 && triangles == 1 && seen_fov == 90);
-	CHECK(fake.hook_count == 5);
+	CHECK(fake.hook_count == 6);
 	Detour<void __cdecl()>("client:HUD_Init")();
-	CHECK(fake.hook_count == 7 && fake.hooks.size() == 5);
+	CHECK(fake.hook_count == 9 && fake.hooks.size() == 6);
 	DrawFrame();
-	CHECK(fake.hook_count == 7);
+	CHECK(fake.hook_count == 9);
 
 	// A game that doesn't have everything.
 	const auto frustum = std::exchange(fake.functions["engine:R_SetFrustum"], nullptr);
@@ -1099,30 +1098,55 @@ static void TestGameSounds()
 	emit(monster, 1, "test/beep.wav", 0.5f, 0.8f, 0, 100);
 	CHECK((heard == std::vector<std::string>{ "near test/beep.wav" }));
 
-	// Far sounds for demos, after it knows how this game sends the volume.
+	// All sounds go into the demo as data, and nothing in the game's own messages changes.
+	char name[64] = "test/beep.wav";
+	float origin[3] = {};
+	DrawFrame();
+	demo_data.clear();
+	Hooked(GameEmitAmbient)(monster, origin, "test/beep.wav", 1, 0.8f, 0, 100);
+	CHECK(demo_data.empty());
 	fake.cvars["bxt_camera_demo_everything"] = "1";
 	fake.recording_demo = true;
 	DrawFrame();
+	CHECK(demo_data.size() == 2 && demo_data[0].size() == 5);
 	heard.clear();
-	emit(monster, 1, "test/beep.wav", 1, 0.8f, 0, 100);
-	CHECK((heard == std::vector<std::string>{ "message test/beep.wav 1", "near test/beep.wav" }));
-	char name[64] = "test/beep.wav";
-	float origin[3] = {};
-	start(7, 1, name, origin, 1 / 255.0f, 0.8f, 0, 100);
-	heard.clear();
-	emit(monster, 1, "test/beep.wav", 1, 0.8f, 0, 100);
-	emit(monster, 1, "test/beep.wav", 1, 0.8f, 1 << 8, 100);
-	CHECK((heard == std::vector<std::string>{ "message test/beep.wav 255", "near test/beep.wav" }));
+	monster->v.origin[0] = 100;
+	emit(monster, 1, "test/beep.wav", 0.5f, 0.8f, 0, 95);
+	CHECK(demo_data.size() == 3 && (heard == std::vector<std::string>{ "near test/beep.wav" }));
+	SoundStart sound;
+	CHECK(UnpackSound(demo_data[1].data(), static_cast<int>(demo_data[1].size()), sound) == PackedSound::SOUND);
+	CHECK(sound.channel == 6 && sound.volume == 1);
+	CHECK(UnpackSound(demo_data[2].data(), static_cast<int>(demo_data[2].size()), sound) == PackedSound::SOUND);
+	CHECK(sound.entity == 7 && sound.channel == 1 && sound.name == "test/beep.wav" && sound.origin.x == 100 && sound.origin.y == 0);
+	CHECK(sound.volume == 0.5f && sound.attenuation == 0.8f && sound.flags == 0 && sound.pitch == 95);
+	// Another map in the same demo starts again.
+	DrawFrame();
+	CHECK(demo_data.size() == 3);
+	fake.events[BXT_EVENT_MAP](nullptr, "c1a0", nullptr);
+	emit(monster, 1, "test/beep.wav", 1, 0, 0, 100);
+	CHECK(demo_data.size() == 3);
+	DrawFrame();
+	CHECK(demo_data.size() == 4 && demo_data[3].size() == 5);
+	emit(monster, 1, "test/beep.wav", 1, 0, 0, 100);
+	emit(monster, 1, "!HEV_A1", 1, 0, 0, 100);
+	CHECK(demo_data.size() == 5);
 	fake.recording_demo = false;
+	DrawFrame();
+	emit(monster, 1, "test/beep.wav", 1, 0, 0, 100);
+	CHECK(demo_data.size() == 5);
 	fake.cvars["bxt_camera_demo_everything"] = "0";
 
 	// In a video.
 	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
 	DrawFrame();
+	bool from_demo = false;
 	const auto record = [&](bool with_sound) {
 		params.frametime = 1.0f / 60;
 		Command("bxt_camera_record", { "sound" });
-		if (with_sound)
+		if (from_demo)
+			for (auto data : demo_data)
+				Hooked(GameReadBuffer)(static_cast<int>(data.size()), data.data());
+		else if (with_sound)
 			start(7, 1, name, origin, 1, 0, 0, 100);
 		for (int i = 0; i < 10; ++i)
 			DrawFrame();
@@ -1133,6 +1157,15 @@ static void TestGameSounds()
 	CHECK(fake_video.sound == static_cast<size_t>(fake_video.frames) * 735 * 2);
 	record(false);
 	CHECK(fake_video.loudest == 0 && fake_video.sound > 0);
+	from_demo = true;
+	record(true);
+	CHECK(fake_video.loudest > 5000);
+	from_demo = false;
+	heard.clear();
+	unsigned char other[] = { 1, 0, 0, 0, 5, 6, 7, 8 };
+	Hooked(GameReadBuffer)(sizeof(other), other);
+	Hooked(GameReadBuffer)(2, other);
+	CHECK((heard == std::vector<std::string>{ "other data", "other data" }));
 	fake.cvars["bxt_camera_record_sound"] = "0";
 	record(true);
 	CHECK(fake_video.sound_rate == 0 && fake_video.sound == 0);

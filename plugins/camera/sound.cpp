@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <sstream>
 
 namespace camera
@@ -188,6 +189,59 @@ namespace camera
 			add(word, settings);
 		}
 		return words;
+	}
+
+	namespace
+	{
+		// "BXCS", and then 1 for this version of the format. The client library sees it as an unknown type of data.
+		constexpr unsigned char SOUND_MARK[] = { 'B', 'X', 'C', 'S', 1 };
+
+		// Calls the function with every number in it, in the same order for both ways.
+		template<typename Sound, typename Function>
+		void ForEachNumber(Sound& sound, Function function)
+		{
+			function(sound.entity);
+			function(sound.channel);
+			function(sound.origin.x);
+			function(sound.origin.y);
+			function(sound.origin.z);
+			function(sound.volume);
+			function(sound.attenuation);
+			function(sound.flags);
+			function(sound.pitch);
+		}
+		constexpr size_t NUMBERS = 9 * 4;
+	}
+
+	std::vector<unsigned char> PackSound(const SoundStart* sound)
+	{
+		std::vector<unsigned char> data(std::begin(SOUND_MARK), std::end(SOUND_MARK));
+		if (!sound)
+			return data;
+		ForEachNumber(*sound, [&](const auto& number) {
+			static_assert(sizeof(number) == 4, "all of them have the same size");
+			const auto bytes = reinterpret_cast<const unsigned char*>(&number);
+			data.insert(data.end(), bytes, bytes + 4);
+		});
+		data.insert(data.end(), sound->name.begin(), sound->name.begin() + std::min<size_t>(sound->name.size(), 255));
+		return data;
+	}
+
+	PackedSound UnpackSound(const unsigned char* data, int size, SoundStart& sound)
+	{
+		constexpr size_t mark = sizeof(SOUND_MARK);
+		const auto length = static_cast<size_t>(std::max(size, 0));
+		if (!data || length < mark || std::memcmp(data, SOUND_MARK, mark))
+			return PackedSound::OTHER;
+		if (length < mark + NUMBERS + 1)
+			return PackedSound::START;
+		size_t at = mark;
+		ForEachNumber(sound, [&](auto& number) {
+			std::memcpy(&number, data + at, 4);
+			at += 4;
+		});
+		sound.name.assign(data + at, data + length);
+		return PackedSound::SOUND;
 	}
 
 	Mixer::Mixer(Game& game)

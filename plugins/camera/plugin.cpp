@@ -30,7 +30,6 @@ namespace
 	constexpr float MIN_FOV = 10, MAX_FOV = 150;
 	constexpr float DEFAULT_SPEED = 320;
 	constexpr int STOP = 1 << 5; // SND_STOP
-	constexpr int SPAWNING = 1 << 8; // SND_SPAWNING, for sounds that play from the start of the level.
 
 	const bxt_api* api;
 	bxt_plugin* plugin;
@@ -308,42 +307,74 @@ namespace
 		}
 	}
 
-	// The server only sends explosions, sounds and other effects to players nearby. These send all of them for demos, and
-	// tell the mixer about the sounds.
+	// The sounds of the whole level in demos. The game only puts the ones near the player there, so these are extra data for
+	// the client library, which ignores what it doesn't know. That way they also play without this plugin.
+	namespace demo_sounds
+	{
+		void (__cdecl* original)(int, unsigned char*);
+		bool started = false;
+
+		void WriteData(std::vector<unsigned char> data)
+		{
+			if (const auto client = game->Client())
+				client->pDemoAPI->WriteBuffer(static_cast<int>(data.size()), data.data());
+		}
+
+		void Write(const SoundStart& sound)
+		{
+			if (started && view->SendsEverything())
+				WriteData(PackSound(&sound));
+		}
+
+		// At the start it needs the sounds that are already playing in the background.
+		void Update()
+		{
+			const bool record = view->SendsEverything();
+			if (record && !started) {
+				WriteData(PackSound(nullptr));
+				for (const auto& sound : mixer->Remembered())
+					WriteData(PackSound(&sound));
+			}
+			started = record;
+		}
+
+		void __cdecl Demo_ReadBuffer(int size, unsigned char* buffer)
+		{
+			SoundStart sound;
+			switch (UnpackSound(buffer, size, sound)) {
+			case PackedSound::OTHER:
+				original(size, buffer);
+				break;
+			case PackedSound::START:
+				mixer->Reset();
+				break;
+			case PackedSound::SOUND:
+				mixer->ServerSound(sound, Now());
+				break;
+			}
+		}
+	}
+
+	// The server only sends explosions and other effects to players nearby. This sends all of them for demos, and also
+	// tells the mixer and the demo about all sounds.
 	namespace server
 	{
-		constexpr int SVC_SOUND = 6;
-
 		void (*original_MessageBegin)(int, int, const float*, edict_t*);
 		void (*original_EmitSound)(edict_t*, int, const char*, float, float, int, int);
 		void (*original_EmitAmbientSound)(edict_t*, float*, const char*, float, float, int, int);
 		bool tried_messages = false, tried_sounds = false;
-
-		// The versions of the game may not agree on what the volume in pfnBuildSoundMsg() is: up to 1 or up to 255. The first
-		// far sounds are sent with 1, and when it comes back, it's clear which one it is.
-		float volume_scale = 0;
-		struct
-		{
-			int entity = 0, channel = 0;
-			std::string name;
-			double time = -1;
-		} test;
-
-		// Returns true if this was the test, which isn't a new sound.
-		bool FinishTest(int entity, int channel, const char* name, float volume)
-		{
-			if (test.time < 0 || test.entity != entity || test.channel != channel || test.name != name)
-				return false;
-			test.time = -1;
-			volume_scale = volume < 0.5f ? 255.0f : 1.0f;
-			return true;
-		}
 
 		void MessageBegin(int destination, int type, const float* origin, edict_t* entity)
 		{
 			if (destination >= MSG_PVS && destination <= MSG_PAS_R && view->SendsEverything())
 				destination = destination == MSG_PVS || destination == MSG_PAS ? MSG_BROADCAST : MSG_ALL;
 			original_MessageBegin(destination, type, origin, entity);
+		}
+
+		void Send(const SoundStart& sound)
+		{
+			mixer->ServerSound(sound, Now());
+			demo_sounds::Write(sound);
 		}
 
 		int Index(edict_t* entity)
@@ -360,27 +391,7 @@ namespace
 				for (int i = 0; i < 3; ++i)
 					origin[i] = v.origin[i] + (v.mins[i] + v.maxs[i]) / 2;
 				if (!IsForPlayer(name))
-					mixer->ServerSound({ Index(entity), channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch }, Now());
-
-				const auto functions = static_cast<enginefuncs_t*>(api->get_interface(plugin, "enginefuncs"));
-				if (!(flags & SPAWNING) && functions && view->SendsEverything()) {
-					const auto send = [&](float value) {
-						functions->pfnBuildSoundMsg(entity, channel, name, value, attenuation, flags, pitch, MSG_BROADCAST, SVC_SOUND, origin, nullptr);
-					};
-					if (volume_scale > 0) {
-						send(std::min(std::max(volume, 0.0f), 1.0f) * volume_scale);
-						return;
-					}
-					// The real one comes after the test, and replaces it.
-					const bool simple = flags == 0 && channel > CHAN_AUTO && channel < CHAN_STATIC && name[0] != '!' && volume == 1;
-					if (simple && next_S_StartDynamicSound && (test.time < 0 || Now() - test.time > 1)) {
-						test.entity = Index(entity);
-						test.channel = channel;
-						test.name = name;
-						test.time = Now();
-						send(1);
-					}
-				}
+					Send({ Index(entity), channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch });
 			}
 			original_EmitSound(entity, channel, name, volume, attenuation, flags, pitch);
 		}
@@ -389,7 +400,7 @@ namespace
 		void EmitAmbientSound(edict_t* entity, float* origin, const char* name, float volume, float attenuation, int flags, int pitch)
 		{
 			if (origin && name)
-				mixer->ServerSound({ Index(entity), CHAN_STATIC, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch }, Now());
+				Send({ Index(entity), CHAN_STATIC, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch });
 			original_EmitAmbientSound(entity, origin, name, volume, attenuation, flags, pitch);
 		}
 
@@ -433,8 +444,6 @@ namespace
 		char name[65] = {};
 		if (channel < 0 || channel >= CHAN_NETWORKVOICE_BASE || !origin
 			|| !api->read_memory(plugin, sound, name, 64) || !name[0] || IsForPlayer(name))
-			return;
-		if (server::FinishTest(entity, channel, name, volume))
 			return;
 		mixer->ClientSound({ entity, channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch }, Now());
 	}
@@ -541,6 +550,7 @@ namespace
 	ClientHook client_hooks[] = {
 		{ "HUD_TempEntUpdate", reinterpret_cast<void*>(effects::HUD_TempEntUpdate), reinterpret_cast<void**>(&effects::original), nullptr },
 		{ "CL_CreateMove", reinterpret_cast<void*>(control::CL_CreateMove), reinterpret_cast<void**>(&control::original), nullptr },
+		{ "Demo_ReadBuffer", reinterpret_cast<void*>(demo_sounds::Demo_ReadBuffer), reinterpret_cast<void**>(&demo_sounds::original), nullptr },
 	};
 	auto& effects_hook = client_hooks[0];
 	auto& control_hook = client_hooks[1];
@@ -605,7 +615,7 @@ namespace
 		FUNCTION("engine", R_PreDrawViewModel, nullptr),
 		FUNCTION("engine", R_DrawParticles, nullptr),
 		FUNCTION("engine", R_SetFrustum, "bxt_camera_fov doesn't work"),
-		FUNCTION("engine", S_StartDynamicSound, "demos don't have far sounds, and videos of demos have none"),
+		FUNCTION("engine", S_StartDynamicSound, "videos of demos only have sounds if bxt_camera_demo_everything was on"),
 		FUNCTION("server", AddToFullPack, "there are no far entities"),
 	};
 
@@ -954,6 +964,7 @@ namespace
 			server::HookSounds();
 		if (Enabled(cvars.record_sound))
 			events::Hook();
+		demo_sounds::Update();
 		if (recording->Failed())
 			StopRecording();
 	}
@@ -962,7 +973,8 @@ namespace
 	void BXT_CALL MapLoaded(bxt_plugin*, const char*, void*)
 	{
 		mixer->Reset();
-		if (Enabled(cvars.record_sound))
+		demo_sounds::started = false;
+		if (Enabled(cvars.record_sound) || Enabled(cvars.demo_everything))
 			server::HookSounds();
 	}
 
