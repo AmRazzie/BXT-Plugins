@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 namespace camera
 {
@@ -45,6 +47,47 @@ namespace camera
 			T* pointer = nullptr;
 		};
 
+		std::wstring Text(IMFAttributes* attributes, const GUID& key)
+		{
+			UINT32 length = 0;
+			if (FAILED(attributes->GetStringLength(key, &length)))
+				return L"";
+			std::wstring text(length + 1, 0);
+			if (FAILED(attributes->GetString(key, &text[0], length + 1, nullptr)))
+				return L"";
+			text.resize(length);
+			return text;
+		}
+
+		struct HardwareEncoder
+		{
+			std::wstring name, vendor;
+			GUID id = {};
+			bool IsNvidia() const { return vendor.find(L"10DE") != std::wstring::npos || name.find(L"NVIDIA") != std::wstring::npos; }
+		};
+
+		// The encoders of the graphics cards, with NVIDIA first.
+		std::vector<HardwareEncoder> HardwareEncoders(bool h265)
+		{
+			std::vector<HardwareEncoder> all;
+			const MFT_REGISTER_TYPE_INFO output = { MFMediaType_Video, h265 ? MFVideoFormat_HEVC : MFVideoFormat_H264 };
+			IMFActivate** found = nullptr;
+			UINT32 count = 0;
+			if (FAILED(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER, nullptr, &output, &found, &count)))
+				return all;
+			for (UINT32 i = 0; i < count; ++i) {
+				HardwareEncoder encoder;
+				encoder.name = Text(found[i], MFT_FRIENDLY_NAME_Attribute);
+				encoder.vendor = Text(found[i], MFT_ENUM_HARDWARE_VENDOR_ID_Attribute);
+				found[i]->GetGUID(MFT_TRANSFORM_CLSID_Attribute, &encoder.id);
+				all.push_back(encoder);
+				found[i]->Release();
+			}
+			CoTaskMemFree(found);
+			std::stable_partition(all.begin(), all.end(), [](const HardwareEncoder& encoder) { return encoder.IsNvidia(); });
+			return all;
+		}
+
 		std::string ErrorText(HRESULT result, const char* step)
 		{
 			char text[128];
@@ -64,26 +107,36 @@ namespace camera
 					CoUninitialize();
 			}
 
-			// Returns the step that failed, or nullptr.
-			const char* Start(const std::filesystem::path& path, const VideoFormat& new_format, HRESULT& result)
+			// Returns the step that failed, or nullptr. Usually the encoder of the graphics card is only used with any_hardware.
+			const char* Start(const std::filesystem::path& path, const VideoFormat& new_format, bool any_hardware, HRESULT& result)
 			{
 				format = new_format;
 				com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
 				if (FAILED(result = MFStartup(MF_VERSION, MFSTARTUP_LITE)))
 					return "MFStartup";
 				started = true;
-				if (FAILED(result = MFCreateSinkWriterFromURL(path.c_str(), nullptr, nullptr, &writer)))
+				Com<IMFAttributes> settings;
+				if (FAILED(result = MFCreateAttributes(&settings, 1))
+					|| FAILED(result = settings->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, any_hardware)))
+					return "the settings";
+				if (FAILED(result = MFCreateSinkWriterFromURL(path.c_str(), nullptr, settings.Get(), &writer)))
 					return "making the file";
 
 				Com<IMFMediaType> output, input;
-				if (FAILED(result = SetType(output, MFVideoFormat_H264))
+				Com<IMFAttributes> parameters;
+				if (FAILED(result = SetType(output, format.h265 ? MFVideoFormat_HEVC : MFVideoFormat_H264))
 					|| FAILED(result = output->SetUINT32(MF_MT_AVG_BITRATE, format.bitrate))
-					|| FAILED(result = output->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High))
+					|| FAILED(result = output->SetUINT32(MF_MT_MPEG2_PROFILE,
+						format.h265 ? static_cast<UINT32>(eAVEncH265VProfile_Main_420_8) : static_cast<UINT32>(eAVEncH264VProfile_High)))
 					|| FAILED(result = writer->AddStream(output.Get(), &stream)))
 					return "the output format";
+				if (format.quality > 0 && (FAILED(result = MFCreateAttributes(&parameters, 2))
+					|| FAILED(result = parameters->SetUINT32(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_Quality))
+					|| FAILED(result = parameters->SetUINT32(CODECAPI_AVEncCommonQuality, format.quality))))
+					return "the quality";
 				if (FAILED(result = SetType(input, MFVideoFormat_NV12))
 					|| FAILED(result = input->SetUINT32(MF_MT_DEFAULT_STRIDE, format.width))
-					|| FAILED(result = writer->SetInputMediaType(stream, input.Get(), nullptr)))
+					|| FAILED(result = writer->SetInputMediaType(stream, input.Get(), parameters.Get())))
 					return "the input format";
 				if (format.sound_rate) {
 					Com<IMFMediaType> sound_output, sound_input;
@@ -129,6 +182,31 @@ namespace camera
 			{
 				return SendSound(sound_samples + static_cast<LONGLONG>(sound.size() / 2)) && Check(writer->Finalize(), "Finalize");
 			}
+
+			// The vendor of the graphics card that makes the video, or an empty text for the processor.
+			std::wstring Vendor()
+			{
+				Com<IMFSinkWriterEx> all;
+				if (FAILED(writer->QueryInterface(IID_PPV_ARGS(&all))))
+					return L"";
+				for (DWORD i = 0; ; ++i) {
+					Com<IMFTransform> transform;
+					GUID category;
+					if (FAILED(all->GetTransformForStream(stream, i, &category, &transform)))
+						return L"";
+					Com<IMFAttributes> attributes;
+					if (category != MFT_CATEGORY_VIDEO_ENCODER || FAILED(transform->GetAttributes(&attributes)))
+						continue;
+					const auto vendor = Text(attributes.Get(), MFT_ENUM_HARDWARE_VENDOR_ID_Attribute);
+					// Only the ones of graphics cards work like this.
+					if (vendor.empty() && MFGetAttributeUINT32(attributes.Get(), MF_TRANSFORM_ASYNC, FALSE))
+						return L"unknown";
+					return vendor;
+				}
+			}
+
+			std::string name;
+			std::string Name() const override { return name; }
 
 			std::string Error() const override
 			{
@@ -221,6 +299,96 @@ namespace camera
 			HRESULT failed_result = S_OK;
 			const char* failed_step = "";
 		};
+
+		std::string Utf8(const std::wstring& text)
+		{
+			return std::filesystem::path(text).u8string();
+		}
+
+		// Makes a short video, because some problems of a graphics card only happen later. Returns an empty text if it
+		// worked, and then chosen is the encoder that Windows uses.
+		std::string TryHardware(const std::filesystem::path& path, VideoFormat format, bool any_hardware,
+			const std::vector<HardwareEncoder>& all, HardwareEncoder& chosen)
+		{
+			auto test = path;
+			test.replace_extension(".test.mp4");
+			format.sound_rate = 0;
+			const auto check = [&]() -> std::string {
+				Mp4Encoder encoder;
+				HRESULT result = S_OK;
+				if (const auto step = encoder.Start(test, format, any_hardware, result))
+					return ErrorText(result, step);
+				const auto vendor = encoder.Vendor();
+				if (vendor.empty())
+					return "Windows chose the processor";
+				const auto found = std::find_if(all.begin(), all.end(), [&](const HardwareEncoder& other) { return other.vendor == vendor; });
+				chosen = found == all.end() ? all.front() : *found;
+				if (format.encoder == VideoFormat::Encoder::NVENC && !chosen.IsNvidia())
+					return "Windows chose " + Utf8(chosen.name);
+				const std::vector<uint8_t> grey(static_cast<size_t>(format.width) * format.height * 3 / 2, 128);
+				return encoder.Write(grey, 10) && encoder.Finish() ? "" : encoder.Error();
+			};
+			const auto error = check();
+			std::error_code ignored;
+			std::filesystem::remove(test, ignored);
+			return error;
+		}
+
+		std::unique_ptr<Encoder> MakeHardwareEncoder(const std::filesystem::path& path, const VideoFormat& format, std::string& error)
+		{
+			// Media Foundation stays on as long as this exists.
+			struct Startup
+			{
+				const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+				const bool started = SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_LITE));
+				~Startup()
+				{
+					if (started)
+						MFShutdown();
+					if (com)
+						CoUninitialize();
+				}
+			} startup;
+
+			const auto all = HardwareEncoders(format.h265);
+			const std::string codec = format.h265 ? "H.265" : "H.264";
+			if (all.empty()) {
+				error = "Windows has no " + codec + " encoder for the graphics card";
+				return nullptr;
+			}
+			const auto& best = all.front();
+			if (format.encoder == VideoFormat::Encoder::NVENC && !best.IsNvidia()) {
+				error = "Windows has no " + codec + " encoder for an NVIDIA graphics card, only " + Utf8(best.name);
+				return nullptr;
+			}
+
+			// Windows prefers an encoder that this program registers for itself. If that doesn't work, it can choose one.
+			const MFT_REGISTER_TYPE_INFO input = { MFMediaType_Video, MFVideoFormat_NV12 };
+			const MFT_REGISTER_TYPE_INFO output = { MFMediaType_Video, format.h265 ? MFVideoFormat_HEVC : MFVideoFormat_H264 };
+			const HRESULT registered = MFTRegisterLocalByCLSID(best.id, MFT_CATEGORY_VIDEO_ENCODER, best.name.c_str(),
+				MFT_ENUM_FLAG_HARDWARE, 1, &input, 1, &output);
+			for (const bool any_hardware : { false, true }) {
+				HardwareEncoder chosen;
+				const auto problem = !any_hardware && FAILED(registered) ? ErrorText(registered, "choosing it")
+					: TryHardware(path, format, any_hardware, all, chosen);
+				if (!problem.empty()) {
+					error += (error.empty() ? Utf8(best.name) + " doesn't work: " : ", ") + problem;
+					continue;
+				}
+				auto encoder = std::make_unique<Mp4Encoder>();
+				HRESULT result = S_OK;
+				if (const auto step = encoder->Start(path, format, any_hardware, result)) {
+					error = Utf8(best.name) + " doesn't work: " + ErrorText(result, step);
+					continue;
+				}
+				encoder->name = Utf8(chosen.name);
+				// The encoder that's already in use stays.
+				MFTUnregisterLocalByCLSID(best.id);
+				return encoder;
+			}
+			MFTUnregisterLocalByCLSID(best.id);
+			return nullptr;
+		}
 	}
 
 	std::unique_ptr<Encoder> MakeMp4Encoder(const std::filesystem::path& path, const VideoFormat& format, std::string& error)
@@ -231,12 +399,26 @@ namespace camera
 			return nullptr;
 		}
 
+		std::string why; // The graphics card isn't used.
+		if (format.encoder != VideoFormat::Encoder::CPU) {
+			auto encoder = MakeHardwareEncoder(path, format, why);
+			if (encoder)
+				return encoder;
+			if (format.encoder != VideoFormat::Encoder::AUTO) {
+				error = why;
+				return nullptr;
+			}
+		}
+
 		auto encoder = std::make_unique<Mp4Encoder>();
 		HRESULT result = S_OK;
-		if (const auto step = encoder->Start(path, format, result)) {
+		if (const auto step = encoder->Start(path, format, false, result)) {
 			error = "Windows couldn't start the video, " + ErrorText(result, step);
+			if (format.h265)
+				error += ", so maybe it has no H.265 encoder" + (why.empty() ? "" : " (" + why + ")");
 			return nullptr;
 		}
+		encoder->name = "the processor" + (why.empty() ? "" : ", because " + why);
 		return encoder;
 	}
 }

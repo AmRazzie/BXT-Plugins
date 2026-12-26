@@ -123,6 +123,12 @@ namespace camera
 		return error;
 	}
 
+	std::string VideoWriter::EncoderName()
+	{
+		const std::lock_guard<std::mutex> lock(mutex);
+		return encoder_name;
+	}
+
 	void VideoWriter::Run()
 	{
 		const auto fail = [&](const std::string& text) {
@@ -138,6 +144,10 @@ namespace camera
 		if (!encoder) {
 			fail(text);
 			return;
+		}
+		{
+			const std::lock_guard<std::mutex> lock(mutex);
+			encoder_name = encoder->Name();
 		}
 
 		std::vector<uint8_t> converted;

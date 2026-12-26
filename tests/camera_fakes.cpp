@@ -13,7 +13,7 @@ namespace camera
 {
 	Capture::~Capture() {}
 
-	bool Capture::SavePlayer(const int window[4])
+	bool Capture::SavePlayer(const int window[4], const int new_size[2])
 	{
 		if (!fake_video.can_capture) {
 			error = "the test says so";
@@ -21,6 +21,7 @@ namespace camera
 		}
 		width = window[2];
 		height = window[3];
+		std::copy(new_size, new_size + 2, size);
 		fake_video.steps.push_back("save");
 		return true;
 	}
@@ -48,7 +49,7 @@ namespace camera
 			return false;
 		count = counts[(next - waiting + BUFFERS) % BUFFERS];
 		--waiting;
-		pixels.assign(static_cast<size_t>(width) * height * 4, 255);
+		pixels.assign(static_cast<size_t>(size[0]) * size[1] * 4, 255);
 		return true;
 	}
 
@@ -80,6 +81,8 @@ namespace camera
 				return true;
 			}
 
+			std::string Name() const override { return "a test"; }
+
 			bool Finish() override
 			{
 				fake_video.finished = true;
@@ -97,6 +100,10 @@ namespace camera
 		fake_video.width = format.width;
 		fake_video.height = format.height;
 		fake_video.fps = format.fps;
+		fake_video.bitrate = format.bitrate;
+		fake_video.quality = format.quality;
+		fake_video.encoder = static_cast<int>(format.encoder);
+		fake_video.h265 = format.h265;
 		fake_video.sound_rate = format.sound_rate;
 		fake_video.frames = fake_video.loudest = 0;
 		fake_video.sound = 0;

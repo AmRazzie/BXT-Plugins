@@ -19,6 +19,10 @@ namespace camera
 		int fps = 60;
 		int bitrate = 20000000; // Bits in a second.
 		int sound_rate = 0; // 0 for a video without sound.
+		// AUTO uses the graphics card if it can, with an NVIDIA card first, and otherwise the processor.
+		enum class Encoder { AUTO, GPU, NVENC, CPU } encoder = Encoder::AUTO;
+		bool h265 = false; // Otherwise H.264.
+		int quality = 0; // From 1 to 100 for the same quality all the time, or 0 for using the bitrate.
 	};
 
 	// Writes a video file. Everything is called on the same thread.
@@ -32,6 +36,8 @@ namespace camera
 		virtual bool WriteSound(const std::vector<int16_t>& samples) = 0;
 		// Without this, the file can't be played.
 		virtual bool Finish() = 0;
+		// What makes the video, for the player.
+		virtual std::string Name() const { return ""; }
 		// What went wrong, after one of these returned false.
 		virtual std::string Error() const { return "the video couldn't be written"; }
 	};
@@ -81,6 +87,8 @@ namespace camera
 		bool Finish();
 		bool Failed();
 		std::string Error();
+		// Empty until the encoder is ready.
+		std::string EncoderName();
 
 	private:
 		struct Picture
@@ -103,7 +111,7 @@ namespace camera
 		std::vector<std::vector<uint8_t>> old_buffers;
 		bool finishing = false;
 		bool failed = false;
-		std::string error;
+		std::string error, encoder_name;
 		std::thread thread;
 	};
 }

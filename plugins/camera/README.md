@@ -53,7 +53,26 @@ The videos are MP4 files in the `videos` folder of the plugin. Without a name, t
 - Changing the size of the game's window stops the recording. If the game closes or crashes, the video has everything until then.
 - It also works while you play a demo. For a perfectly smooth video, set `host_framerate` to the length of a frame, such as `0.016667` for 60 frames in a second, and set it back to `0` after. See below for what a demo has.
 - `video-encoder.exe` in the folder of the plugin makes the videos, because the game doesn't have enough memory for big ones. It only runs while you record.
+- The graphics card makes the video if it can, and otherwise the processor. The console shows which one was used, and why if it wasn't the graphics card. See below for choosing one.
 - Recording needs Windows with Media Foundation. The N versions of Windows need the Media Feature Pack for it.
+
+#### Choosing how the video is made
+
+| Variable | Values |
+| --- | --- |
+| `bxt_camera_record_encoder` | `auto` uses the graphics card, with an NVIDIA one first, and otherwise the processor.<br>`nvenc` only uses an NVIDIA graphics card (NVENC), and `gpu` any graphics card. If that isn't possible, there's no video and the console tells why.<br>`cpu` only uses the processor. |
+| `bxt_camera_record_codec` | `h264` plays everywhere. `h265` looks better at the same size, but not every program plays it, and Windows may need the HEVC Video Extensions from its store. |
+| `bxt_camera_record_quality` | From `1` to `100`, the video always has this quality, and the file gets as big as it needs to. With `0`, the size comes from `bxt_camera_record_bitrate`. |
+| `bxt_camera_record_height` | Makes the video smaller than the game's window, such as `1080` or `720`. `0` is the size of the window, and the video never gets bigger than that. |
+
+For example, this is good for editing the video later:
+
+```
+bxt_camera_record_encoder nvenc
+bxt_camera_record_quality 80
+```
+
+The settings are read when a recording starts. NVENC is used through the encoder that NVIDIA's driver adds to Windows, so there's nothing else to install.
 
 ### Demos
 
@@ -94,7 +113,11 @@ About recording demos:
 | `bxt_camera_far_entities` | `1` | Whether the camera shows entities outside the area you could see from your position. |
 | `bxt_camera_demo_everything` | `0` | `1` puts everything in the level into the demos you record, not only what is near you. See below. |
 | `bxt_camera_record_fps` | `60` | Frames in a second of the video, from `10` to `240`. |
-| `bxt_camera_record_bitrate` | `20` | Quality of the video in megabits in a second, from `1` to `200`. |
+| `bxt_camera_record_bitrate` | `20` | Size of the video in megabits in a second, from `1` to `200`. More looks better. |
+| `bxt_camera_record_quality` | `0` | `1` to `100` for the same quality all the time, instead of the bitrate. |
+| `bxt_camera_record_height` | `0` | Height of the video, if it should be smaller than the game's window. |
+| `bxt_camera_record_encoder` | `auto` | `auto`, `gpu`, `nvenc` or `cpu`. |
+| `bxt_camera_record_codec` | `h264` | `h264` or `h265`. |
 | `bxt_camera_record_sound` | `1` | `0` records videos without sound. |
 | `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
 

@@ -1358,6 +1358,7 @@ static void TestRecording(const std::filesystem::path& folder)
 	CHECK(Printed("Saved the video, 0:01: ") && Printed("test.mp4"));
 	CHECK(fake_video.finished && std::abs(fake_video.frames - 63) <= 1 && fake_video.fps == 60);
 	CHECK(fake_video.width == 640 && fake_video.height == 480);
+	CHECK(fake_video.encoder == 0 && !fake_video.h265 && fake_video.quality == 0 && fake_video.bitrate == 20000000);
 	DrawFrame();
 	CHECK(DrawFrame() == 1);
 	fake.cvars["bxt_camera"] = "1";
@@ -1371,6 +1372,39 @@ static void TestRecording(const std::filesystem::path& folder)
 	Command("bxt_camera_record", { "test" });
 	CHECK(Printed("There's already a video with this name"));
 	std::filesystem::remove(videos / "test.mp4");
+
+	// Other settings.
+	fake.cvars["bxt_camera_record_encoder"] = "NVENC";
+	fake.cvars["bxt_camera_record_codec"] = "h265";
+	fake.cvars["bxt_camera_record_quality"] = "70";
+	fake.cvars["bxt_camera_record_height"] = "271";
+	const auto short_video = [&] {
+		fake.console.clear();
+		Command("bxt_camera_record");
+		for (int i = 0; i < 5; ++i)
+			DrawFrame();
+		Command("bxt_camera_record");
+	};
+	short_video();
+	CHECK(Printed("The video is 360x270, H.265, made by a test.") && Printed("Saved the video"));
+	CHECK(fake_video.width == 360 && fake_video.height == 270 && fake_video.frames > 0);
+	CHECK(fake_video.encoder == 2 && fake_video.h265 && fake_video.quality == 70);
+	// It never gets bigger.
+	fake.cvars["bxt_camera_record_height"] = "1080";
+	fake.cvars["bxt_camera_record_codec"] = "h264";
+	short_video();
+	CHECK(fake_video.width == 640 && fake_video.height == 480);
+	CHECK(Printed("The video is 640x480, H.264, made by a test."));
+	fake.cvars["bxt_camera_record_encoder"] = "fast";
+	short_video();
+	CHECK(Printed("bxt_camera_record_encoder can be auto, gpu, nvenc or cpu.") && !Printed("Recording"));
+	fake.cvars["bxt_camera_record_encoder"] = "auto";
+	fake.cvars["bxt_camera_record_codec"] = "mpeg";
+	short_video();
+	CHECK(Printed("bxt_camera_record_codec can be h264 or h265.") && !Printed("Recording"));
+	fake.cvars["bxt_camera_record_codec"] = "h264";
+	fake.cvars["bxt_camera_record_quality"] = "0";
+	fake.cvars["bxt_camera_record_height"] = "0";
 
 	// Problems stop it, and the camera still works.
 	const auto fails = [&](bool& possible, const char* text) {

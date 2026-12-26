@@ -57,7 +57,8 @@ namespace camera
 				*&nothing = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
 
 				std::wstring command = L"\"" + program.wstring() + L"\" \"" + path.wstring() + L"\"";
-				for (const int value : { format.width, format.height, format.fps, format.bitrate, format.sound_rate })
+				for (const int value : { format.width, format.height, format.fps, format.bitrate, format.sound_rate,
+					static_cast<int>(format.encoder), static_cast<int>(format.h265), format.quality })
 					command += L" " + std::to_wstring(value);
 
 				// Only these handles, and not what the game has open.
@@ -80,6 +81,7 @@ namespace camera
 					&& CreateProcessW(program.c_str(), &command[0], nullptr, nullptr, TRUE,
 						CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &startup.StartupInfo, &process);
 				const auto error = started ? std::string() : SystemError("starting video-encoder.exe");
+				wrong_windows = !started && (GetLastError() == ERROR_EXE_MACHINE_TYPE_MISMATCH || GetLastError() == ERROR_BAD_EXE_FORMAT);
 				DeleteProcThreadAttributeList(startup.lpAttributeList);
 				if (!started)
 					return error;
@@ -90,7 +92,10 @@ namespace camera
 				child_input.Close();
 				child_output.Close();
 				const auto answer = Answer();
-				return answer == "ok" ? "" : answer;
+				if (answer.compare(0, 3, "ok ") != 0)
+					return answer;
+				name = answer.substr(3);
+				return "";
 			}
 
 			bool Write(const std::vector<uint8_t>& picture, int count) override
@@ -111,6 +116,9 @@ namespace camera
 				return error == "ok";
 			}
 
+			bool WrongWindows() const { return wrong_windows; }
+			void AddToName(const std::string& text) { name += text; }
+			std::string Name() const override { return name; }
 			std::string Error() const override { return error; }
 
 		private:
@@ -155,7 +163,8 @@ namespace camera
 			}
 
 			Handle input, output;
-			std::string error;
+			bool wrong_windows = false;
+			std::string name, error;
 		};
 	}
 
@@ -168,8 +177,23 @@ namespace camera
 			return MakeMp4Encoder(path, format, error);
 		auto encoder = std::make_unique<ProcessEncoder>();
 		error = encoder->Start(program, path, format);
+		if (error.empty())
+			return encoder;
+		// It's a 64-bit program, and the 32-bit versions of Windows can't start it.
+		if (encoder->WrongWindows())
+			return MakeMp4Encoder(path, format, error);
+		if (format.encoder != VideoFormat::Encoder::AUTO)
+			return nullptr;
+
+		// The driver of the graphics card can also make the program crash or wait forever.
+		auto safe_format = format;
+		safe_format.encoder = VideoFormat::Encoder::CPU;
+		const auto why = error;
+		encoder = std::make_unique<ProcessEncoder>();
+		error = encoder->Start(program, path, safe_format);
 		if (!error.empty())
 			return nullptr;
+		encoder->AddToName(", because " + why);
 		return encoder;
 	}
 }

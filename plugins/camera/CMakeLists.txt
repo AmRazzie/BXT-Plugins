@@ -4,12 +4,14 @@ if (WIN32)
 	target_link_options(camera PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
 	target_link_libraries(camera PRIVATE opengl32 mfplat mfreadwrite mfuuid ole32 delayimp)
 
-	add_executable(video-encoder encoder_main.cpp mp4.cpp)
-	target_link_options(video-encoder PRIVATE /LARGEADDRESSAWARE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
-	target_link_libraries(video-encoder PRIVATE sdk mfplat mfreadwrite mfuuid ole32 delayimp)
-	set_target_properties(video-encoder PROPERTIES
-		RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/bxt_plugins/camera>"
-		PDB_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/pdb/video-encoder>")
+	include(ExternalProject)
+	ExternalProject_Add(video-encoder
+		SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/encoder"
+		BINARY_DIR "${CMAKE_BINARY_DIR}/video-encoder"
+		CMAKE_GENERATOR_PLATFORM x64
+		CMAKE_ARGS "-DOUTPUT=${CMAKE_BINARY_DIR}/bxt_plugins/camera"
+		BUILD_ALWAYS ON
+		INSTALL_COMMAND "")
 else()
 	find_package(Threads REQUIRED)
 	target_link_libraries(camera PRIVATE GL Threads::Threads)

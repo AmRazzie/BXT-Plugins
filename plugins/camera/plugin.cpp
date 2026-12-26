@@ -62,6 +62,10 @@ namespace
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
 		bxt_cvar* record_sound;
+		bxt_cvar* record_encoder;
+		bxt_cvar* record_codec;
+		bxt_cvar* record_quality;
+		bxt_cvar* record_height;
 	} cvars;
 
 	struct Placed
@@ -1320,6 +1324,16 @@ namespace
 		Print(names.empty() ? "There are no saved cameras for " + map + "." : "Saved cameras for " + map + ": " + names);
 	}
 
+	std::string LowerText(bxt_cvar* cvar)
+	{
+		char text[32];
+		api->cvar_string(plugin, cvar, text, sizeof(text));
+		std::string lower(text);
+		for (auto& letter : lower)
+			letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+		return lower;
+	}
+
 	std::string Time(double seconds)
 	{
 		const int whole = static_cast<int>(seconds);
@@ -1328,12 +1342,56 @@ namespace
 		return text;
 	}
 
+	// The console shows it once for each video.
+	bool told_description = false;
+
+	void TellDescription()
+	{
+		const auto description = told_description ? "" : recording->Description();
+		if (description.empty())
+			return;
+		told_description = true;
+		Print("The video is " + description + ".");
+	}
+
+	// Prints what's wrong and returns false if a setting isn't possible.
+	bool ReadVideoSettings(VideoFormat& format)
+	{
+		format.fps = static_cast<int>(Number(cvars.record_fps, 10, 240));
+		format.bitrate = static_cast<int>(Number(cvars.record_bitrate, 1, 200) * 1000000);
+		format.quality = static_cast<int>(Number(cvars.record_quality, 0, 100));
+
+		const auto encoder = LowerText(cvars.record_encoder);
+		if (encoder == "auto")
+			format.encoder = VideoFormat::Encoder::AUTO;
+		else if (encoder == "gpu")
+			format.encoder = VideoFormat::Encoder::GPU;
+		else if (encoder == "nvenc")
+			format.encoder = VideoFormat::Encoder::NVENC;
+		else if (encoder == "cpu")
+			format.encoder = VideoFormat::Encoder::CPU;
+		else {
+			Print("bxt_camera_record_encoder can be auto, gpu, nvenc or cpu.");
+			return false;
+		}
+
+		const auto codec = LowerText(cvars.record_codec);
+		format.h265 = codec == "h265";
+		if (!format.h265 && codec != "h264") {
+			Print("bxt_camera_record_codec can be h264 or h265.");
+			return false;
+		}
+		return true;
+	}
+
 	void StopRecording()
 	{
 		if (!recording->Active())
 			return;
 		const auto path = recording->Path().u8string();
-		if (recording->Stop()) {
+		const bool saved_video = recording->Stop();
+		TellDescription();
+		if (saved_video) {
 			Print("Saved the video, " + Time(recording->Seconds()) + ": " + path);
 			return;
 		}
@@ -1372,8 +1430,11 @@ namespace
 			Print("There's already a video with this name: " + path.u8string());
 			return;
 		}
-		const int fps = static_cast<int>(Number(cvars.record_fps, 10, 240));
-		recording->Start(path, fps, static_cast<int>(Number(cvars.record_bitrate, 1, 200) * 1000000),
+		VideoFormat format;
+		if (!ReadVideoSettings(format))
+			return;
+		told_description = false;
+		recording->Start(path, format, static_cast<int>(Number(cvars.record_height, 0, 16384)),
 			Enabled(cvars.record_sound) ? mixer.get() : nullptr);
 		Print("Recording the camera's view. Run bxt_camera_record again to stop.");
 	}
@@ -1407,11 +1468,7 @@ namespace
 		// A big picture has no room for the margin.
 		settings.x = std::min(MARGIN, screen.width - settings.width);
 		settings.y = std::min(MARGIN, screen.height - settings.height);
-		char text[32];
-		api->cvar_string(plugin, cvars.position, text, sizeof(text));
-		std::string corner(text);
-		for (auto& letter : corner)
-			letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+		const auto corner = LowerText(cvars.position);
 		if (corner.find("right") != std::string::npos)
 			settings.x = screen.width - settings.width - settings.x;
 		if (corner.find("bottom") != std::string::npos)
@@ -1468,6 +1525,7 @@ namespace
 		if (Enabled(cvars.record_sound))
 			events::Hook();
 		demo_sounds::Update();
+		TellDescription();
 		if (recording->Failed())
 			StopRecording();
 	}
@@ -1536,6 +1594,10 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 		|| !cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 		|| !cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
+		|| !cvar(cvars.record_encoder, "bxt_camera_record_encoder", "auto")
+		|| !cvar(cvars.record_codec, "bxt_camera_record_codec", "h264")
+		|| !cvar(cvars.record_quality, "bxt_camera_record_quality", "0")
+		|| !cvar(cvars.record_height, "bxt_camera_record_height", "0")
 		|| !api->command(plugin, "bxt_camera_place", PlaceCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_set", SetCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_remove", RemoveCommand, nullptr)

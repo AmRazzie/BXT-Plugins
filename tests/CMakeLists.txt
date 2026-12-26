@@ -17,7 +17,7 @@ if (WIN32)
 	target_include_directories(camera-video-tests PRIVATE ${camera})
 	target_link_libraries(camera-video-tests PRIVATE mfplat mfreadwrite mfuuid ole32 psapi)
 	target_compile_definitions(camera-video-tests PRIVATE _CRT_SECURE_NO_WARNINGS
-		"PROGRAM=L\"$<TARGET_FILE:video-encoder>\"")
+		"PROGRAM=L\"${CMAKE_BINARY_DIR}/bxt_plugins/camera/video-encoder.exe\"")
 	add_dependencies(camera-video-tests video-encoder)
 	add_test(NAME camera-video COMMAND camera-video-tests)
 endif()

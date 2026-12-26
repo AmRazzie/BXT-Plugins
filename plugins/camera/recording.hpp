@@ -16,14 +16,17 @@ namespace camera
 	public:
 		explicit Recording(MakeEncoder make_encoder);
 
-		// The mixer is for the sound, and can be nullptr.
-		void Start(const std::filesystem::path& path, int fps, int bitrate, Mixer* mixer);
+		// The width, height and sound rate of the format aren't used. The video has the size of the window, but it's made
+		// smaller if it's higher than max_height, unless that's 0. The mixer is for the sound, and can be nullptr.
+		void Start(const std::filesystem::path& path, const VideoFormat& format, int max_height, Mixer* mixer);
 		// Waits until the video is ready. Returns false if something went wrong, or if there are no pictures.
 		bool Stop();
 
 		bool Active() const { return active; }
 		bool Failed();
 		std::string Error();
+		// The size of the video and what makes it. Empty until the encoder is ready.
+		std::string Description();
 		double Seconds() const { return pictures ? clock.Seconds() : 0; }
 		const std::filesystem::path& Path() const { return path; }
 
@@ -45,7 +48,10 @@ namespace camera
 		int count = 0;
 		Mixer* mixer = nullptr;
 		long long sound_samples = 0;
-		int width = 0, height = 0;
+		int width = 0, height = 0; // Of the window.
+		int size[2] = {}; // Of the pictures.
+		int max_height = 0;
+		std::string description;
 		bool pictures = false;
 		Capture capture;
 		std::unique_ptr<VideoWriter> writer;

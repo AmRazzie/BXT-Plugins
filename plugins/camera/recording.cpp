@@ -1,5 +1,6 @@
 #include "recording.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
 
@@ -10,14 +11,15 @@ namespace camera
 	{
 	}
 
-	void Recording::Start(const std::filesystem::path& new_path, int fps, int bitrate, Mixer* new_mixer)
+	void Recording::Start(const std::filesystem::path& new_path, const VideoFormat& new_format, int new_max_height, Mixer* new_mixer)
 	{
 		Stop();
 		path = new_path;
-		format = {};
-		format.fps = fps;
-		format.bitrate = bitrate;
-		clock = FrameClock(fps);
+		format = new_format;
+		format.sound_rate = 0;
+		max_height = new_max_height;
+		description.clear();
+		clock = FrameClock(format.fps);
 		count = width = height = 0;
 		sound_samples = 0;
 		mixer = new_mixer;
@@ -40,6 +42,7 @@ namespace camera
 		Send(true);
 		if (writer && !writer->Finish() && error.empty())
 			error = writer->Error();
+		Description();
 		writer.reset();
 		capture.Release();
 		return pictures && error.empty();
@@ -53,6 +56,17 @@ namespace camera
 	std::string Recording::Error()
 	{
 		return error.empty() && writer ? writer->Error() : error;
+	}
+
+	std::string Recording::Description()
+	{
+		if (description.empty() && writer) {
+			const auto name = writer->EncoderName();
+			if (!name.empty())
+				description = std::to_string(format.width) + "x" + std::to_string(format.height)
+					+ (format.h265 ? ", H.265" : ", H.264") + ", made by " + name;
+		}
+		return description;
 	}
 
 	Camera::Game::Picture Recording::Next(double seconds)
@@ -71,16 +85,24 @@ namespace camera
 			error = "the size of the game's window changed";
 			return false;
 		}
-		if (!capture.SavePlayer(window)) {
+		if (!writer) {
+			size[0] = window[2];
+			size[1] = window[3];
+			if (max_height > 0 && size[1] > max_height) {
+				size[1] = max_height & ~1;
+				size[0] = std::max(static_cast<int>(static_cast<double>(window[2]) * size[1] / window[3] / 2 + 0.5) * 2, 2);
+			}
+		}
+		if (!capture.SavePlayer(window, size)) {
 			error = capture.Error();
 			return false;
 		}
 		if (!writer) {
 			width = window[2];
 			height = window[3];
-			format.width = width & ~1;
-			format.height = height & ~1;
-			writer = std::make_unique<VideoWriter>(make_encoder, path, width, format);
+			format.width = size[0] & ~1;
+			format.height = size[1] & ~1;
+			writer = std::make_unique<VideoWriter>(make_encoder, path, size[0], format);
 		}
 		return true;
 	}

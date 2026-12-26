@@ -100,6 +100,58 @@ int main(int, char** argv)
 		REQUIRE(error.find("making the file") != std::string::npos);
 	}
 
+	// There's no graphics card here, or at least not always.
+	{
+		const auto make = [&](VideoFormat::Encoder kind, bool h265, int quality, std::string& name, std::string& error) -> uintmax_t {
+			VideoFormat format;
+			format.width = 640;
+			format.height = 360;
+			format.encoder = kind;
+			format.h265 = h265;
+			format.quality = quality;
+			name.clear();
+			{
+				const auto encoder = other_program(path, format, error);
+				if (!encoder)
+					return 0;
+				name = encoder->Name();
+				std::vector<uint8_t> picture(640 * 360 * 3 / 2);
+				unsigned random = 1;
+				for (int i = 0; i < 60; ++i) {
+					for (auto& value : picture)
+						value = static_cast<uint8_t>(100 + ((random = random * 1103515245 + 12345) >> 26));
+					if (!encoder->Write(picture, 1)) {
+						error = encoder->Error();
+						return 0;
+					}
+				}
+				if (!encoder->Finish()) {
+					error = encoder->Error();
+					return 0;
+				}
+			}
+			std::error_code ignored;
+			const auto size = std::filesystem::file_size(path, ignored);
+			REQUIRE(!std::filesystem::exists(path.parent_path() / "camera-test.test.mp4"));
+			return size;
+		};
+		using Kind = VideoFormat::Encoder;
+		std::string name, error;
+		for (const bool h265 : { false, true })
+			for (const auto kind : { Kind::AUTO, Kind::GPU, Kind::NVENC, Kind::CPU }) {
+				const auto size = make(kind, h265, 0, name, error);
+				std::cout << "Encoder " << static_cast<int>(kind) << (h265 ? " H.265: " : " H.264: ")
+					<< (size ? name + ", " + std::to_string(size) + " bytes" : error) << std::endl;
+				REQUIRE(size || !error.empty());
+				REQUIRE(size || h265 || (kind != Kind::AUTO && kind != Kind::CPU));
+				if (kind == Kind::CPU && size)
+					REQUIRE(name == "the processor");
+			}
+		const auto low = make(Kind::CPU, false, 20, name, error), high = make(Kind::CPU, false, 90, name, error);
+		std::cout << "Quality 20: " << low << " bytes, 90: " << high << " bytes" << std::endl;
+		REQUIRE(low > 0 && high > 2 * low);
+	}
+
 	// White on the top, and black on the bottom. The source is a pixel bigger than the video.
 	const int width = 641, height = 361;
 	std::vector<uint8_t> pixels(width * height * 4);

@@ -142,21 +142,21 @@ namespace camera
 	{
 		// They went away together with the old context.
 		if (context && context == CurrentContext()) {
-			for (const auto image : { &player, &picture }) {
+			for (const auto image : { &player, &picture, &small_picture }) {
 				gl.DeleteFramebuffers(1, &image->framebuffer);
 				glDeleteTextures(1, &image->texture);
 			}
 			gl.DeleteBuffers(BUFFERS, buffers);
 		}
 		context = nullptr;
-		player = picture = {};
+		player = picture = small_picture = {};
 		std::fill(std::begin(buffers), std::end(buffers), 0);
-		width = height = 0;
+		width = height = size[0] = size[1] = 0;
 		has_picture = false;
 		next = waiting = 0;
 	}
 
-	bool Capture::MakeImage(Image& image)
+	bool Capture::MakeImage(Image& image, int image_width, int image_height)
 	{
 		glGenTextures(1, &image.texture);
 		glBindTexture(GL_TEXTURE_2D, image.texture);
@@ -164,7 +164,7 @@ namespace camera
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, CLAMP_TO_EDGE);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, BGRA, GL_UNSIGNED_BYTE, nullptr);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image_width, image_height, 0, BGRA, GL_UNSIGNED_BYTE, nullptr);
 
 		gl.GenFramebuffers(1, &image.framebuffer);
 		gl.BindFramebuffer(DRAW_FRAMEBUFFER, image.framebuffer);
@@ -172,12 +172,13 @@ namespace camera
 		return gl.CheckFramebufferStatus(DRAW_FRAMEBUFFER) == FRAMEBUFFER_COMPLETE;
 	}
 
-	bool Capture::Prepare(int new_width, int new_height)
+	bool Capture::Prepare(int new_width, int new_height, const int new_size[2])
 	{
-		if (context && context == CurrentContext() && width == new_width && height == new_height)
+		if (context && context == CurrentContext() && width == new_width && height == new_height
+			&& size[0] == new_size[0] && size[1] == new_size[1])
 			return true;
 		Release();
-		if (new_width <= 0 || new_height <= 0 || !CurrentContext())
+		if (new_width <= 0 || new_height <= 0 || new_size[0] <= 0 || new_size[1] <= 0 || !CurrentContext())
 			return Fail("there is nothing to record");
 		if (!LoadFunctions())
 			return Fail("the graphics driver doesn't have the needed functions of OpenGL");
@@ -186,8 +187,10 @@ namespace camera
 		context = CurrentContext();
 		width = new_width;
 		height = new_height;
+		std::copy(new_size, new_size + 2, size);
 		gl.ActiveTexture(TEXTURE0);
-		if (!MakeImage(player) || !MakeImage(picture)) {
+		if (!MakeImage(player, width, height) || !MakeImage(picture, width, height)
+			|| ((size[0] != width || size[1] != height) && !MakeImage(small_picture, size[0], size[1]))) {
 			Release();
 			return Fail("the graphics driver couldn't make a picture of this size");
 		}
@@ -195,7 +198,7 @@ namespace camera
 		gl.GenBuffers(BUFFERS, buffers);
 		for (const auto buffer : buffers) {
 			gl.BindBuffer(PIXEL_PACK_BUFFER, buffer);
-			gl.BufferData(PIXEL_PACK_BUFFER, static_cast<ptrdiff_t>(width) * height * 4, nullptr, STREAM_READ);
+			gl.BufferData(PIXEL_PACK_BUFFER, static_cast<ptrdiff_t>(size[0]) * size[1] * 4, nullptr, STREAM_READ);
 		}
 		return true;
 	}
@@ -213,7 +216,7 @@ namespace camera
 			GL_COLOR_BUFFER_BIT, GL_NEAREST);
 	}
 
-	void Capture::Draw(const Image& image, const int rectangle[4], bool smaller, int border)
+	void Capture::Draw(const Image& image, const int rectangle[4], int filter, int border)
 	{
 		glPushAttrib(GL_ALL_ATTRIB_BITS);
 		const GLuint program = gl.UseProgram ? Get(CURRENT_PROGRAM) : 0;
@@ -244,7 +247,7 @@ namespace camera
 
 		glEnable(GL_TEXTURE_2D);
 		glBindTexture(GL_TEXTURE_2D, image.texture);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, smaller ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
 		glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
 		glViewport(rectangle[0], rectangle[1], rectangle[2], rectangle[3]);
 
@@ -270,9 +273,9 @@ namespace camera
 		glPopAttrib();
 	}
 
-	bool Capture::SavePlayer(const int new_window[4])
+	bool Capture::SavePlayer(const int new_window[4], const int new_size[2])
 	{
-		if (!Prepare(new_window[2], new_window[3]))
+		if (!Prepare(new_window[2], new_window[3], new_size))
 			return false;
 		std::copy(new_window, new_window + 4, window);
 		CopyTo(player);
@@ -285,7 +288,7 @@ namespace camera
 			return Fail("the game's window was made again");
 
 		CopyTo(picture);
-		Draw(player, window, false, 0);
+		Draw(player, window, GL_NEAREST, 0);
 
 		const Bindings bindings;
 		gl.ActiveTexture(TEXTURE0);
@@ -297,14 +300,20 @@ namespace camera
 		// Fetch() makes room before this.
 		if (waiting == BUFFERS)
 			return Fail("a picture was lost");
-		gl.BindFramebuffer(READ_FRAMEBUFFER, picture.framebuffer);
+		if (small_picture.texture) {
+			const int rectangle[] = { 0, 0, size[0], size[1] };
+			gl.BindFramebuffer(DRAW_FRAMEBUFFER, small_picture.framebuffer);
+			// The linear one is sharper, but it skips pixels if the size is less than half.
+			Draw(picture, rectangle, height > 2 * size[1] ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR, 0);
+		}
+		gl.BindFramebuffer(READ_FRAMEBUFFER, small_picture.texture ? small_picture.framebuffer : picture.framebuffer);
 		gl.BindBuffer(PIXEL_PACK_BUFFER, buffers[next]);
 		glPixelStorei(GL_PACK_ALIGNMENT, 4);
 		glPixelStorei(GL_PACK_ROW_LENGTH, 0);
 		glPixelStorei(GL_PACK_SKIP_ROWS, 0);
 		glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
 		glPixelStorei(GL_PACK_SWAP_BYTES, GL_FALSE);
-		glReadPixels(0, 0, width, height, BGRA, GL_UNSIGNED_BYTE, nullptr);
+		glReadPixels(0, 0, size[0], size[1], BGRA, GL_UNSIGNED_BYTE, nullptr);
 		counts[next] = count;
 		next = (next + 1) % BUFFERS;
 		++waiting;
@@ -314,7 +323,7 @@ namespace camera
 	void Capture::DrawPicture(const int rectangle[4], int border)
 	{
 		if (has_picture && context == CurrentContext())
-			Draw(picture, rectangle, true, border);
+			Draw(picture, rectangle, GL_LINEAR_MIPMAP_LINEAR, border);
 	}
 
 	bool Capture::Fetch(std::vector<uint8_t>& pixels, int& count, bool flush)
@@ -329,7 +338,7 @@ namespace camera
 		const auto data = gl.MapBuffer(PIXEL_PACK_BUFFER, READ_ONLY);
 		if (!data)
 			return Fail("the graphics driver didn't give the picture");
-		pixels.resize(static_cast<size_t>(width) * height * 4);
+		pixels.resize(static_cast<size_t>(size[0]) * size[1] * 4);
 		std::memcpy(pixels.data(), data, pixels.size());
 		gl.UnmapBuffer(PIXEL_PACK_BUFFER);
 		count = counts[index];
