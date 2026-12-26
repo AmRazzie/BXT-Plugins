@@ -17,9 +17,7 @@
 #include "recording.hpp"
 #include "saved.hpp"
 
-#ifndef _WIN32
 #include <GL/gl.h>
-#endif
 
 using namespace camera;
 
@@ -241,18 +239,16 @@ static void TestCameraViews()
 	CHECK(!camera.WantsEffects());
 }
 
-#ifndef _WIN32
 static bool gl_scissor = false;
 extern "C" {
-	void glGetIntegerv(GLenum, GLint* v) { v[0] = v[1] = 0; v[2] = 640; v[3] = 480; }
-	void glGetFloatv(GLenum, GLfloat*) {}
-	void glClearColor(GLclampf, GLclampf, GLclampf, GLclampf) {}
-	void glClear(GLbitfield) {}
-	void glEnable(GLenum) { gl_scissor = true; }
-	void glDisable(GLenum) { gl_scissor = false; }
-	void glScissor(GLint, GLint, GLsizei, GLsizei) {}
+	void APIENTRY glGetIntegerv(GLenum, GLint* v) { v[0] = v[1] = 0; v[2] = 640; v[3] = 480; }
+	void APIENTRY glGetFloatv(GLenum, GLfloat*) {}
+	void APIENTRY glClearColor(GLclampf, GLclampf, GLclampf, GLclampf) {}
+	void APIENTRY glClear(GLbitfield) {}
+	void APIENTRY glEnable(GLenum) { gl_scissor = true; }
+	void APIENTRY glDisable(GLenum) { gl_scissor = false; }
+	void APIENTRY glScissor(GLint, GLint, GLsizei, GLsizei) {}
 }
-#endif
 
 // A game and a Bunnymod XT without anything in them.
 struct Fake
@@ -489,9 +485,7 @@ static void TestPlugin()
 	CHECK(fake.visible.size() == 1 && fake.visible[0] == &fake.entities[1]);
 	CHECK(fake.entities[2].model == &fake.model);
 	CHECK(params.vieworg[0] == 11);
-	#ifndef _WIN32
 	CHECK(!gl_scissor);
-	#endif
 
 	// Entity 7 is only for the camera, and the player's set doesn't change.
 	const auto send = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");

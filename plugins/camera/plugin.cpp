@@ -602,7 +602,8 @@ namespace
 			}
 			if (same_name) {
 				float values[6];
-				std::copy(std::begin(camera.values), std::end(camera.values), values);
+				for (int i = 0; i < 6; ++i)
+					values[i] = static_cast<float>(camera.values[i]);
 				SetFov(std::min(std::max(values[5], MIN_FOV), MAX_FOV));
 				Place({ { values[0], values[1], values[2] }, { values[3], values[4], 0 } });
 				return;

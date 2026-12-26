@@ -6,7 +6,8 @@ target_include_directories(camera-tests PRIVATE ${camera})
 find_package(Threads REQUIRED)
 target_link_libraries(camera-tests PRIVATE sdk Threads::Threads)
 if (WIN32)
-	target_link_libraries(camera-tests PRIVATE opengl32)
+	# So that the headers don't expect the functions of OpenGL to be in a DLL.
+	target_compile_definitions(camera-tests PRIVATE _GDI32_)
 endif()
 add_test(NAME camera COMMAND camera-tests)
 

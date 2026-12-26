@@ -56,7 +56,7 @@ int main(int, char** argv)
 	REQUIRE(SUCCEEDED(reader->SetCurrentMediaType(video, nullptr, type)));
 
 	int frames = 0;
-	LONGLONG last = 0;
+	LONGLONG first = 0, last = 0;
 	for (;;) {
 		DWORD flags = 0;
 		LONGLONG time = 0;
@@ -66,7 +66,8 @@ int main(int, char** argv)
 			break;
 		if (!sample)
 			continue;
-		++frames;
+		if (frames++ == 0)
+			first = time;
 		last = time;
 		IMFMediaBuffer* buffer = nullptr;
 		REQUIRE(SUCCEEDED(sample->ConvertToContiguousBuffer(&buffer)));
@@ -79,9 +80,9 @@ int main(int, char** argv)
 		buffer->Release();
 		sample->Release();
 	}
-	std::cout << frames << " frames, the last one at " << last / 10000 << " ms\n";
+	std::cout << frames << " frames, from " << first / 10000 << " to " << last / 10000 << " ms\n";
 	REQUIRE(frames == 60);
-	REQUIRE(std::abs(last / 10000 - 983) <= 2);
+	REQUIRE(std::abs((last - first) / 10000 - 983) <= 2);
 	type->Release();
 	reader->Release();
 	MFShutdown();
