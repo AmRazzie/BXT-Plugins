@@ -1,6 +1,6 @@
 # The tests have their own OpenGL functions, so they work without a screen.
 set(camera "${CMAKE_SOURCE_DIR}/plugins/camera")
-add_executable(camera-tests camera.cpp camera_fakes.cpp ${camera}/camera.cpp ${camera}/encoder_process.cpp ${camera}/game.cpp ${camera}/plugin.cpp
+add_executable(camera-tests camera.cpp camera_fakes.cpp ${camera}/camera.cpp ${camera}/cameras.cpp ${camera}/encoder_process.cpp ${camera}/game.cpp ${camera}/plugin.cpp
 	${camera}/saved.cpp ${camera}/mouse.cpp ${camera}/playback.cpp ${camera}/recording.cpp ${camera}/sound.cpp ${camera}/video.cpp)
 target_include_directories(camera-tests PRIVATE ${camera})
 find_package(Threads REQUIRED)

@@ -29,6 +29,7 @@ The plugin doesn't have a renderer. The engine can already draw more than one vi
 | --- | --- |
 | [`plugin.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/plugin.cpp) | Commands, variables, and all functions of the game that are hooked. |
 | [`camera.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/camera.cpp) | The state of the views in a frame, and which entities the camera needs. It doesn't call the game directly, so it can be tested without it. |
+| [`cameras.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras.cpp) | The list of cameras on a map, and moving smoothly between them. |
 | [`game.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game.cpp) | What `camera.cpp` and `sound.cpp` need from the game. |
 | [`capture.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/capture.cpp) | Copies pictures from the graphics card, with OpenGL. |
 | [`recording.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/recording.cpp) | Puts pictures, sound and time together for a video. |
@@ -87,6 +88,14 @@ What else has to be right:
 - **The HUD:** `HUD_Redraw` runs after all views, and ends the camera's part of the frame.
 
 `bxt_camera_switch` uses the same three views, but the camera's rectangle is the whole window.
+
+### Multiple cameras
+
+Only the selected camera is drawn, so the views are the same with any number of cameras. Selecting another one changes the position, angles and field of view of the second view in the next frame. A recording doesn't notice it, because it only takes the picture of whatever the second view shows.
+
+With `bxt_camera_select_time`, the values in between are calculated for every frame, starting and ending slowly. This uses the real time, or the time of the video while there's a recording, so that it's also smooth in a video that is made slowly.
+
+`bxt_camera_fov` is one variable for all cameras. The plugin writes the value of a camera into it when that one gets selected, and keeps the changes for it after that.
 
 ## Showing what's far away
 

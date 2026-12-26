@@ -1,6 +1,6 @@
 # Camera
 
-Place a camera anywhere in the level and see what happens there in a corner of your screen while you play. You can fly it around, save its places, use it in demos, and record its view to a video. It also shows monsters and objects that are too far away for the game to normally send them to you.
+Place cameras anywhere in the level and see what happens there in a corner of your screen while you play. You can fly them around, switch between them, save their places, use them in demos, and record the view to a video. The camera also shows monsters and objects that are too far away for the game to normally send them to you.
 
 - [Installing](#installing)
 - [Getting started](#getting-started)
@@ -45,6 +45,7 @@ Some keys that are useful:
 ```
 bind c "bxt_camera_place"
 bind v "bxt_camera_control"
+bind n "bxt_camera_next"
 bind KP_PLUS "bxt_camera_zoom_in"
 bind KP_MINUS "bxt_camera_zoom_out"
 ```
@@ -55,15 +56,25 @@ bind KP_MINUS "bxt_camera_zoom_out"
 
 | Command | What it does |
 | --- | --- |
-| `bxt_camera_place` | Places the camera where you are, looking where you look. Use it again to move the camera. |
+| `bxt_camera_place` | Places the selected camera where you are, looking where you look. Use it again to move the camera. |
 | `bxt_camera_set <x> <y> <z> <pitch> <yaw>` | Places the camera at an exact position. `bxt_camera_place` prints this command, so you can copy it to a config file. |
-| `bxt_camera_remove` | Removes the camera. |
+| `bxt_camera_remove` | Removes the selected camera, and selects the one before it. |
 | `bxt_camera_control` | Lets you fly the camera around instead of moving the player. Use it again to stop. |
+| `bxt_camera_speed_up`, `bxt_camera_speed_down` | Makes flying the camera faster or slower by one step. |
 | `bxt_camera_switch` | Shows the camera's view on the whole screen instead of the player's view. Use it again to switch back. |
 | `bxt_camera_zoom_in`, `bxt_camera_zoom_out` | Zooms in and out by one step. |
-| `bxt_camera_save <name>` | Saves the camera's position, angles and zoom. Saving with the same name again replaces it. |
-| `bxt_camera_load <name>` | Puts the camera where it was saved. Without a name, it lists the saved cameras of the map. |
+| `bxt_camera_save <name>` | Saves the selected camera's position, angles and zoom. Saving with the same name again replaces it. |
+| `bxt_camera_load <name>` | Puts the selected camera where it was saved. Without a name, it lists the saved cameras of the map. |
 | `bxt_camera_status` | Prints what the camera did in the last frame. It helps to find out why something doesn't work. |
+
+### Multiple cameras
+
+| Command | What it does |
+| --- | --- |
+| `bxt_camera_add [name]` | Adds another camera where you are, or where the camera is while you control it, and selects it. Without a name, it gets a number. |
+| `bxt_camera_select <name>` | Selects a camera, by its name or its number in the list. |
+| `bxt_camera_next`, `bxt_camera_previous` | Selects the next camera, or the one before. |
+| `bxt_camera_list` | Lists the cameras of the map. |
 
 ### Videos and demos
 
@@ -83,8 +94,10 @@ bind KP_MINUS "bxt_camera_zoom_out"
 | `bxt_camera` | `1` | `0` hides the picture but keeps the camera. |
 | `bxt_camera_size` | `0.3` | Size of the picture, as a part of the screen from `0.05` to `1`. |
 | `bxt_camera_position` | `topleft` | `topleft`, `topright`, `bottomleft` or `bottomright`. |
-| `bxt_camera_fov` | `90` | Field of view of the camera, from `10` to `150`. |
+| `bxt_camera_fov` | `90` | Field of view of the selected camera, from `10` to `150`. |
 | `bxt_camera_fov_step` | `5` | How much one step of zooming changes `bxt_camera_fov`. |
+| `bxt_camera_speed` | `1` | How fast the camera flies, from `0.1` to `20`. `2` is twice as fast as normal. |
+| `bxt_camera_select_time` | `0` | How many seconds the view takes to go to another camera that you select, up to `60`. With `0` it jumps there right away. |
 | `bxt_camera_player` | `1` | Whether the camera shows you. |
 | `bxt_camera_far_entities` | `1` | Whether the camera shows entities, such as monsters and doors, outside the area you could see from your position. |
 | `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
@@ -111,7 +124,15 @@ These are read when a recording starts. [The video encoder](ENCODER.md) explains
 
 ## Using the camera
 
-Every map has its own camera. It stays when you load a save or come back to the map, until you close the game or reload the plugin. Save it to keep it for longer.
+Every map has its own cameras. They stay when you load a save or come back to the map, until you close the game or reload the plugin. Save them to keep them for longer.
+
+### Multiple cameras
+
+One camera is always the selected one. The picture and the videos show that one, and all other commands and `bxt_camera_fov` are for it. Every camera keeps its own position, angles and zoom.
+
+When you select another camera, its name is shown in the picture for a moment. The view jumps there, or moves there smoothly with `bxt_camera_select_time`. It goes in a straight line, so it can go through walls.
+
+If you only use `bxt_camera_place`, there's just one camera, and you don't need any of this.
 
 ### Controlling the camera
 
@@ -134,6 +155,7 @@ The video is 2560x1440, H.264, made by NVIDIA H.264 Encoder MFT.
 ```
 
 - **Sound:** The video has what the camera would hear. Sounds near it are loud, and sounds near you are quiet if you are far away. What you hear yourself doesn't change. The videos don't have music, the voice of your suit, the sounds of menus, or effects such as echo.
+- **Multiple cameras:** Selecting another camera doesn't stop the recording. The same video continues with the view and the sound of the new camera.
 - **Time:** The video follows the time in the game. It waits in the menu, while the game loads, and on maps without a camera.
 - **Speed:** While recording, the picture in the corner changes as often as the video, so `bxt_camera_record_fps 30` is easier for a slow computer.
 - **Window:** Changing the size of the game's window stops the recording.
@@ -180,7 +202,7 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 
 ## Limits
 
-- The game draws the level twice, so the FPS is lower while the picture is shown. A smaller picture helps a little.
+- The game draws the level twice, so the FPS is lower while the picture is shown. A smaller picture helps a little. More cameras don't make it slower, because only the selected one is drawn.
 - The server's monsters don't notice the camera. The game can only send 256 entities at once, and yours come first, so in places with very many the camera may miss some.
 - On a multiplayer server, far effects may be missing, because the server only sends them to players nearby.
 - Particles can move faster while the picture is shown, because the game moves them each time it draws them. This only affects how they look.

@@ -12,6 +12,7 @@
 #include <ctime>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -20,6 +21,7 @@
 #include "game.hpp"
 #include "mouse.hpp"
 #include "playback.hpp"
+#include "cameras.hpp"
 #include "recording.hpp"
 #include "saved.hpp"
 
@@ -59,6 +61,8 @@ namespace
 		bxt_cvar* far_entities;
 		bxt_cvar* far_effects;
 		bxt_cvar* demo_everything;
+		bxt_cvar* speed;
+		bxt_cvar* select_time;
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
 		bxt_cvar* record_sound;
@@ -68,15 +72,12 @@ namespace
 		bxt_cvar* record_height;
 	} cvars;
 
-	struct Placed
-	{
-		Vec3 origin, angles;
-	};
-	// One for each map, so the camera is still there after loading a save or coming back to the map.
-	std::map<std::string, Placed> cameras;
+	// For each map, so the cameras are still there after loading a save or coming back to the map.
+	std::map<std::string, CameraList> cameras;
 
 	// The player's view in the last frame.
-	Placed player_view;
+	Place player_view;
+	double view_seconds = 0; // How long the last frame was in the game.
 	// The engine's variable, if the parameters of V_CalcRefdef() are one and not on the stack.
 	ref_params_t* engine_params;
 	bool told_missing = false;
@@ -95,6 +96,12 @@ namespace
 		bool engine_asks = false, turned_by_engine = false;
 		std::map<int, std::string> held; // The keys and their commands.
 	}
+
+	// What the camera showed in the last frame, if it showed something.
+	std::optional<Glide::View> shown;
+	Glide glide;
+	double selected_at = -100; // For showing the name of the camera.
+	constexpr double NAME_SECONDS = 2;
 
 	void StopRecording();
 
@@ -138,9 +145,23 @@ namespace
 		return name;
 	}
 
+	// The selected camera of this map, or nullptr.
+	PlacedCamera* Selected()
+	{
+		const auto list = cameras.find(Map());
+		return list == cameras.end() ? nullptr : list->second.Selected();
+	}
+
 	bool Enabled(bxt_cvar* cvar)
 	{
 		return api->cvar_float(plugin, cvar) != 0;
+	}
+
+	// Also replaces values that aren't numbers.
+	float Number(bxt_cvar* cvar, float min, float max)
+	{
+		const float value = api->cvar_float(plugin, cvar);
+		return value != value ? min : std::min(std::max(value, min), max);
 	}
 
 	double Now()
@@ -267,6 +288,7 @@ namespace
 			return;
 
 		next_V_CalcRefdef(params);
+		view_seconds = params->paused ? 0 : params->frametime;
 		player_view = {
 			{ params->vieworg[0], params->vieworg[1], params->vieworg[2] },
 			{ params->viewangles[0], params->viewangles[1], params->viewangles[2] },
@@ -290,6 +312,7 @@ namespace
 	void __cdecl HUD_VidInit()
 	{
 		view->ForgetEntities();
+		shown.reset();
 		if (game->PlayingDemo()) {
 			mixer->Reset();
 			playback.NewLevel();
@@ -625,7 +648,7 @@ namespace
 		bool mouse_started = false;
 		StillPointer still;
 
-		void Move(Placed& placed, const usercmd_t& cmd, float frame_time)
+		void Move(Place& placed, const usercmd_t& cmd, float frame_time)
 		{
 			const float angles[] = { placed.angles.x, placed.angles.y, placed.angles.z };
 			float forward[3], right[3], up[3];
@@ -638,13 +661,13 @@ namespace
 			if (cmd.buttons & IN_DUCK)
 				vertical -= speed;
 			// Loading can take long, and the camera shouldn't jump after it.
-			const float time = std::min(std::max(frame_time, 0.0f), 0.1f);
+			const float time = std::min(std::max(frame_time, 0.0f), 0.1f) * Number(cvars.speed, MIN_SPEED, MAX_SPEED);
 			placed.origin.x += (forward[0] * cmd.forwardmove + right[0] * cmd.sidemove) * time;
 			placed.origin.y += (forward[1] * cmd.forwardmove + right[1] * cmd.sidemove) * time;
 			placed.origin.z += (forward[2] * cmd.forwardmove + right[2] * cmd.sidemove + vertical) * time;
 		}
 
-		void Turn(cl_enginefunc_t& client, Placed& placed, float frame_time, usercmd_t* cmd)
+		void Turn(cl_enginefunc_t& client, Place& placed, float frame_time, usercmd_t* cmd)
 		{
 			// The game turns the camera as if it was the player, with the same sensitivity and limits.
 			auto& angles = placed.angles;
@@ -688,13 +711,13 @@ namespace
 			const auto client = game->Client();
 			if (!enabled || !original || !client || !game->PlayingDemo())
 				return;
-			const auto placed = cameras.find(Map());
-			if (placed == cameras.end())
+			const auto placed = Selected();
+			if (!placed)
 				return;
 			// The demo also has the keys of the player who recorded it, so the game's own movement isn't used.
 			auto keys = Keys();
-			auto& angles = placed->second.angles;
-			Move(placed->second, keys, frame_time);
+			auto& angles = placed->place.angles;
+			Move(placed->place, keys, frame_time);
 			// Then the game has already used the mouse.
 			if (std::exchange(turned_by_engine, false)) {
 				mouse_started = false;
@@ -702,7 +725,7 @@ namespace
 			}
 			const auto old = angles;
 			usercmd_t unused = {};
-			Turn(*client, placed->second, 0, &unused);
+			Turn(*client, placed->place, 0, &unused);
 			const bool turned = angles.x != old.x || angles.y != old.y;
 
 			// Some versions of the game don't use the mouse in demos.
@@ -732,15 +755,15 @@ namespace
 		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active)
 		{
 			const auto client = game->Client();
-			const auto placed = enabled && active && client ? cameras.find(Map()) : cameras.end();
+			const auto placed = enabled && active && client ? Selected() : nullptr;
 			const bool demo = game->PlayingDemo();
 			engine_asks = demo && active;
-			if (demo && placed != cameras.end()) {
+			if (demo && placed) {
 				turned_by_engine = true;
-				Turn(*client, placed->second, frame_time, cmd);
+				Turn(*client, placed->place, frame_time, cmd);
 				return;
 			}
-			if (placed == cameras.end()) {
+			if (!placed) {
 				original(frame_time, cmd, active);
 				if (!enabled)
 					player_buttons = cmd->buttons;
@@ -749,8 +772,8 @@ namespace
 
 			float player[3];
 			client->GetViewAngles(player);
-			Turn(*client, placed->second, frame_time, cmd);
-			Move(placed->second, *cmd, frame_time);
+			Turn(*client, placed->place, frame_time, cmd);
+			Move(placed->place, *cmd, frame_time);
 
 			// The player stands still, and keeps ducking if they did before.
 			for (int i = 0; i < 3; ++i)
@@ -1052,13 +1075,6 @@ namespace
 			Print("HUD_TempEntUpdate couldn't be hooked in this game, so there are no far effects.");
 	}
 
-	// Also replaces values that aren't numbers.
-	float Number(bxt_cvar* cvar, float min, float max)
-	{
-		const float value = api->cvar_float(plugin, cvar);
-		return value != value ? min : std::min(std::max(value, min), max);
-	}
-
 	std::string LoadedMap()
 	{
 		const auto map = Map();
@@ -1067,21 +1083,20 @@ namespace
 		return map;
 	}
 
-	Placed* FindCamera()
+	PlacedCamera* FindCamera()
 	{
-		const auto map = LoadedMap();
-		const auto placed = cameras.find(map);
-		if (placed != cameras.end())
-			return &placed->second;
-		if (!map.empty())
+		if (LoadedMap().empty())
+			return nullptr;
+		const auto placed = Selected();
+		if (!placed)
 			Print("There's no camera on this map. bxt_camera_place places one.");
-		return nullptr;
+		return placed;
 	}
 
-	void PrintPlace(const char* what, const Placed& placed)
+	void PrintPlace(const std::string& what, const Place& placed)
 	{
 		char text[256];
-		std::snprintf(text, sizeof(text), "%s To put it here again: bxt_camera_set %.2f %.2f %.2f %.2f %.2f", what,
+		std::snprintf(text, sizeof(text), "%s To put it here again: bxt_camera_set %.2f %.2f %.2f %.2f %.2f", what.c_str(),
 			placed.origin.x, placed.origin.y, placed.origin.z, placed.angles.x, placed.angles.y);
 		Print(text);
 	}
@@ -1093,13 +1108,38 @@ namespace
 		api->cvar_set(plugin, cvars.fov, text);
 	}
 
-	void Place(const Placed& placed)
+	// Every camera has its own field of view, and bxt_camera_fov is the one of the selected camera. This is called before
+	// another one gets selected, and in every frame because the map can also change.
+	void UpdateFov()
+	{
+		static int owner = 0;
+		const auto placed = Selected();
+		if (placed && placed->id != owner)
+			SetFov(placed->fov);
+		else if (placed)
+			placed->fov = Number(cvars.fov, MIN_FOV, MAX_FOV);
+		owner = placed ? placed->id : 0;
+	}
+
+	void AddCamera(CameraList& list, const std::string& name, const Place& place)
+	{
+		UpdateFov();
+		list.Add(name, place, Number(cvars.fov, MIN_FOV, MAX_FOV));
+		UpdateFov();
+	}
+
+	void PlaceSelected(const Place& place)
 	{
 		const auto map = LoadedMap();
 		if (map.empty())
 			return;
-		cameras[map] = placed;
-		PrintPlace("Placed the camera.", placed);
+		auto& list = cameras[map];
+		if (const auto placed = list.Selected())
+			placed->place = place;
+		else
+			AddCamera(list, list.FreeName(), place);
+		glide.Stop();
+		PrintPlace(list.All().size() > 1 ? "Placed the camera \"" + list.Selected()->name + "\"." : "Placed the camera.", place);
 		if (!Enabled(cvars.show))
 			Print("Its view is hidden, bxt_camera 1 shows it.");
 		TellMissing();
@@ -1109,7 +1149,7 @@ namespace
 	{
 		auto placed = player_view;
 		placed.angles.z = 0;
-		Place(placed);
+		PlaceSelected(placed);
 	}
 
 	void BXT_CALL SetCommand(bxt_plugin*, int argc, const char* const* argv, void*)
@@ -1125,26 +1165,22 @@ namespace
 			Print("Usage: bxt_camera_set <x> <y> <z> <pitch> <yaw>");
 			return;
 		}
-		Place({ { values[0], values[1], values[2] }, { values[3], values[4], 0 } });
+		PlaceSelected({ { values[0], values[1], values[2] }, { values[3], values[4], 0 } });
 	}
 
 	void BXT_CALL StatusCommand(bxt_plugin*, int, const char* const*, void*)
 	{
 		const auto client = game->Client();
 		const auto map = Map();
+		const auto placed = Selected();
 		Print("Game: " + std::to_string(api->build_number ? api->build_number(plugin) : 0) + ", map: " + (map.empty() ? "none" : map)
-			+ ", camera on this map: " + (cameras.count(map) ? "yes" : "no")
+			+ ", camera on this map: " + (placed ? "yes, \"" + placed->name + "\" of " + std::to_string(cameras[map].All().size()) : "no")
 			+ ", demo: " + (game->PlayingDemo() ? "yes" : "no") + ", spectator: " + (client && client->IsSpectateOnly() ? "yes" : "no")
 			+ ", waits: " + (game->video_waits ? "yes" : "no") + ", clock: " + (demo::clock ? "yes" : "no"));
 		Print(view->Status() + "\nParameters: " + (engine_params ? "kept" : "on the stack")
 			+ ", keys in demos: " + (control::engine_asks ? "yes" : "no")
 			+ ", mouse: " + std::to_string(static_cast<int>(control::mouse)) + ", in the game: " + (control::in_game ? "yes" : "no")
 			+ ", keys from the game: " + (demo::ever_got_key ? "yes" : "no"));
-	}
-
-	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*)
-	{
-		cameras.erase(Map());
 	}
 
 	void Zoom(float direction)
@@ -1220,9 +1256,8 @@ namespace
 		if (!control::enabled)
 			return;
 		control::enabled = false;
-		const auto placed = cameras.find(Map());
-		if (placed != cameras.end())
-			PrintPlace("You control the player again.", placed->second);
+		if (const auto placed = Selected())
+			PrintPlace("You control the player again.", placed->place);
 		else
 			Print("You control the player again.");
 	}
@@ -1273,6 +1308,136 @@ namespace
 		return name;
 	}
 
+	void BXT_CALL AddCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+	{
+		const auto map = LoadedMap();
+		if (map.empty())
+			return;
+		auto& list = cameras[map];
+		auto name = JoinName(argc, argv);
+		if (name.empty())
+			name = list.FreeName();
+		if (!SavedCameras::ValidName(name)) {
+			Print("Usage: bxt_camera_add [name]");
+			return;
+		}
+		if (list.HasName(name)) {
+			Print("There's already a camera with the name \"" + name + "\" on this map.");
+			return;
+		}
+		// Where the player looks from, which is the camera while they control it.
+		auto place = control::enabled && list.Selected() ? list.Selected()->place : player_view;
+		place.angles.z = 0;
+		AddCamera(list, name, place);
+		glide.Stop();
+		selected_at = Now();
+		PrintPlace("Added the camera \"" + name + "\" and selected it.", place);
+		TellMissing();
+	}
+
+	// The view goes from what it shows now to the selected camera.
+	void ShowSelected()
+	{
+		UpdateFov();
+		selected_at = Now();
+		const float seconds = Number(cvars.select_time, 0, 60);
+		if (shown)
+			glide.Start(*shown, seconds);
+	}
+
+	void PrintCameras()
+	{
+		auto& list = cameras[Map()];
+		std::string text = "Cameras on this map:";
+		int number = 0;
+		for (const auto& camera : list.All()) {
+			char place[128];
+			std::snprintf(place, sizeof(place), " at %.0f %.0f %.0f, field of view %g", camera.place.origin.x, camera.place.origin.y,
+				camera.place.origin.z, camera.fov);
+			text += "\n" + std::to_string(++number) + ". " + camera.name + place + (&camera == list.Selected() ? " (selected)" : "");
+		}
+		Print(text);
+	}
+
+	void BXT_CALL SelectCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+	{
+		const auto old = FindCamera();
+		if (!old)
+			return;
+		const int old_id = old->id;
+		UpdateFov();
+		const auto name = JoinName(argc, argv);
+		if (!cameras[Map()].Select(name)) {
+			Print(name.empty() ? "Usage: bxt_camera_select <name>" : "There's no camera with the name \"" + name + "\" on this map.");
+			PrintCameras();
+			return;
+		}
+		if (Selected()->id != old_id)
+			ShowSelected();
+	}
+
+	void StepCamera(int direction)
+	{
+		if (!FindCamera())
+			return;
+		auto& list = cameras[Map()];
+		if (list.All().size() < 2) {
+			Print("There's only one camera on this map. bxt_camera_add adds another one.");
+			return;
+		}
+		UpdateFov();
+		list.Step(direction);
+		ShowSelected();
+	}
+
+	void BXT_CALL NextCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		StepCamera(1);
+	}
+
+	void BXT_CALL PreviousCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		StepCamera(-1);
+	}
+
+	void BXT_CALL ListCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		if (!FindCamera())
+			return;
+		UpdateFov();
+		PrintCameras();
+	}
+
+	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		if (!FindCamera())
+			return;
+		StopControl();
+		UpdateFov();
+		cameras[Map()].RemoveSelected();
+		glide.Stop();
+		UpdateFov();
+		selected_at = Now();
+	}
+
+	void ChangeSpeed(int direction)
+	{
+		char text[32];
+		std::snprintf(text, sizeof(text), "%g", NextSpeed(Number(cvars.speed, MIN_SPEED, MAX_SPEED), direction));
+		api->cvar_set(plugin, cvars.speed, text);
+		Print(std::string("The speed of the camera is ") + text + ".");
+	}
+
+	void BXT_CALL SpeedUpCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		ChangeSpeed(1);
+	}
+
+	void BXT_CALL SpeedDownCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		ChangeSpeed(-1);
+	}
+
 	void BXT_CALL SaveCommand(bxt_plugin*, int argc, const char* const* argv, void*)
 	{
 		const auto name = JoinName(argc, argv);
@@ -1283,8 +1448,8 @@ namespace
 		const auto placed = FindCamera();
 		if (!placed)
 			return;
-		const bool ok = saved->Save({ Map(), name, { placed->origin.x, placed->origin.y, placed->origin.z,
-			placed->angles.x, placed->angles.y, Number(cvars.fov, MIN_FOV, MAX_FOV) } });
+		const bool ok = saved->Save({ Map(), name, { placed->place.origin.x, placed->place.origin.y, placed->place.origin.z,
+			placed->place.angles.x, placed->place.angles.y, Number(cvars.fov, MIN_FOV, MAX_FOV) } });
 		Print(ok ? "Saved the camera \"" + name + "\" for " + Map() + "."
 			: "The camera wasn't saved, because this file couldn't be written: " + saved->Path().u8string());
 	}
@@ -1308,8 +1473,8 @@ namespace
 				float values[6];
 				for (int i = 0; i < 6; ++i)
 					values[i] = static_cast<float>(camera.values[i]);
+				PlaceSelected({ { values[0], values[1], values[2] }, { values[3], values[4], 0 } });
 				SetFov(std::min(std::max(values[5], MIN_FOV), MAX_FOV));
-				Place({ { values[0], values[1], values[2] }, { values[3], values[4], 0 } });
 				return;
 			}
 			names += (names.empty() ? "" : ", ") + camera.name;
@@ -1447,11 +1612,19 @@ namespace
 			api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
 				playback.Moving() ? "Moving in the demo" : "The demo is paused", nullptr);
 		const bool show = Enabled(cvars.show);
-		const auto placed = show || recording->Active() ? cameras.find(Map()) : cameras.end();
-		if ((!show || placed == cameras.end()) && !playback.Moving())
+		const double now = Now();
+		static double last = now;
+		const double passed = recording->Active() ? view_seconds : std::min(now - last, 0.25);
+		last = now;
+		view_seconds = 0;
+		UpdateFov();
+		const auto placed = show || recording->Active() ? Selected() : nullptr;
+		if ((!show || !placed) && !playback.Moving())
 			StopControl();
-		if (placed == cameras.end()) {
+		if (!placed) {
 			view->Set(nullptr);
+			shown.reset();
+			glide.Stop();
 			if (recording->Active())
 				api->draw_text(plugin, MARGIN, MARGIN, "Recording waits, there's no camera on this map", nullptr);
 			return;
@@ -1459,8 +1632,10 @@ namespace
 
 		CameraView settings;
 		settings.corner = show;
-		settings.origin = placed->second.origin;
-		settings.angles = placed->second.angles;
+		// In a video, this follows the time of the video.
+		shown = glide.Step({ placed->place, placed->fov }, passed);
+		settings.origin = shown->place.origin;
+		settings.angles = shown->place.angles;
 
 		const float scale = Number(cvars.size, 0.05f, 1);
 		settings.width = static_cast<int>(screen.width * scale);
@@ -1480,19 +1655,23 @@ namespace
 			settings.height = screen.height;
 		}
 
-		settings.fov = Number(cvars.fov, MIN_FOV, MAX_FOV);
+		settings.fov = shown->fov;
 		settings.player = Enabled(cvars.player);
 		settings.far_entities = Enabled(cvars.far_entities);
 		settings.far_effects = Enabled(cvars.far_effects);
 		view->Set(&settings);
 
-		if (control::enabled)
-			api->draw_text(plugin, settings.x + 5, settings.y + 5, "Controlling the camera", nullptr);
-		if (recording->Active()) {
-			const auto line = "Recording " + Time(recording->Seconds());
-			const int y = show ? settings.y + 5 + (control::enabled ? screen.line_height : 0) : MARGIN;
+		int y = show ? settings.y + 5 : MARGIN;
+		const auto write = [&](const std::string& line) {
 			api->draw_text(plugin, show ? settings.x + 5 : MARGIN, y, line.c_str(), nullptr);
-		}
+			y += screen.line_height;
+		};
+		if (control::enabled)
+			write("Controlling the camera");
+		if (recording->Active())
+			write("Recording " + Time(recording->Seconds()));
+		if (now - selected_at < NAME_SECONDS && cameras[Map()].All().size() > 1)
+			write("Camera: " + placed->name);
 	}
 
 	// The folder of the plugin.
@@ -1591,6 +1770,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !cvar(cvars.far_entities, "bxt_camera_far_entities", "1")
 		|| !cvar(cvars.far_effects, "bxt_camera_far_effects", "1")
 		|| !cvar(cvars.demo_everything, "bxt_camera_demo_everything", "0")
+		|| !cvar(cvars.speed, "bxt_camera_speed", "1")
+		|| !cvar(cvars.select_time, "bxt_camera_select_time", "0")
 		|| !cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 		|| !cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 		|| !cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
@@ -1601,6 +1782,13 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !api->command(plugin, "bxt_camera_place", PlaceCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_set", SetCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_remove", RemoveCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_add", AddCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_select", SelectCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_next", NextCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_previous", PreviousCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_list", ListCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_speed_up", SpeedUpCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_speed_down", SpeedDownCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_status", StatusCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_switch", SwitchCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_zoom_in", ZoomInCommand, nullptr)

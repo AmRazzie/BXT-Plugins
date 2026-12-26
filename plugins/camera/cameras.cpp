@@ -1,0 +1,109 @@
+#include "cameras.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+
+#include "saved.hpp"
+
+namespace camera
+{
+	std::string CameraList::FreeName() const
+	{
+		for (int number = 1;; ++number) {
+			const auto name = std::to_string(number);
+			if (!HasName(name))
+				return name;
+		}
+	}
+
+	bool CameraList::HasName(const std::string& name) const
+	{
+		return std::any_of(all.begin(), all.end(), [&](const PlacedCamera& camera) { return SameName(camera.name, name); });
+	}
+
+	PlacedCamera& CameraList::Add(const std::string& name, const Place& place, float fov)
+	{
+		static int last_id = 0;
+		all.push_back({ ++last_id, name, place, fov });
+		selected = all.size() - 1;
+		return all.back();
+	}
+
+	bool CameraList::Select(const std::string& name)
+	{
+		for (size_t i = 0; i < all.size(); ++i)
+			if (SameName(all[i].name, name)) {
+				selected = i;
+				return true;
+			}
+		char* end;
+		const auto number = std::strtoul(name.c_str(), &end, 10);
+		if (name.empty() || *end || number < 1 || number > all.size())
+			return false;
+		selected = number - 1;
+		return true;
+	}
+
+	void CameraList::Step(int direction)
+	{
+		if (!all.empty())
+			selected = (selected + all.size() + direction) % all.size();
+	}
+
+	void CameraList::RemoveSelected()
+	{
+		if (all.empty())
+			return;
+		all.erase(all.begin() + selected);
+		selected = selected > 0 ? selected - 1 : 0;
+	}
+
+	void Glide::Start(const View& new_from, double new_seconds)
+	{
+		active = new_seconds > 0;
+		from = new_from;
+		seconds = new_seconds;
+		elapsed = 0;
+	}
+
+	Glide::View Glide::Step(const View& to, double passed)
+	{
+		if (!active)
+			return to;
+		elapsed += passed;
+		if (elapsed >= seconds) {
+			active = false;
+			return to;
+		}
+
+		// Starts and ends slowly.
+		const auto part = static_cast<float>(elapsed / seconds);
+		const float along = part * part * (3 - 2 * part);
+		const auto between = [&](float a, float b) { return a + (b - a) * along; };
+		// The shorter way around.
+		const auto turn = [&](float a, float b) { return a + std::remainder(b - a, 360.0f) * along; };
+		const auto& a = from.place;
+		const auto& b = to.place;
+		return {
+			{
+				{ between(a.origin.x, b.origin.x), between(a.origin.y, b.origin.y), between(a.origin.z, b.origin.z) },
+				{ turn(a.angles.x, b.angles.x), turn(a.angles.y, b.angles.y), turn(a.angles.z, b.angles.z) },
+			},
+			between(from.fov, to.fov),
+		};
+	}
+
+	float NextSpeed(float speed, int direction)
+	{
+		constexpr float SPEEDS[] = { MIN_SPEED, 0.2f, 0.3f, 0.5f, 0.75f, 1, 1.5f, 2, 3, 5, 7.5f, 10, 15, MAX_SPEED };
+		float next = direction > 0 ? MAX_SPEED : MIN_SPEED;
+		for (const float other : SPEEDS) {
+			if (direction > 0 && other > speed * 1.001f)
+				return other;
+			if (direction < 0 && other < speed * 0.999f)
+				next = other;
+		}
+		return next;
+	}
+}

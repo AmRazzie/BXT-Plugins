@@ -14,6 +14,7 @@
 #include <hlsdk.hpp>
 
 #include "camera.hpp"
+#include "cameras.hpp"
 #include "camera_fakes.hpp"
 #include "mouse.hpp"
 #include "playback.hpp"
@@ -912,6 +913,144 @@ static void TestControl()
 	CHECK(cmd.buttons == IN_JUMP);
 }
 
+static void TestCameras()
+{
+	auto& fov = fake.cvars["bxt_camera_fov"];
+	const auto command = [](const char* name, std::vector<const char*> args = {}) {
+		fake.console.clear();
+		Command(name, args);
+	};
+	// Where the camera's view was drawn from.
+	const auto seen = [] {
+		// A change is seen in the next frame.
+		DrawFrame();
+		fake.drawn.clear();
+		CHECK(DrawFrame() == 3 && drawn_origins.size() == 3);
+		return drawn_origins.size() > 1 ? drawn_origins[1] : -1;
+	};
+	command("bxt_camera_remove");
+	command("bxt_camera_remove");
+	CHECK(Printed("There's no camera on this map"));
+	command("bxt_camera_next");
+	CHECK(Printed("There's no camera on this map"));
+
+	fov = "90";
+	command("bxt_camera_set", { "100", "0", "0", "0", "170" });
+	CHECK(seen() == 100 && fake.drawn.empty());
+	command("bxt_camera_next");
+	CHECK(Printed("There's only one camera"));
+	fov = "50";
+	// The new one is where the player looks from.
+	command("bxt_camera_add", { "big", "door" });
+	CHECK(Printed("Added the camera \"big door\" and selected it."));
+	CHECK(seen() == 11 && fake.drawn == "Camera: big door" && seen_fov == 50);
+	command("bxt_camera_add", { "BIG DOOR" });
+	CHECK(Printed("There's already a camera with the name"));
+	command("bxt_camera_add", { "a\"b" });
+	CHECK(Printed("Usage: bxt_camera_add"));
+	fov = "120";
+	CHECK(seen() == 11 && seen_fov == 120);
+	command("bxt_camera_add");
+	CHECK(Printed("Added the camera \"2\""));
+	command("bxt_camera_set", { "300", "0", "0", "0", "-170" });
+	CHECK(Printed("Placed the camera \"2\"."));
+
+	// Each has its own field of view, also when it was just changed.
+	fov = "30";
+	command("bxt_camera_next");
+	CHECK(fov == "50" && seen() == 100 && seen_fov == 50 && fake.drawn == "Camera: 1");
+	command("bxt_camera_previous");
+	CHECK(fov == "30" && seen() == 300);
+	command("bxt_camera_select", { "Big Door" });
+	CHECK(fov == "120" && seen() == 11 && fake.console.empty());
+	// The third one, which has another name.
+	command("bxt_camera_select", { "3" });
+	CHECK(seen() == 300);
+	command("bxt_camera_select", { "4" });
+	CHECK(Printed("There's no camera with the name \"4\"") && Printed("2. big door at 11 ") && Printed("field of view 30 (selected)"));
+	command("bxt_camera_select");
+	CHECK(Printed("Usage: bxt_camera_select"));
+	command("bxt_camera_list");
+	CHECK(Printed("1. 1 at 100 0 0, field of view 50\n"));
+
+	// Other maps have their own.
+	fake.level = "maps/c1a1.bsp";
+	command("bxt_camera_list");
+	CHECK(Printed("There's no camera on this map"));
+	command("bxt_camera_set", { "7", "0", "0", "0", "0" });
+	fov = "77";
+	CHECK(seen() == 7);
+	command("bxt_camera_remove");
+	fake.level = "maps/c1a0.bsp";
+	CHECK(seen() == 300 && fov == "30");
+
+	// Slowly to another one. The angles go the shorter way, from -170 to 170.
+	Glide glide;
+	const Glide::View from = { { { 0, 0, 0 }, { 0, -170, 0 } }, 30 }, to = { { { 100, 0, 0 }, { 10, 170, 0 } }, 50 };
+	CHECK(glide.Step(to, 1).fov == 50);
+	glide.Start(from, 2);
+	CHECK(glide.Step(to, 0).place.origin.x == 0);
+	const auto middle = glide.Step(to, 1);
+	CHECK(Near(middle.place.origin.x, 50) && Near(middle.place.angles.y, -180) && Near(middle.place.angles.x, 5) && Near(middle.fov, 40));
+	CHECK(glide.Step(to, 0.5).place.origin.x > 75);
+	CHECK(glide.Step(to, 0.5).place.origin.x == 100 && glide.Step(to, 0).place.origin.x == 100);
+	glide.Start(from, 0);
+	CHECK(glide.Step(to, 0).place.origin.x == 100);
+
+	fake.cvars["bxt_camera_select_time"] = "0.2";
+	command("bxt_camera_select", { "1" });
+	float last = seen();
+	CHECK(last > 100 && last <= 300 && fov == "50");
+	for (int i = 0; i < 100 && last != 100; ++i) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		const float now = seen();
+		CHECK(now <= last);
+		last = now;
+	}
+	CHECK(last == 100);
+	fake.cvars["bxt_camera_select_time"] = "0";
+
+	// The speed.
+	auto& speed = fake.cvars["bxt_camera_speed"];
+	command("bxt_camera_speed_up");
+	CHECK(speed == "1.5" && Printed("The speed of the camera is 1.5."));
+	command("bxt_camera_speed_down");
+	command("bxt_camera_speed_down");
+	CHECK(speed == "0.75");
+	for (int i = 0; i < 30; ++i)
+		Command("bxt_camera_speed_down");
+	CHECK(speed == "0.1");
+	for (int i = 0; i < 30; ++i)
+		Command("bxt_camera_speed_up");
+	CHECK(speed == "20");
+	speed = "2";
+	const auto move = reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)]);
+	usercmd_t cmd;
+	command("bxt_camera_set", { "0", "0", "0", "0", "-5" });
+	command("bxt_camera_control");
+	keys = {};
+	keys.forwardmove = 100;
+	move(0.1f, &cmd, 1);
+	CHECK(seen() == 20 && cmd.forwardmove == 0);
+	speed = "1";
+	// A new one starts at the camera that is controlled, and then the player controls the new one.
+	command("bxt_camera_add");
+	CHECK(Printed("bxt_camera_set 20.00 "));
+	move(0.1f, &cmd, 1);
+	CHECK(seen() > 20);
+	command("bxt_camera_select", { "1" });
+	CHECK(seen() == 20);
+	command("bxt_camera_remove");
+	move(0.1f, &cmd, 1);
+	CHECK(Printed("You control the player again.") && cmd.forwardmove == 100);
+	for (int i = 0; i < 3; ++i)
+		command("bxt_camera_remove");
+	DrawFrame();
+	CHECK(DrawFrame() == 1);
+	keys = {};
+	fov = "90";
+}
+
 static void TestClockFinder()
 {
 	double values[4] = { 1, 1, 1, 1 };
@@ -1373,6 +1512,30 @@ static void TestRecording(const std::filesystem::path& folder)
 	CHECK(Printed("There's already a video with this name"));
 	std::filesystem::remove(videos / "test.mp4");
 
+	// Another camera is in the same video, and going there takes the time of the video.
+	params.frametime = 1.0f / 60;
+	fake.cvars["bxt_camera_select_time"] = "0.5";
+	Command("bxt_camera_add", { "second" });
+	Command("bxt_camera_set", { "5000", "0", "0", "0", "0" });
+	fake.console.clear();
+	Command("bxt_camera_record");
+	DrawFrame();
+	Command("bxt_camera_next");
+	int frames_until = 0;
+	for (float last = 0; frames_until < 100; ++frames_until) {
+		DrawFrame();
+		const float now = drawn_origins[1];
+		if (now < 4000 && now == last)
+			break;
+		last = now;
+	}
+	CHECK(frames_until >= 29 && frames_until <= 33);
+	Command("bxt_camera_record");
+	CHECK(Printed("Saved the video, 0:00: ") && std::abs(fake_video.frames - frames_until) <= 3);
+	fake.cvars["bxt_camera_select_time"] = "0";
+	Command("bxt_camera_select", { "second" });
+	Command("bxt_camera_remove");
+
 	// Other settings.
 	fake.cvars["bxt_camera_record_encoder"] = "NVENC";
 	fake.cvars["bxt_camera_record_codec"] = "h265";
@@ -1704,6 +1867,7 @@ int main(int, char** argv)
 	TestPlugin();
 	TestZoom();
 	TestControl();
+	TestCameras();
 	TestDemo();
 	TestClockFinder();
 	TestPlayback();
