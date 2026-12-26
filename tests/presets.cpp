@@ -199,6 +199,7 @@ static bxt_api MakeApi()
 		return value.size();
 	};
 	api.cvar_float = [](bxt_plugin*, bxt_cvar* cvar) { return std::strtof(reinterpret_cast<FakeVariable*>(cvar)->value.c_str(), nullptr); };
+	api.cvar_set = [](bxt_plugin*, bxt_cvar* cvar, const char* value) { reinterpret_cast<FakeVariable*>(cvar)->value = value; };
 	api.draw_text = [](bxt_plugin*, int x, int, const char* text, const float*) { fake.drawn += std::string(text) + '\n'; return x; };
 	api.screen = [](bxt_plugin*, bxt_screen* out) { *out = { 640, 480, 14 }; };
 	api.get_interface = [](bxt_plugin*, const char* name) -> void* {
@@ -602,6 +603,108 @@ static void TestInput()
 	CHECK(fake.drawn.empty());
 }
 
+static void TestRestore(const bxt_api& api)
+{
+	const auto file = fake.plugins / "presets" / "last.txt";
+	const auto saved = fake.plugins / "presets" / "saved";
+	std::ofstream(saved / "run.cfg") << "bxt_hud 7\nbind e +use\n";
+	std::ofstream(saved / "keys.cfg") << "bind e kill\n";
+	// One with everything stays loaded after one with only some parts, until it's deleted.
+	CHECK(ReadFile(file).find("My Run\n") != std::string::npos);
+	Command("bxt_presets");
+	for (const auto& name : { "hud", "My Run" }) {
+		Press(K_HOME);
+		for (int i = 0; i < 20; ++i) {
+			Press(K_DEL);
+			Frame();
+			if (Drawn(std::string("Delete \"") + name)) {
+				Press(K_ENTER);
+				break;
+			}
+			Press(K_ESCAPE);
+			Press(K_DOWNARROW);
+		}
+	}
+	Command("bxt_presets");
+	CHECK(ReadFile(file).empty());
+	Command("bxt_presets_load", { "run" });
+	CHECK(ReadFile(file).empty()); // Only after it worked.
+	Frames();
+	CHECK(ReadFile(file) == "run\n");
+	Command("bxt_presets_load", { "keys" });
+	Frames();
+	CHECK(ReadFile(file) == "run\nkeys\n");
+	Command("bxt_presets_undo");
+	Frames();
+	CHECK(ReadFile(file) == "run\n");
+	Command("bxt_presets_undo");
+	Frames();
+	CHECK(ReadFile(file) == "run\nkeys\n");
+	Command("bxt_presets");
+	Frame();
+	CHECK(Drawn("loaded\nrun\n") && Drawn("Load at start: on"));
+	Command("bxt_presets");
+
+	const auto change = [] {
+		SetVariable("bxt_hud", "1");
+		SetBind("e", "");
+		fake.console.clear();
+	};
+	const auto start = [&](bool game) {
+		fake.events[BXT_EVENT_UNLOAD](nullptr, "", nullptr);
+		if (game) {
+			#ifdef _WIN32
+			SetEnvironmentVariableA("BXT_PRESETS_STARTED", nullptr);
+			#else
+			unsetenv("BXT_PRESETS_STARTED");
+			#endif
+		}
+		CHECK(bxt_plugin_main(&api, nullptr));
+	};
+	// Only the plugin starts again.
+	change();
+	start(false);
+	Frames();
+	CHECK(Value("bxt_hud") == "1");
+	// The config files come first.
+	start(true);
+	Frame();
+	CHECK(Value("bxt_hud") == "1");
+	Frames();
+	CHECK(Value("bxt_hud") == "7" && GetBind("e") == "kill" && Printed("Restored \"run\" and \"keys\" from the last time. 2 things changed."));
+	CHECK(ReadFile(file) == "run\nkeys\n");
+
+	// It's turned off.
+	Command("bxt_presets");
+	Press('s');
+	Frame();
+	CHECK(Drawn("Load at start: off"));
+	change();
+	const auto main_with_off = [&] {
+		start(true);
+		for (auto& variable : fake.variables)
+			if (variable.own_name == "bxt_presets_restore")
+				variable.value = "0";
+	};
+	main_with_off();
+	Frames();
+	CHECK(Value("bxt_hud") == "1" && ReadFile(file) == "run\nkeys\n");
+
+	// One was renamed in the menu, and one was deleted outside of the game.
+	Command("bxt_presets");
+	Press(K_END);
+	Press('r');
+	Type("2");
+	Press(K_ENTER);
+	Command("bxt_presets");
+	CHECK(ReadFile(file) == "run2\nkeys\n");
+	fs::remove(saved / "keys.cfg");
+	change();
+	start(true);
+	Frames();
+	CHECK(Value("bxt_hud") == "7" && Printed("The preset \"keys\" from the last time isn't there anymore.") && ReadFile(file) == "run2\n");
+}
+
 int main(int, char** argv)
 {
 	// The folder of this program is the folder of the plugin.
@@ -612,6 +715,7 @@ int main(int, char** argv)
 		return 1;
 	}
 	fs::remove_all(own / "saved");
+	fs::remove(own / "last.txt");
 	fs::remove_all(fake.plugins / "test files");
 	for (const auto name : { "camera", "tankfird", "not a plugin" })
 		fs::create_directories(fake.plugins / name);
@@ -635,6 +739,8 @@ int main(int, char** argv)
 	TestKeys();
 	TestPlugin();
 	TestInput();
+	static const auto api = MakeApi();
+	TestRestore(api);
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;
 }

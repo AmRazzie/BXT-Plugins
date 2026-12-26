@@ -141,6 +141,9 @@ namespace presets
 		case Action::UNDO:
 			Tell(actions.Undo());
 			break;
+		case Action::RESTORE:
+			actions.SetRestores(!actions.Restores());
+			break;
 		case Action::NEW:
 			mode = Mode::NEW;
 			typed.clear();
@@ -254,6 +257,7 @@ namespace presets
 		case 'u': Run(Action::UPDATE); break;
 		case 'r': Run(Action::RENAME); break;
 		case 'z': Run(Action::UNDO); break;
+		case 's': Run(Action::RESTORE); break;
 		default: break;
 		}
 	}
@@ -328,7 +332,10 @@ namespace presets
 				canvas.Fill(row, SELECTED);
 			else if (mode == Mode::LIST && row.Has(mouse_x, mouse_y))
 				canvas.Fill(row, BUTTON);
-			canvas.Text(row.x + GAP, row.y + 4, Fit(canvas, names[i], row.width - 3 * GAP), i == selected ? ACCENT : WHITE);
+			const std::string mark = actions.LoadedLast(names[i]) ? "loaded" : "";
+			const int mark_x = row.x + row.width - 2 * GAP - canvas.TextWidth(mark);
+			canvas.Text(mark_x, row.y + 4, mark, GRAY);
+			canvas.Text(row.x + GAP, row.y + 4, Fit(canvas, names[i], mark_x - row.x - 2 * GAP), i == selected ? ACCENT : WHITE);
 		}
 		const int count = static_cast<int>(names.size());
 		if (count > rows) {
@@ -366,7 +373,7 @@ namespace presets
 		const int width = std::min(std::max(canvas.width / 2, side * 5 / 2), canvas.width - 2 * GAP);
 		const int footer = 4 * line + 3 * GAP;
 		const int header = line + 2 * GAP;
-		const int height = std::min(std::max(canvas.height * 3 / 5, header + footer + 8 * (row_height + 4)), canvas.height - 2 * GAP);
+		const int height = std::min(std::max(canvas.height * 3 / 5, header + footer + 9 * (row_height + 4)), canvas.height - 2 * GAP);
 		const Area panel{ (canvas.width - width) / 2, (canvas.height - height) / 2, width, height };
 		const int left = panel.x + GAP, inside = width - 2 * GAP;
 
@@ -398,6 +405,7 @@ namespace presets
 			button(Action::RENAME, "Rename", "R");
 			button(Action::REMOVE, "Delete", "Del");
 			button(Action::UNDO, "Undo last load", "Z");
+			button(Action::RESTORE, actions.Restores() ? "Load at start: on" : "Load at start: off", "S");
 			button(Action::CLOSE, "Close", "Esc");
 			DrawWrapped(canvas, left, bottom, inside, description, GRAY);
 		} else {

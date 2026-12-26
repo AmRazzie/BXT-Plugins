@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -9,6 +10,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 
 #include <bxt_plugin.h>
 #include <hlsdk.hpp>
@@ -42,6 +44,7 @@ namespace
 		bxt_cvar* plugin_settings;
 		bxt_cvar* exclude;
 		bxt_cvar* mouse_speed;
+		bxt_cvar* restore;
 	} cvars;
 
 	void Print(const std::string& text)
@@ -216,6 +219,51 @@ namespace
 
 	std::unique_ptr<Files> files;
 
+	// The presets that were loaded last. It can be several, because one with only key binds doesn't replace the settings
+	// of the one before it.
+	namespace last
+	{
+		using Names = std::vector<std::string>;
+
+		Names names;
+
+		std::filesystem::path Path()
+		{
+			return Folder() / "last.txt";
+		}
+
+		void Write(const Names& written)
+		{
+			std::ofstream file(Path());
+			for (const auto& name : written)
+				file << name << '\n';
+		}
+
+		Names Read()
+		{
+			Names found;
+			std::ifstream file(Path());
+			for (std::string name; std::getline(file, name);)
+				if (Files::ValidName(name))
+					found.push_back(name);
+			return found;
+		}
+
+		// An empty name removes it.
+		void Replace(Names& changed, const std::string& from, const std::string& to)
+		{
+			for (auto name = changed.begin(); name != changed.end();) {
+				if (!SameName(*name, from)) {
+					++name;
+				} else if (to.empty()) {
+					name = changed.erase(name);
+				} else {
+					*name++ = to;
+				}
+			}
+		}
+	}
+
 	// Changes the game's settings over several frames, because the console can't take too much at once, and because
 	// plugins have to be loaded before their settings.
 	namespace loading
@@ -233,6 +281,7 @@ namespace
 
 		bool has_undo = false;
 		Preset undo;
+		last::Names undo_names, wanted_names;
 
 		void Add(const std::vector<std::string>& added)
 		{
@@ -240,8 +289,12 @@ namespace
 			changes += added.size();
 		}
 
-		void Start(const Preset& preset, const std::string& text, std::vector<std::string> first_notes)
+		void Start(const Preset& preset, const std::string& text, std::vector<std::string> first_notes, last::Names names)
 		{
+			undo_names = std::exchange(last::names, {});
+			wanted_names = std::move(names);
+			// If this crashes the game, it isn't loaded again at the next start.
+			last::Write({});
 			auto now = current::Read();
 			current::AddOther(preset, now.preset);
 			undo = UndoFor(now.preset, preset);
@@ -290,6 +343,8 @@ namespace
 			}
 
 			step = Step::NONE;
+			last::names = wanted_names;
+			last::Write(last::names);
 			result = { true, done + " " + (changes ? Count(changes, "thing", "things") + " changed." : "Nothing had to change.") };
 			if (!notes.empty())
 				result.text += " " + Join(notes, " ");
@@ -360,7 +415,13 @@ namespace
 			if (!wrong_lines.empty())
 				notes.push_back("Line " + std::to_string(wrong_lines.front()) + " of its file isn't right"
 					+ (wrong_lines.size() > 1 ? ", and " + std::to_string(wrong_lines.size() - 1) + " more." : "."));
-			loading::Start(preset, "Loaded \"" + found + "\".", notes);
+			// The ones before it stay if they have something that this one doesn't.
+			auto names = last::names;
+			names.erase(std::remove_if(names.begin(), names.end(), [&](const std::string& other) {
+				return SameName(other, found) || !(Parts(other) & ~preset.Included());
+			}), names.end());
+			names.push_back(found);
+			loading::Start(preset, "Loaded \"" + found + "\".", notes, names);
 			return { true, "Loading..." };
 		}
 
@@ -370,7 +431,7 @@ namespace
 				return Busy();
 			if (!loading::has_undo)
 				return { false, "There's nothing to undo." };
-			loading::Start(Preset(loading::undo), "Back to what you had. Undo again to return.", {});
+			loading::Start(Preset(loading::undo), "Back to what you had. Undo again to return.", {}, last::Names(loading::undo_names));
 			return { true, "Loading..." };
 		}
 
@@ -403,6 +464,7 @@ namespace
 		{
 			if (!files->Rename(from, to))
 				return { false, "The file of \"" + from + "\" couldn't be renamed." };
+			Replace(from, to);
 			return { true, "Renamed \"" + from + "\" to \"" + to + "\"." };
 		}
 
@@ -410,10 +472,60 @@ namespace
 		{
 			if (!files->Delete(name))
 				return { false, "The file of \"" + name + "\" couldn't be deleted." };
+			Replace(name, "");
 			return { true, "Deleted \"" + name + "\"." };
 		}
 
+		bool LoadedLast(const std::string& name) override
+		{
+			return std::any_of(last::names.begin(), last::names.end(), [&](const auto& other) { return SameName(other, name); });
+		}
+
+		bool Restores() override
+		{
+			return api->cvar_float(plugin, cvars.restore) != 0;
+		}
+
+		void SetRestores(bool restores) override
+		{
+			api->cvar_set(plugin, cvars.restore, restores ? "1" : "0");
+		}
+
+		// Loads the presets from the last time together.
+		void Restore()
+		{
+			last::Names names;
+			Preset together;
+			for (const auto& name : last::names) {
+				Preset preset;
+				std::vector<int> wrong_lines;
+				if (!files->Read(name, preset, wrong_lines)) {
+					Print("The preset \"" + name + "\" from the last time isn't there anymore.");
+					continue;
+				}
+				names.push_back(name);
+				for (int part = 0; part < PART_COUNT; ++part)
+					for (const auto& value : preset.parts[part])
+						together.parts[part][value.first] = value.second;
+			}
+			if (names.empty()) {
+				last::names.clear();
+				last::Write({});
+				return;
+			}
+			loading::Start(together, "Restored \"" + Join(names, "\" and \"") + "\" from the last time.", {}, names);
+		}
+
 	private:
+		static void Replace(const std::string& from, const std::string& to)
+		{
+			last::Replace(last::names, from, to);
+			last::Replace(loading::undo_names, from, to);
+			last::Replace(loading::wanted_names, from, to);
+			if (loading::step == loading::Step::NONE)
+				last::Write(last::names);
+		}
+
 		static Result Busy()
 		{
 			return { false, "The last preset is still loading." };
@@ -620,8 +732,28 @@ namespace
 		menu.Draw(canvas);
 	}
 
+	// Whether the game has just started, and not only this plugin.
+	bool FirstStart()
+	{
+		constexpr char NAME[] = "BXT_PRESETS_STARTED";
+		#ifdef _WIN32
+		const bool first = !GetEnvironmentVariableA(NAME, nullptr, 0);
+		SetEnvironmentVariableA(NAME, "1");
+		#else
+		const bool first = !getenv(NAME);
+		setenv(NAME, "1", 1);
+		#endif
+		return first;
+	}
+
+	// The game runs its config files in the first frame, and they would change what the preset has.
+	constexpr int FRAMES_BEFORE_RESTORE = 10;
+	int frames_to_restore = 0;
+
 	void BXT_CALL Frame(bxt_plugin*, const char*, void*)
 	{
+		if (frames_to_restore > 0 && --frames_to_restore == 0 && actions.Restores() && loading::step == loading::Step::NONE)
+			actions.Restore();
 		if (menu.IsOpen() && ++frames_not_drawn > 30)
 			CloseMenu();
 		Actions::Result result;
@@ -717,6 +849,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	if (!cvar(cvars.plugin_settings, "bxt_presets_plugin_settings", "bxt_* hli_*")
 		|| !cvar(cvars.exclude, "bxt_presets_exclude", "_bxt_* bxt_tas_* bxt_taslog*")
 		|| !cvar(cvars.mouse_speed, "bxt_presets_mouse_speed", "1")
+		|| !cvar(cvars.restore, "bxt_presets_restore", "1")
 		|| !api->command(plugin, "bxt_presets", MenuCommand, nullptr)
 		|| !api->command(plugin, "bxt_presets_save", SaveCommand, nullptr)
 		|| !api->command(plugin, "bxt_presets_load", LoadCommand, nullptr)
@@ -738,5 +871,9 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	api->on(plugin, BXT_EVENT_HUD, Hud, nullptr);
 	api->on(plugin, BXT_EVENT_FRAME, Frame, nullptr);
 	api->on(plugin, BXT_EVENT_UNLOAD, Unload, nullptr);
+
+	last::names = last::Read();
+	if (FirstStart() && !last::names.empty())
+		frames_to_restore = FRAMES_BEFORE_RESTORE;
 	return 1;
 }

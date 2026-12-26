@@ -23,6 +23,14 @@ A preset can include any of these, and you choose which ones when you save or up
 
 Loading a preset only changes what's in it. *Undo last load* brings back what you had before, and undoing again returns to the preset. Undo is forgotten when you close the game or reload this plugin.
 
+### When the game starts
+
+The plugin remembers which preset you loaded last, and loads it again when the game starts. The menu shows it as *loaded*. If you loaded a preset with everything and then one with only key binds, it remembers both.
+
+It loads what's saved in the preset. To keep changes that you make later, update the preset, or turn this off with *Load at start* in the menu. It comes after `config.cfg` and `autoexec.cfg`, so the preset wins if they have the same settings.
+
+If the game crashes while a preset is loading, that preset isn't loaded at the next start.
+
 ## Commands
 
 | Command | What it does |
@@ -59,12 +67,13 @@ unbind "MOUSE3"
 - Updating a preset in the menu replaces the whole file, also what you wrote in it.
 - Binds can run any command, so look at the binds of presets that you get from others.
 
-Keep the `saved` folder when you update the plugin.
+Keep the `saved` folder and `last.txt` when you update the plugin.
 
 ## Settings
 
 | Variable | Default | What it does |
 | --- | --- | --- |
+| `bxt_presets_restore` | `1` | Whether the last preset is loaded when the game starts. |
 | `bxt_presets_mouse_speed` | `1` | Speed of the mouse pointer in the menu. |
 | `bxt_presets_plugin_settings` | `bxt_* hli_*` | Which variables are saved as plugin settings. Add the names from other plugins, or ones of the game like `sensitivity`. `*` means anything. |
 | `bxt_presets_exclude` | `_bxt_* bxt_tas_* bxt_taslog*` | Which variables are never saved. |

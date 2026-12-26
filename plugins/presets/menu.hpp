@@ -40,6 +40,10 @@ namespace presets
 		virtual std::vector<std::string> Names() = 0;
 		virtual std::string Describe(const std::string& name) = 0;
 		virtual bool CanUndo() = 0;
+		// Whether the settings come from this preset, and will be loaded again when the game starts.
+		virtual bool LoadedLast(const std::string& name) = 0;
+		virtual bool Restores() = 0;
+		virtual void SetRestores(bool restores) = 0;
 		virtual Result Load(const std::string& name) = 0;
 		virtual Result Undo() = 0;
 		// The parts are bits, see Part in presets.hpp.
@@ -71,7 +75,7 @@ namespace presets
 
 	private:
 		enum class Mode { LIST, NEW, RENAME, UPDATE, REMOVE };
-		enum class Action { NONE, LOAD, NEW, UPDATE, RENAME, REMOVE, UNDO, CLOSE, OK, CANCEL, PART };
+		enum class Action { NONE, LOAD, NEW, UPDATE, RENAME, REMOVE, UNDO, RESTORE, CLOSE, OK, CANCEL, PART };
 
 		struct Button
 		{
