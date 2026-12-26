@@ -13,6 +13,7 @@ namespace camera
 		constexpr int MAX_PACKET_ENTITIES = 256;
 		// Room for entities that weren't counted, for example hidden ones shown by a BXT variable.
 		constexpr int PACKET_RESERVE = 32;
+		constexpr int NEW_IN_PACKET = 16;
 		constexpr int MIN_SIZE = 16;
 
 		template<typename T, size_t N>
@@ -267,18 +268,33 @@ namespace camera
 		return false;
 	}
 
+	bool Camera::SendsEverything()
+	{
+		return demo_everything && game.RecordingDemo();
+	}
+
+	void Camera::BeginPacket(unsigned char* player_set)
+	{
+		last_extra = extra;
+		extra.reset();
+		extra_count = far_count = new_count = 0;
+		everything = player_set && SendsEverything();
+		has_set = active && view.far_entities && player_set && game.VisibleSet(view.origin, player_set, set);
+		own_count = has_set || everything ? game.CountVisible(player_set) : 0;
+		near_count = own_count;
+		if (has_set && everything) {
+			// What the camera shows is more important than the rest.
+			auto both = set;
+			for (size_t i = 0; i < both.size(); ++i)
+				both[i] |= player_set[i];
+			near_count = game.CountVisible(both.data());
+		}
+	}
+
 	unsigned char* Camera::CheckEntity(int index, bool added, unsigned char* player_set)
 	{
-		if (!active && extra_count == 0)
-			return nullptr;
-
-		if (index <= last_index) {
-			// The next packet.
-			extra_count = 0;
-			extra.reset();
-			has_set = active && view.far_entities && player_set && game.VisibleSet(view.origin, player_set, set);
-			own_count = has_set ? game.CountVisible(player_set) : 0;
-		}
+		if (index <= last_index)
+			BeginPacket(player_set);
 		last_index = index;
 
 		if (added || !has_set || index <= 0 || index >= MAX_ENTITIES)
@@ -289,20 +305,36 @@ namespace camera
 		return set.data();
 	}
 
-	void Camera::AddedEntity(int index)
+	unsigned char* Camera::CheckFarEntity(int index)
 	{
-		++extra_count;
+		if (!everything || index <= 0 || index >= MAX_ENTITIES)
+			return nullptr;
+		if (near_count + far_count + PACKET_RESERVE >= MAX_PACKET_ENTITIES)
+			return nullptr;
+		// An entity takes much more space the first time, and too many at once wouldn't fit into the packet.
+		if (!last_extra[index] && new_count >= NEW_IN_PACKET)
+			return nullptr;
+		return everywhere.data();
+	}
+
+	void Camera::AddedEntity(int index, bool far)
+	{
+		++(far ? far_count : extra_count);
+		if (far && !last_extra[index])
+			++new_count;
 		extra.set(index);
 	}
 
 	bool Camera::IsOnlyForCamera(int type, const cl_entity_t* entity) const
 	{
-		return active && type != ET_TEMPENTITY && entity->index > 0 && entity->index < MAX_ENTITIES
+		return type != ET_TEMPENTITY && entity->index > 0 && entity->index < MAX_ENTITIES
 			&& extra[entity->index] && game.LocalServer();
 	}
 
 	void Camera::KeepForCamera(int type, cl_entity_t* entity)
 	{
+		if (!active)
+			return;
 		const auto value = std::make_pair(type, entity);
 		if (std::find(kept.begin(), kept.end(), value) == kept.end())
 			kept.push_back(value);
@@ -322,5 +354,6 @@ namespace camera
 	void Camera::ForgetEntities()
 	{
 		kept.clear();
+		extra.reset();
 	}
 }

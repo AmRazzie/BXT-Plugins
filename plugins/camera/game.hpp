@@ -19,6 +19,7 @@ namespace camera
 		void AddVisibleEntity(int type, cl_entity_t* entity) override;
 		bool LocalServer() override;
 		bool VisibleSet(const Vec3& origin, unsigned char* player_set, std::vector<unsigned char>& out) override;
+		bool RecordingDemo() override;
 		int CountVisible(unsigned char* player_set) override;
 		void GetViewport(int viewport[4]) override;
 		void SetScissor(const int* rectangle) override;

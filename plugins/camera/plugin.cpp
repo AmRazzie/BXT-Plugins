@@ -46,6 +46,7 @@ namespace
 		bxt_cvar* player;
 		bxt_cvar* far_entities;
 		bxt_cvar* far_effects;
+		bxt_cvar* demo_everything;
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
 	} cvars;
@@ -243,6 +244,13 @@ namespace
 			if (added)
 				view->AddedEntity(index);
 		}
+		if (!added) {
+			if (const auto everywhere = view->CheckFarEntity(index)) {
+				added = next_AddToFullPack(state, index, entity, host, host_flags, is_player, everywhere);
+				if (added)
+					view->AddedEntity(index, true);
+			}
+		}
 		return added;
 	}
 
@@ -270,6 +278,33 @@ namespace
 				add_entity = AddOrKeep;
 			}
 			original(frame_time, client_time, gravity, free_list, active_list, add_entity, play_sound);
+		}
+	}
+
+	// The server only sends explosions and other effects to players nearby. This sends all of them for demos.
+	namespace messages
+	{
+		using Begin = void (*)(int, int, const float*, edict_t*);
+		Begin original;
+		bool tried = false, hooked = false;
+
+		void MessageBegin(int destination, int type, const float* origin, edict_t* entity)
+		{
+			if (destination >= MSG_PVS && destination <= MSG_PAS_R && view->SendsEverything())
+				destination = destination == MSG_PVS || destination == MSG_PAS ? MSG_BROADCAST : MSG_ALL;
+			original(destination, type, origin, entity);
+		}
+
+		void Hook()
+		{
+			const auto server = static_cast<enginefuncs_t*>(api->get_interface(plugin, "enginefuncs"));
+			if (tried || !server || !server->pfnMessageBegin)
+				return;
+			tried = true;
+			hooked = api->hook(plugin, reinterpret_cast<void*>(server->pfnMessageBegin),
+				reinterpret_cast<void*>(MessageBegin), reinterpret_cast<void**>(&original)) != 0;
+			if (!hooked)
+				Print("pfnMessageBegin couldn't be hooked in this game, so demos don't have all far effects.");
 		}
 	}
 
@@ -749,6 +784,10 @@ namespace
 	{
 		// For when the plugin is loaded in the middle of the game.
 		HookClient();
+		const bool demo_everything = Enabled(cvars.demo_everything);
+		view->SetDemoEverything(demo_everything);
+		if (demo_everything)
+			messages::Hook();
 		if (recording->Failed())
 			StopRecording();
 	}
@@ -792,6 +831,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !cvar(cvars.player, "bxt_camera_player", "1")
 		|| !cvar(cvars.far_entities, "bxt_camera_far_entities", "1")
 		|| !cvar(cvars.far_effects, "bxt_camera_far_effects", "1")
+		|| !cvar(cvars.demo_everything, "bxt_camera_demo_everything", "0")
 		|| !cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 		|| !cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 		|| !api->command(plugin, "bxt_camera_place", PlaceCommand, nullptr)

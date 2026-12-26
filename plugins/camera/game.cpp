@@ -47,6 +47,12 @@ namespace camera
 		return client && PlayerEdict() && !client->pDemoAPI->IsPlayingback();
 	}
 
+	bool BxtGame::RecordingDemo()
+	{
+		const auto client = Client();
+		return client && PlayerEdict() && client->pDemoAPI->IsRecording();
+	}
+
 	bool BxtGame::VisibleSet(const Vec3& origin, unsigned char* player_set, std::vector<unsigned char>& out)
 	{
 		const auto client = Client();

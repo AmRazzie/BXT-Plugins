@@ -55,6 +55,7 @@ namespace camera
 			// the same. Returns false if it's not possible.
 			virtual bool VisibleSet(const Vec3& origin, unsigned char* player_set, std::vector<unsigned char>& out) = 0;
 
+			virtual bool RecordingDemo() = 0;
 			// How many entities the player will get at most with this set.
 			virtual int CountVisible(unsigned char* player_set) = 0;
 
@@ -110,9 +111,14 @@ namespace camera
 		// Called for every entity in order, added tells if the player gets it anyway. If this returns a set, try again
 		// with that one, and call AddedEntity() if the entity was added.
 		unsigned char* CheckEntity(int index, bool added, unsigned char* player_set);
-		void AddedEntity(int index);
+		// The same for entities that are only for a demo, if CheckEntity() didn't add it.
+		unsigned char* CheckFarEntity(int index);
+		void AddedEntity(int index, bool far = false);
+		// Puts everything in the level into the demos that are being recorded, also without a camera.
+		void SetDemoEverything(bool enabled) { demo_everything = enabled; }
+		bool SendsEverything();
 
-		// Whether the client got this entity only for the camera. The player's view shouldn't have it, because walls
+		// Whether the client got this entity only for the camera or a demo. The player's view shouldn't have it, because walls
 		// don't always hide it, for example behind the sky.
 		bool IsOnlyForCamera(int type, const cl_entity_s* entity) const;
 		void KeepForCamera(int type, cl_entity_s* entity);
@@ -135,6 +141,7 @@ namespace camera
 		void BeginCorner(ref_params_s& params);
 		void BeginRestore(ref_params_s& params);
 		void RestoreFov();
+		void BeginPacket(unsigned char* player_set);
 
 		static constexpr int MAX_ENTITIES = 4096;
 
@@ -161,10 +168,15 @@ namespace camera
 		float player_fov = 0;
 
 		int last_index = INT_MAX;
-		int own_count = 0, extra_count = 0;
+		int own_count = 0; // Near the player.
+		int near_count = 0; // Near the player or the camera.
+		int extra_count = 0, far_count = 0, new_count = 0;
+		bool demo_everything = false, everything = false;
 		bool has_set = false;
 		std::vector<unsigned char> set;
-		std::bitset<MAX_ENTITIES> extra;
+		// Every part of the biggest level.
+		std::vector<unsigned char> everywhere = std::vector<unsigned char>(32768 / 8, static_cast<unsigned char>(0xff));
+		std::bitset<MAX_ENTITIES> extra, last_extra;
 		std::vector<std::pair<int, cl_entity_s*>> kept;
 	};
 }

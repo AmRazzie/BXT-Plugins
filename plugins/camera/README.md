@@ -48,8 +48,19 @@ The videos are MP4 files in the `videos` folder of the plugin. Without a name, t
 - The video follows the time in the game. It waits in the menu, while the game loads, and on maps without a camera.
 - While recording, the picture in the corner changes as often as the video, so `bxt_camera_record_fps 30` is easier for a slow computer.
 - Changing the size of the game's window stops the recording. If the game crashes, the video can't be played.
-- It also works while you play a demo. For a perfectly smooth video, set `host_framerate` to the length of a frame, such as `0.016667` for 60 frames in a second, and set it back to `0` after. The demo only has far entities if you recorded it with the camera placed.
+- It also works while you play a demo. For a perfectly smooth video, set `host_framerate` to the length of a frame, such as `0.016667` for 60 frames in a second, and set it back to `0` after. See below for what a demo has.
 - Recording needs Windows with Media Foundation. The N versions of Windows need the Media Feature Pack for it.
+
+### Demos
+
+A demo only has what the game sent to you while you recorded it, and nothing can add the rest later. Turn on `bxt_camera_demo_everything 1` before you record a demo, and it has the monsters, objects and effects of the whole level. When you play the demo, you can place the camera anywhere. You don't need a camera while you record.
+
+- It only does something while a demo is recorded. Your own view doesn't change, but the demos are bigger.
+- The game can only send 256 entities at once. What's near you comes first, then what's near the camera, and then the rest. In levels with more, some far ones are missing.
+- At the start of the demo and after loading, it takes a moment until all of them are there.
+- Sounds far from you still aren't in the demo.
+- On Linux, some far effects are missing.
+- Without it, a demo has what's near you, and near the camera if it was placed.
 
 ## Settings
 
@@ -62,6 +73,7 @@ The videos are MP4 files in the `videos` folder of the plugin. Without a name, t
 | `bxt_camera_fov_step` | `5` | How much one step of zooming changes `bxt_camera_fov`. |
 | `bxt_camera_player` | `1` | Whether the camera shows you. |
 | `bxt_camera_far_entities` | `1` | Whether the camera shows entities outside the area you could see from your position. |
+| `bxt_camera_demo_everything` | `0` | `1` puts everything in the level into the demos you record, not only what is near you. See below. |
 | `bxt_camera_record_fps` | `60` | Frames in a second of the video, from `10` to `240`. |
 | `bxt_camera_record_bitrate` | `20` | Quality of the video in megabits in a second, from `1` to `200`. |
 | `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |

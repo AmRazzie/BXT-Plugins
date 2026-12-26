@@ -55,8 +55,11 @@ struct FakeCameraGame : Camera::Game
 	void AddVisibleEntity(int type, cl_entity_t* entity) override { visible.emplace_back(type, entity); }
 	bool LocalServer() override { return local; }
 	bool VisibleSet(const Vec3&, unsigned char*, std::vector<unsigned char>& out) override { out.assign(4, 0xff); return true; }
+	bool recording = false;
+	bool RecordingDemo() override { return recording; }
 	int visible_count = 1;
-	int CountVisible(unsigned char*) override { return visible_count; }
+	int near_count = 1;
+	int CountVisible(unsigned char* set) override { return set[0] ? near_count : visible_count; }
 	// The window is twice as big as the HUD.
 	void GetViewport(int v[4]) override { v[0] = v[1] = 0; v[2] = 1280; v[3] = 960; }
 	void SetScissor(const int* r) override
@@ -67,6 +70,75 @@ struct FakeCameraGame : Camera::Game
 	}
 	void ClearToBlack() override { CHECK(scissor); ++clears; }
 };
+
+// Everything in a level goes into a demo, step by step.
+static void TestDemoEverything()
+{
+	FakeCameraGame game;
+	Camera camera(game);
+	unsigned char player_set[4] = {};
+	const auto entity = std::make_unique<cl_entity_t>();
+	model_t model{};
+	entity->model = &model;
+	// Entities up to own_count are near the player, and the next ones up to near_camera are near the camera.
+	const auto send = [&](int total, int own_count, int near_camera) {
+		int sent = 0;
+		for (int i = 1; i <= total; ++i) {
+			bool added = i <= own_count;
+			if (camera.CheckEntity(i, added, player_set) && i <= near_camera) {
+				camera.AddedEntity(i);
+				added = true;
+			}
+			if (!added && camera.CheckFarEntity(i)) {
+				camera.AddedEntity(i, true);
+				added = true;
+			}
+			sent += added;
+		}
+		return sent;
+	};
+	game.visible_count = 10;
+	CHECK(send(100, 10, 10) == 10);
+	camera.SetDemoEverything(true);
+	CHECK(send(100, 10, 10) == 10 && !camera.SendsEverything());
+	game.recording = true;
+	CHECK(camera.SendsEverything());
+	CHECK(send(100, 10, 10) == 26);
+	CHECK(send(100, 10, 10) == 42);
+	for (int i = 0; i < 5; ++i)
+		send(100, 10, 10);
+	CHECK(send(100, 10, 10) == 100);
+
+	// The player doesn't see them, and without a camera nothing is kept for it.
+	entity->index = 50;
+	CHECK(camera.IsOnlyForCamera(ET_NORMAL, entity.get()));
+	entity->index = 5;
+	CHECK(!camera.IsOnlyForCamera(ET_NORMAL, entity.get()));
+	camera.KeepForCamera(ET_NORMAL, entity.get());
+	CameraView view;
+	view.width = view.height = 100;
+	camera.Set(&view);
+	ref_params_t params{};
+	params.viewport[2] = params.viewport[3] = 100;
+	camera.BeginView(params, false);
+	camera.EndPlayerView(params);
+	camera.BeginView(params, true);
+	CHECK(game.visible.empty());
+	camera.EndFrame();
+
+	// A packet is never full, and the ones near the camera are always there.
+	for (int i = 0; i < 30; ++i)
+		send(900, 10, 10);
+	CHECK(send(900, 10, 10) > 200 && send(900, 10, 10) < 256);
+	game.near_count = 150;
+	CHECK(send(900, 10, 150) < 256 && send(900, 10, 150) >= 150);
+	game.recording = false;
+	CHECK(send(900, 10, 150) == 150);
+	camera.Set(nullptr);
+	CHECK(send(900, 10, 150) == 10);
+	entity->index = 50;
+	CHECK(!camera.IsOnlyForCamera(ET_NORMAL, entity.get()));
+}
 
 static void TestCameraViews()
 {
@@ -261,6 +333,8 @@ struct Fake
 	std::map<std::string, void*> functions; // What the game has.
 	std::string level = "maps/c1a0.bsp";
 	float fov = 90;
+	bool recording_demo = false;
+	int destination = -1;
 	std::vector<cl_entity_t*> visible;
 	cl_enginefunc_t client{};
 	enginefuncs_t server{};
@@ -333,6 +407,8 @@ static void __cdecl GameCreateMove(float, usercmd_t* cmd, int active)
 	for (int i = 0; i < 3; ++i)
 		cmd->viewangles[i] = fake.angles[i];
 }
+
+static void GameMessageBegin(int destination, int, const float*, edict_t*) { fake.destination = destination; }
 
 static bxt_api MakeApi()
 {
@@ -446,6 +522,8 @@ static void TestPlugin()
 	fake.client.GetEntityByIndex = [](int index) { return &fake.entities[index]; };
 	fake.client.CL_CreateVisibleEntity = [](int, cl_entity_t* entity) { fake.visible.push_back(entity); return 1; };
 	fake.demo.IsPlayingback = [] { return 0; };
+	fake.demo.IsRecording = [] { return static_cast<int>(fake.recording_demo); };
+	fake.server.pfnMessageBegin = GameMessageBegin;
 	fake.client.pDemoAPI = &fake.demo;
 	fake.globals.maxEntities = 20;
 	fake.server.pfnSetFatPVS = [](float*) { std::fill(player_pvs, player_pvs + 4, static_cast<unsigned char>(0xff)); return player_pvs; };
@@ -826,12 +904,41 @@ static void TestRecording(const std::filesystem::path& folder)
 	std::filesystem::remove(videos);
 }
 
+static void TestDemo()
+{
+	const auto send = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");
+	const auto sent = [&] {
+		send(nullptr, 1, nullptr, &fake.edicts[1], 0, 1, player_pvs);
+		return send(nullptr, 7, nullptr, &fake.edicts[1], 0, 0, player_pvs);
+	};
+	const auto key = reinterpret_cast<void*>(GameMessageBegin);
+	Command("bxt_camera_remove");
+	DrawFrame();
+	fake.recording_demo = true;
+	CHECK(!sent() && !fake.hooks.count(key));
+	fake.cvars["bxt_camera_demo_everything"] = "1";
+	DrawFrame();
+	CHECK(sent() && fake.hooks.count(key));
+	const auto begin = reinterpret_cast<decltype(&GameMessageBegin)>(fake.hooks[key]);
+	const auto goes_to = [&](int destination) {
+		begin(destination, 23, nullptr, nullptr);
+		return fake.destination;
+	};
+	CHECK(goes_to(MSG_PVS) == MSG_BROADCAST && goes_to(MSG_PAS) == MSG_BROADCAST);
+	CHECK(goes_to(MSG_PVS_R) == MSG_ALL && goes_to(MSG_PAS_R) == MSG_ALL);
+	CHECK(goes_to(MSG_ONE) == MSG_ONE && goes_to(MSG_ONE_UNRELIABLE) == MSG_ONE_UNRELIABLE);
+	fake.recording_demo = false;
+	CHECK(!sent() && goes_to(MSG_PVS) == MSG_PVS);
+}
+
 int main(int, char** argv)
 {
 	TestCameraViews();
+	TestDemoEverything();
 	TestPlugin();
 	TestZoom();
 	TestControl();
+	TestDemo();
 	TestVideo();
 	TestRecording(std::filesystem::absolute(argv[0]).parent_path());
 	TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
