@@ -89,12 +89,13 @@ namespace camera
 				params.onlyClientDraw = 0;
 			}
 			first_view = false;
+			this->third_person = third_person;
 			++last_frame.player_views;
 			return false;
 		}
 
 		if (pass == Pass::PLAYER)
-			BeginCamera(params, third_person);
+			BeginCamera(params);
 		else
 			BeginRestore(params);
 		return true;
@@ -120,30 +121,30 @@ namespace camera
 		const auto picture = game.NextPicture(params.paused ? 0 : params.frametime);
 		for_video = picture == Game::Picture::VIDEO;
 		if (picture == Game::Picture::KEEP
-			|| (!for_video && (!view.corner || view.width < MIN_SIZE || view.height < MIN_SIZE))) {
+			|| (!for_video && !view.whole_screen && (!view.corner || view.width < MIN_SIZE || view.height < MIN_SIZE))) {
 			// These are only for this frame.
 			kept.clear();
 			return;
 		}
 
 		drawn = view;
+		if (view.whole_screen && !for_video) {
+			pass = Pass::CAMERA;
+			SetView(params);
+			ChangeEntities();
+			return;
+		}
 		requested = last_frame.requested = true;
 		fade_in_views = false;
 		params.nextView = 1;
 	}
 
-	void Camera::BeginCamera(ref_params_t& params, bool third_person)
+	void Camera::BeginCamera(ref_params_t& params)
 	{
 		pass = Pass::CAMERA;
 		last_frame.camera_view = true;
 
-		params.vieworg[0] = drawn.origin.x;
-		params.vieworg[1] = drawn.origin.y;
-		params.vieworg[2] = drawn.origin.z;
-		params.viewangles[0] = drawn.angles.x;
-		params.viewangles[1] = drawn.angles.y;
-		params.viewangles[2] = drawn.angles.z;
-		AngleVectors(params.viewangles, params.forward, params.right, params.up);
+		SetView(params);
 		params.onlyClientDraw = 0;
 		params.nextView = 1;
 
@@ -159,6 +160,22 @@ namespace camera
 			BeginCorner(params);
 		}
 
+		ChangeEntities();
+	}
+
+	void Camera::SetView(ref_params_t& params)
+	{
+		params.vieworg[0] = drawn.origin.x;
+		params.vieworg[1] = drawn.origin.y;
+		params.vieworg[2] = drawn.origin.z;
+		params.viewangles[0] = drawn.angles.x;
+		params.viewangles[1] = drawn.angles.y;
+		params.viewangles[2] = drawn.angles.z;
+		AngleVectors(params.viewangles, params.forward, params.right, params.up);
+	}
+
+	void Camera::ChangeEntities()
+	{
 		// The weapon is only for the player's view. The engine doesn't draw it without a model.
 		viewmodel = game.ViewModel();
 		if (viewmodel) {
@@ -199,7 +216,7 @@ namespace camera
 		const auto& frame = last_frame;
 		const auto yes = [](bool value) { return value ? "yes" : "no"; };
 		return std::string("Camera is on: ") + yes(active) + ", picture is on: " + yes(view.corner)
-			+ ", size: " + std::to_string(view.width) + "x" + std::to_string(view.height)
+			+ ", on the whole screen: " + yes(view.whole_screen) + ", size: " + std::to_string(view.width) + "x" + std::to_string(view.height)
 			+ "\nPlayer's views: " + std::to_string(frame.player_views)
 			+ ", their size: " + std::to_string(frame.viewport[2]) + "x" + std::to_string(frame.viewport[3])
 			+ ", the game has its own views: " + yes(frame.game_has_views)

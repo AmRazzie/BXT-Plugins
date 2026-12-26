@@ -750,6 +750,22 @@ static void TestPlugin()
 	CHECK(params.vieworg[0] == 11);
 	CHECK(!gl_scissor);
 
+	// Only the camera's view.
+	fake.console.clear();
+	Command("bxt_camera_switch");
+	CHECK(Printed("bxt_camera_switch again"));
+	DrawFrame();
+	weapons = particles = triangles = 0;
+	Command("bxt_camera_set", { "5", "6", "7", "0", "180" });
+	DrawFrame();
+	CHECK(DrawFrame() == 1 && weapons == 0 && particles == 2 && triangles == 2);
+	CHECK(params.vieworg[0] == 5 && params.viewangles[1] == 180 && seen_fov == 45 && fake.fov == 90);
+	CHECK(fake.visible.size() == 1 && fake.visible[0] == &fake.entities[1]);
+	CHECK(fake.entities[2].model == &fake.model && !gl_scissor && !params.nextView && !params.onlyClientDraw);
+	Command("bxt_camera_switch");
+	DrawFrame();
+	CHECK(DrawFrame() == 3 && params.vieworg[0] == 11);
+
 	// Entity 7 is only for the camera, and the player's set doesn't change.
 	const auto send = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");
 	CHECK(send(nullptr, 1, nullptr, &fake.edicts[1], 0, 1, player_pvs) == 1);
@@ -1089,6 +1105,12 @@ static void TestPlayback()
 		return drawn;
 	};
 	CHECK(draws_after(10) == 3);
+	// The file for finding out how an engine draws views.
+	Command("bxt_camera_debug");
+	for (int i = 0; i < 45; ++i)
+		DrawFrame();
+	CHECK(Printed("Wrote ") && Printed("debug.txt"));
+
 	// Without V_RenderView().
 	fake.refuse_hooks = true;
 	engine_views = ONE_IN_DEMOS_LATE;

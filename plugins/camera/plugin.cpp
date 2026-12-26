@@ -11,8 +11,10 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,6 +48,7 @@ namespace
 	std::unique_ptr<SavedCameras> saved;
 	Playback playback;
 	std::filesystem::path folder;
+	bool whole_screen = false; // The camera's view replaces the player's one.
 
 	struct
 	{
@@ -209,6 +212,118 @@ namespace
 		}
 	};
 
+	// Writes what the engine does in some frames of a demo into a file, for finding out how a version of it draws views.
+	namespace debug
+	{
+		constexpr int FRAMES = 40;
+		int frames = 0;
+		std::string text;
+		std::vector<uintptr_t> functions; // The start of the ones that are running.
+		std::vector<uintptr_t> calls; // Where the engine's functions continue after the ones that are running.
+
+		template <typename... T>
+		void Line(const char* format, T... values)
+		{
+			if (!frames)
+				return;
+			char line[512] = "";
+			if constexpr (sizeof...(values) > 0)
+				std::snprintf(line, sizeof(line), format, values...);
+			else
+				std::snprintf(line, sizeof(line), "%s", format);
+			const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback"));
+			float angles[3] = {};
+			if (const auto client = game->Client())
+				client->GetViewAngles(angles);
+			char state[96];
+			std::snprintf(state, sizeof(state), "  [demo %d, angles %.3f %.3f]\n", playing ? *playing : -1, angles[0], angles[1]);
+			text += line;
+			text += state;
+		}
+
+		void Params(const char* name, const ref_params_t& p)
+		{
+			Line("%s %p: next %d, only client %d, simorg %.2f %.2f, cl_viewangles %.3f %.3f, vieworg %.2f %.2f, viewangles %.3f %.3f"
+				", viewport %d %d %d %d, paused %d", name, static_cast<const void*>(&p), p.nextView, p.onlyClientDraw, p.simorg[0], p.simorg[1],
+				p.cl_viewangles[0], p.cl_viewangles[1], p.vieworg[0], p.vieworg[1], p.viewangles[0], p.viewangles[1],
+				p.viewport[0], p.viewport[1], p.viewport[2], p.viewport[3], p.paused);
+		}
+
+		// From V_CalcRefdef() up to SCR_UpdateScreen().
+		void Stack(const uintptr_t* stack, const uintptr_t* end)
+		{
+			if (!frames || !calls.empty() || !end)
+				return;
+			static const EngineCode screen("engine:SCR_UpdateScreen");
+			char line[192];
+			std::snprintf(line, sizeof(line), "Engine: %p, size: %zx, SCR_UpdateScreen: %p, demoplayback: %p\nStack:\n", reinterpret_cast<void*>(screen.engine),
+				screen.engine_size, reinterpret_cast<void*>(screen.rest), api->get_interface(plugin, "engine:demoplayback"));
+			text += line;
+			for (; stack < end; ++stack) {
+				unsigned char call[7];
+				if (!screen.Contains(*stack)
+					|| !api->read_memory(plugin, reinterpret_cast<void*>(*stack - sizeof(call)), call, sizeof(call)))
+					continue;
+				// Calls of an address, a variable, and a register.
+				if (call[2] != 0xE8 && call[1] != 0xFF && call[5] != 0xFF)
+					continue;
+				calls.push_back(*stack);
+				int32_t distance = 0;
+				std::memcpy(&distance, call + 3, sizeof(distance));
+				const auto target = call[2] == 0xE8 && screen.Contains(*stack + distance) ? *stack + distance : 0;
+				if (target)
+					functions.push_back(target);
+				std::snprintf(line, sizeof(line), "%p: %p, called %p\n", static_cast<const void*>(stack), reinterpret_cast<void*>(*stack),
+					reinterpret_cast<void*>(target));
+				text += line;
+			}
+		}
+
+		// The engine's code around the calls.
+		void Code()
+		{
+			constexpr uintptr_t PART = 0x1000;
+			static const EngineCode screen("engine:SCR_UpdateScreen");
+			std::set<uintptr_t> parts;
+			for (const auto call : calls) {
+				for (const auto address : { call - PART, call, call + PART })
+					parts.insert(address / PART * PART);
+			}
+			for (const auto function : functions) {
+				for (const auto address : { function, function + PART })
+					parts.insert(address / PART * PART);
+			}
+			for (const auto part : parts) {
+				const auto code = EngineCode::Read(part, PART);
+				if (!screen.Contains(part) || code.size() != PART)
+					continue;
+				for (size_t i = 0; i < PART; ++i) {
+					char byte[24];
+					if (i % 32 == 0) {
+						std::snprintf(byte, sizeof(byte), "\n%08x ", static_cast<unsigned>(part + i));
+						text += byte;
+					}
+					std::snprintf(byte, sizeof(byte), "%02x", code[i]);
+					text += byte;
+				}
+			}
+			text += '\n';
+		}
+
+		void EndFrame()
+		{
+			if (!frames || --frames)
+				return;
+			Code();
+			const auto path = folder / "debug.txt";
+			std::ofstream file(path);
+			file << text;
+			file.close();
+			Print(file ? "Wrote " + path.string() : "Can't write " + path.string());
+			text.clear();
+		}
+	}
+
 	// Some versions of the engine only draw one view while a demo plays, and ignore that the camera wants another one. Then
 	// this calls the engine's V_RenderView() again for every view. The engine still knows about the demo there, so the
 	// player's view stays right. If that isn't possible, this hides the demo from the engine after the player's view, so
@@ -234,6 +349,7 @@ namespace
 			const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback"));
 			if (game->hides_demo || !playing || !*playing)
 				return;
+			debug::Line("Hide");
 			hidden_value = *playing;
 			*playing = 0;
 			game->hides_demo = true;
@@ -248,6 +364,7 @@ namespace
 			game->hides_demo = false;
 			if (const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback")))
 				*playing = hidden_value;
+			debug::Line("Show");
 			if (engine_params) {
 				*engine_params = player_params;
 				engine_params->nextView = engine_params->onlyClientDraw = 0;
@@ -288,13 +405,17 @@ namespace
 
 		void __cdecl V_RenderView()
 		{
+			debug::Line("V_RenderView");
 			original();
+			debug::Line("V_RenderView end");
 			if (method != Method::SECOND_CALL || !game->PlayingDemo() || !view->WasIgnored())
 				return;
 			// The camera's view, and after it the one that restores the player's view. Usually each one needs a call.
 			in_second_call = true;
-			for (int i = 0; i < 2 && !view->Finished(); ++i)
+			for (int i = 0; i < 2 && !view->Finished(); ++i) {
+				debug::Line("Second call");
 				original();
+			}
 			in_second_call = false;
 		}
 
@@ -334,19 +455,25 @@ namespace
 	{
 		uintptr_t here = 0;
 		const auto old = std::exchange(demo_views::stack_end, &here);
+		debug::Line("SCR_UpdateScreen");
 		next_SCR_UpdateScreen();
+		debug::Line("SCR_UpdateScreen end");
 		demo_views::stack_end = old;
 		demo_views::Show();
 	}
 
 	void __cdecl V_CalcRefdef(ref_params_t* params)
 	{
+		debug::Params("V_CalcRefdef", *params);
 		demo_views::BeginView(*params);
-		if (view->BeginView(*params, ThirdPerson()))
+		if (view->BeginView(*params, ThirdPerson())) {
+			debug::Params("Camera", *params);
 			return;
+		}
 
 		uintptr_t here = 0;
 		demo_views::Find(&here);
+		debug::Stack(&here, demo_views::stack_end);
 		demo_views::FindParams(params, &here);
 		next_V_CalcRefdef(params);
 		player_view = {
@@ -356,6 +483,7 @@ namespace
 
 		// Asks the engine for the view of the camera after this one.
 		view->EndPlayerView(*params);
+		debug::Params("Player", *params);
 	}
 
 	void __cdecl HUD_VidInit()
@@ -384,6 +512,7 @@ namespace
 
 	void __cdecl HUD_Redraw(float time, int intermission)
 	{
+		debug::Line("HUD_Redraw");
 		// All views are drawn.
 		EndViews();
 		// While there's a video, the picture in the corner is a copy of it.
@@ -397,6 +526,8 @@ namespace
 	{
 		// Also if there was no HUD.
 		EndViews();
+		debug::EndFrame();
+		debug::Line("HUD_Frame, method %d", static_cast<int>(demo_views::method));
 		demo_views::Update();
 		control::Demo();
 		next_HUD_Frame(time);
@@ -404,6 +535,7 @@ namespace
 
 	void __cdecl HUD_DrawTransparentTriangles()
 	{
+		debug::Line("HUD_DrawTransparentTriangles");
 		if (view->DrawingPlayer()) {
 			next_HUD_DrawTransparentTriangles();
 			// The player's view is done after this.
@@ -800,6 +932,7 @@ namespace
 
 		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active)
 		{
+			debug::Line("CL_CreateMove %f, active %d", frame_time, active);
 			const auto client = game->Client();
 			const auto placed = enabled && active && client ? cameras.find(Map()) : cameras.end();
 			if (placed == cameras.end() || game->PlayingDemo()) {
@@ -1189,6 +1322,23 @@ namespace
 		Place({ { values[0], values[1], values[2] }, { values[3], values[4], 0 } });
 	}
 
+	void BXT_CALL DebugCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		if (!game->PlayingDemo() || !view->Active()) {
+			Print("Play a demo and place a camera first.");
+			return;
+		}
+		whole_screen = false;
+		// From the first method, so that all of them are in the file.
+		demo_views::method = demo_views::Method::NORMAL;
+		demo_views::ignored = 0;
+		debug::text = "Build " + std::to_string(api->build_number ? api->build_number(plugin) : 0) + ", "
+			+ (demo_views::original ? "V_RenderView is hooked" : "V_RenderView isn't hooked") + '\n';
+		debug::calls.clear();
+		debug::functions.clear();
+		debug::frames = debug::FRAMES;
+	}
+
 	void BXT_CALL StatusCommand(bxt_plugin*, int, const char* const*, void*)
 	{
 		const auto client = game->Client();
@@ -1309,6 +1459,21 @@ namespace
 		control::mouse = control::Mouse::UNKNOWN;
 		Print("You control the camera. Move and look around like the player, jump goes up and duck goes down. "
 			"Run bxt_camera_control again to stop.");
+	}
+
+	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		if (!whole_screen) {
+			if (!FindCamera())
+				return;
+			if (!Enabled(cvars.show)) {
+				Print("The camera's view is hidden, bxt_camera 1 shows it.");
+				return;
+			}
+		}
+		whole_screen = !whole_screen;
+		Print(whole_screen ? "The whole screen shows the camera's view. Run bxt_camera_switch again for the player's view."
+			: "The whole screen shows the player's view.");
 	}
 
 	// Names can have spaces, with or without quotes.
@@ -1449,6 +1614,7 @@ namespace
 
 		CameraView settings;
 		settings.corner = show;
+		settings.whole_screen = show && whole_screen;
 		settings.origin = placed->second.origin;
 		settings.angles = placed->second.angles;
 
@@ -1583,6 +1749,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !api->command(plugin, "bxt_camera_set", SetCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_remove", RemoveCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_status", StatusCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_switch", SwitchCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_debug", DebugCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_zoom_in", ZoomInCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_zoom_out", ZoomOutCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_control", ControlCommand, nullptr)

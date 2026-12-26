@@ -23,6 +23,7 @@ namespace camera
 	{
 		Vec3 origin, angles;
 		bool corner = true; // Show the picture in the corner. Without it, the view is only for videos.
+		bool whole_screen = false; // Show it instead of the player's view, when there's no video.
 		int x = 0, y = 0, width = 0, height = 0; // On the player's screen, from the top left corner.
 		float fov = 90;
 		bool player = true; // Show the player.
@@ -38,6 +39,7 @@ namespace camera
 	// 2. The camera's view, in its rectangle.
 	// 3. The player's view again with nothing drawn, so that what comes after it (the HUD, sounds) is calculated
 	//    from the player's position and not from the camera's.
+	// If the camera has the whole screen, there's only one view, and it's the camera's.
 	class Camera
 	{
 	public:
@@ -148,8 +150,10 @@ namespace camera
 			RESTORE,
 		};
 
-		void BeginCamera(ref_params_s& params, bool third_person);
+		void BeginCamera(ref_params_s& params);
 		void BeginCorner(ref_params_s& params);
+		void SetView(ref_params_s& params);
+		void ChangeEntities();
 		void BeginRestore(ref_params_s& params);
 		void RestoreFov();
 		void BeginPacket(unsigned char* player_set);
@@ -166,7 +170,7 @@ namespace camera
 		bool for_video = false; // This frame has a picture for the video.
 		int window[4] = {};
 		bool scissor = false;
-		bool first_view = true;
+		bool first_view = true, third_person = false;
 		struct
 		{
 			int player_views, viewport[4];
