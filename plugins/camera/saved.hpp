@@ -20,6 +20,7 @@ namespace camera
 	public:
 		explicit SavedCameras(std::filesystem::path path);
 
+		const std::filesystem::path& Path() const { return path; }
 		static bool ValidName(const std::string& name);
 
 		std::vector<SavedCamera> All() const;

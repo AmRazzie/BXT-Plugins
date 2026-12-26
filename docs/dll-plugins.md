@@ -51,6 +51,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* p
 
 - Check `version` before using newer functions. `hook_bxt` and `game_function` need version 3. Also write it as `api` in `plugin.json`.
 - Return 0 if the plugin can't work, after telling the player why with `print`.
+- The `argv` of a command only has its arguments, and not the name of the command. `argc` is 0 without arguments.
 - Only use the API from the game's main thread.
 - Commands, variables, events and hooks are removed when the plugin is unloaded. Undo everything else in `BXT_EVENT_UNLOAD`.
 

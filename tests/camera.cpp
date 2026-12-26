@@ -286,8 +286,10 @@ static T* Detour(const char* name)
 
 static void Command(const char* name, std::vector<const char*> args = {})
 {
-	args.insert(args.begin(), name);
-	fake.commands[name](nullptr, static_cast<int>(args.size()), args.data(), nullptr);
+	// Like in Bunnymod XT, without the name of the command.
+	const auto count = static_cast<int>(args.size());
+	args.push_back(nullptr);
+	fake.commands.at(name)(nullptr, count, args.data(), nullptr);
 }
 
 static bool Printed(const char* text)
@@ -558,19 +560,17 @@ static void TestZoom()
 {
 	auto& fov = fake.cvars["bxt_camera_fov"];
 	fov = "90";
-	Command("-bxt_camera_fov");
+	Command("bxt_camera_zoom_out");
 	CHECK(fov == "95");
-	// Pressing and releasing a key with "+bxt_camera_fov".
-	Command("+bxt_camera_fov", { "107" });
-	Command("-bxt_camera_fov", { "107" });
+	Command("bxt_camera_zoom_in");
 	CHECK(fov == "90");
 	fake.cvars["bxt_camera_fov_step"] = "1000";
-	Command("-bxt_camera_fov");
+	Command("bxt_camera_zoom_out");
 	CHECK(fov == "150");
-	Command("+bxt_camera_fov");
+	Command("bxt_camera_zoom_in");
 	CHECK(fov == "10");
 	fake.cvars["bxt_camera_fov_step"] = "nan";
-	Command("-bxt_camera_fov");
+	Command("bxt_camera_zoom_out");
 	CHECK(fov == "10.1");
 	fake.cvars["bxt_camera_fov_step"] = "5";
 	fov = "90";

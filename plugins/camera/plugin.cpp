@@ -478,11 +478,11 @@ namespace
 	void BXT_CALL SetCommand(bxt_plugin*, int argc, const char* const* argv, void*)
 	{
 		float values[5];
-		bool valid = argc == 6;
+		bool valid = argc == 5;
 		for (int i = 0; i < 5 && valid; ++i) {
 			char* end;
-			values[i] = std::strtof(argv[i + 1], &end);
-			valid = end != argv[i + 1] && !*end && std::abs(values[i]) <= 100000;
+			values[i] = std::strtof(argv[i], &end);
+			valid = end != argv[i] && !*end && std::abs(values[i]) <= 100000;
 		}
 		if (!valid) {
 			Print("Usage: bxt_camera_set <x> <y> <z> <pitch> <yaw>");
@@ -496,17 +496,21 @@ namespace
 		cameras.erase(Map());
 	}
 
-	// For key binds. "+" zooms in and "-" zooms out, by one step.
-	void BXT_CALL ZoomCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+	void Zoom(float direction)
 	{
-		const bool closer = argv[0][0] == '+';
-		// When a key with "+bxt_camera_fov" is released, the game runs "-bxt_camera_fov" with the number of the key.
-		if (!closer && argc > 1)
-			return;
-
 		const float step = Number(cvars.fov_step, 0.1f, MAX_FOV);
-		const float fov = Number(cvars.fov, MIN_FOV, MAX_FOV) + (closer ? -step : step);
+		const float fov = Number(cvars.fov, MIN_FOV, MAX_FOV) + direction * step;
 		SetFov(std::min(std::max(fov, MIN_FOV), MAX_FOV));
+	}
+
+	void BXT_CALL ZoomInCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		Zoom(-1);
+	}
+
+	void BXT_CALL ZoomOutCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		Zoom(1);
 	}
 
 	void StopControl()
@@ -546,8 +550,8 @@ namespace
 	std::string JoinName(int argc, const char* const* argv)
 	{
 		std::string name;
-		for (int i = 1; i < argc; ++i)
-			name += (i > 1 ? " " : "") + std::string(argv[i]);
+		for (int i = 0; i < argc; ++i)
+			name += (i > 0 ? " " : "") + std::string(argv[i]);
 		return name;
 	}
 
@@ -564,7 +568,7 @@ namespace
 		const bool ok = saved->Save({ Map(), name, { placed->origin.x, placed->origin.y, placed->origin.z,
 			placed->angles.x, placed->angles.y, Number(cvars.fov, MIN_FOV, MAX_FOV) } });
 		Print(ok ? "Saved the camera \"" + name + "\" for " + Map() + "."
-			: "Couldn't write cameras.txt in the plugin's folder, so the camera wasn't saved.");
+			: "The camera wasn't saved, because this file couldn't be written: " + saved->Path().u8string());
 	}
 
 	void BXT_CALL LoadCommand(bxt_plugin*, int argc, const char* const* argv, void*)
@@ -704,8 +708,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !api->command(plugin, "bxt_camera_place", PlaceCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_set", SetCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_remove", RemoveCommand, nullptr)
-		|| !api->command(plugin, "+bxt_camera_fov", ZoomCommand, nullptr)
-		|| !api->command(plugin, "-bxt_camera_fov", ZoomCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_zoom_in", ZoomInCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_zoom_out", ZoomOutCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_control", ControlCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_save", SaveCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_load", LoadCommand, nullptr))
