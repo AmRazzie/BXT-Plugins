@@ -44,7 +44,7 @@ To update, run `bxt_plugin_unload camera`, copy the new files over the old ones,
 Some keys that are useful:
 
 ```
-bind F6 "bxt_camera_menu"
+bind F8 "bxt_camera_menu"
 bind c "bxt_camera_place"
 bind v "bxt_camera_control"
 bind n "bxt_camera_next"
@@ -57,7 +57,7 @@ bind KP_MINUS "bxt_camera_zoom_out"
 `bxt_camera_menu` opens a menu for adding cameras and changing them. Give it a key, because it doesn't work while the console is open:
 
 ```
-bind F6 "bxt_camera_menu"
+bind F8 "bxt_camera_menu"
 ```
 
 Use the mouse, or the keys that are written on the buttons. The same key or Esc closes it. The game goes on behind the menu.

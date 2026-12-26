@@ -2281,7 +2281,7 @@ namespace
 			return;
 		const bool console = menu_keys::ConsoleOpen();
 		if (console)
-			Print("Close the console to use the menu. To open it with a key: bind F6 bxt_camera_menu");
+			Print("Close the console to use the menu. To open it with a key: bind F8 bxt_camera_menu");
 		// The same key also closes it.
 		menu_keys::opened_with = !console && Now() - menu_keys::last_time < menu_keys::SAME_MOMENT ? menu_keys::last : 0;
 		control::mouse_started = false;
