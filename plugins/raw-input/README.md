@@ -4,7 +4,7 @@ Turns your view with the mouse's own movement, without the acceleration and poin
 
 Copy this folder to `bxt_plugins` next to `BunnymodXT-Plugin.dll` and run `bxt_plugins_enable 1`. It works with `sv_cheats 0`, needs a Bunnymod XT library with plugin API 3, and is only for Windows.
 
-**Don't use it together with RInput.** If RInput is running, the plugin says so in the console and does nothing. If your runs are for a leaderboard, ask the moderators first whether it's accepted in place of RInput.
+**Don't use it together with RInput.** If RInput is running, the plugin says so in the console and does nothing.
 
 | Name | What it does |
 | --- | --- |
