@@ -9,6 +9,7 @@ Plugins for [BunnymodXT-Plugin](https://github.com/AmRazzie/BunnymodXT-Plugin/tr
 
 | Plugin | Kind | What it does |
 | --- | --- | --- |
+| [bhop-route](plugins/bhop-route) | Luau | Draws the fastest bunnyhops through your checkpoints to the exit of the level. |
 | [camera](plugins/camera) | DLL | A camera you place in the level, with its view in a corner of the screen. |
 | [hlinspect](plugins/hlinspect) | Luau | Shows monster schedules, routes, sounds, scripted sequences and nodes. |
 | [strafe-guide](plugins/strafe-guide) | Luau | Shows whether you strafe too slow or too fast, the timing of your jumps, and the time you lose. |
