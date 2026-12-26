@@ -20,7 +20,7 @@ When you update the plugin, keep `settings.json` in its folder. It has your chec
 | --- | --- |
 | Blue line | Strafe left in the air. |
 | Orange line | Strafe right in the air. |
-| White line | Stay on the ground: run, crouch, swim or climb. |
+| White line | No jump: run, crouch, swim, climb, or ride an elevator. |
 | Green square | Jump here. The number is the speed that the route has there, and `duck` means that you have to duck in the air. |
 | Gray line | The rest of the route. |
 | Yellow box with a number | A checkpoint that you haven't reached yet. |
@@ -35,7 +35,7 @@ The text on the left side shows how long the rest of the route takes and how man
 | `bxt_route_checkpoint_remove [number]` | Removes a checkpoint, or the last one without a number. |
 | `bxt_route_checkpoint_clear` | Removes all checkpoints of this map. |
 | `bxt_route_restart` | Starts from the first checkpoint again. |
-| `bxt_route_next_exit` | Changes the exit, if the map has many. |
+| `bxt_route_next_exit` | Changes the exit, if the map has many. By default it's the nearest one, except for the one next to where the map started, which is usually the way back. |
 
 ## Variables
 
@@ -43,11 +43,12 @@ The text on the left side shows how long the rest of the route takes and how man
 | --- | --- | --- |
 | `bxt_route` | `1` | `0` turns the route off. |
 | `bxt_route_find_exit` | `1` | `0` ends the route at the last checkpoint, instead of the exit. |
-| `bxt_route_strafe_quality` | `75` | How well you strafe, in percent. `100` is a perfect strafe like in a TAS. [strafe-guide](../strafe-guide) shows yours. |
-| `bxt_route_strafes` | `4` | How many strafes you do in a jump. It only changes the colors of the line. |
+| `bxt_route_strafe_quality` | `60` | How much speed you gain in the air, in percent of what is possible. `100` is a perfect strafe like in a TAS. `60` is a good jump of a record run. [strafe-guide](../strafe-guide) shows yours. |
+| `bxt_route_ground_frames` | `0.7` | How many frames too long you stay on the ground at each jump, on average. `0` is right for autojump. |
+| `bxt_route_strafes` | `3` | How many strafes you do in a jump. It only changes the colors of the line. |
 | `bxt_route_jumps` | `5` | How many jumps are shown in color. |
 | `bxt_route_speeds` | `1` | `0` hides the speeds at the jumps. |
-| `bxt_route_max_damage` | `30` | How much health a fall can take. |
+| `bxt_route_max_damage` | `30` | How much health a fall can take, or a dangerous place such as electric rails. |
 | `bxt_route_traces` | `400` | How much is calculated in each frame. Lower it if the game stutters during the calculation. |
 | `bxt_hud_route` | `1` | `0` hides the text. |
 | `bxt_hud_route_offset`, `bxt_hud_route_anchor` | `""`, `"0 0.5"` | Where the text is, like the ones of the Bunnymod XT HUD. |
@@ -62,18 +63,20 @@ bxt_route_checkpoints_c1a0 "800 0 36, 800 1200 36"
 
 The plugin sees the shape of the level, but not how its machines work. Add a checkpoint:
 
-- at each button, and where you wait for an elevator or a train
-- after an elevator, a train or a teleporter
-- at the surface of the water, where you climb out of it
+- at each button that you have to press
+- before and after a train or a teleporter
+- where you use a gauss or explosion boost, before and after it
 - where the text says `No way to the exit, add a checkpoint`
 
-If it can't find a way to the next checkpoint, the route ends as near to it as it can get. It goes through doors and things that break, because they are usually open or broken when you get there.
+If it can't find a way to the next checkpoint, the route ends as near to it as it can get. After you have passed that place, a new route starts from where you are.
+
+It goes through doors and things that break, because they are usually open or broken when you get there. It also uses ladders, deep water to fall into, and simple elevators, but it doesn't know how long you have to wait for them.
 
 ## How exact is it?
 
 - **It's the fastest route that it found**, not a proven optimum. It tries thousands of jumps, but there can be a faster one.
-- **It assumes perfect jumps**, with 1 frame on the ground.
-- **Not included:** gauss and explosion boosts, the long jump, ducktaps, surfing on slopes, pushing things, and monsters in the way.
+- **It was compared with a record run** on the maps of Half-Life, outside the game. Without checkpoints, it found a way to the exit for a bit more than half of them. Where the run has no boosts and no waiting, the time of the route was often within about 10% of the run.
+- **Not included:** gauss and explosion boosts, the long jump, ducktaps, surfing on slopes, pushing things, monsters in the way, and places with another gravity, such as in Xen.
 - **The speed limit for jumps** follows `bxt_bhopcap`. When it's on, the route stays just below the limit, because jumping faster than that loses speed.
 - **The movement variables** of the game and your frame rate are used, so the route differs between 100 and 250 FPS.
 

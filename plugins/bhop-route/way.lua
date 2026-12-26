@@ -11,16 +11,22 @@ local STEP = 32 -- Units between two places.
 local STEP_HEIGHT = 18
 local JUMP_HEIGHT = 44 -- A jump goes 45 units up.
 local DUCK_JUMP_HEIGHT = 62 -- Ducking in the air lifts the feet 18 units more.
+local WINDOW_HEIGHT = 48
 local GAP = 288 -- The longest gap to jump over. The bunnyhops check if they are fast enough for it.
 local SAME_HEIGHT = 40 -- Two places on top of each other are at least this far apart.
 local MAX_PLACES = 12000
 local MIN_FLOOR = 0.7 -- Steeper floors than this can't be stood on.
 
 -- How much longer than its real length each kind of step is, compared with bunnyhopping.
-local DUCK_COST, SWIM_COST, LADDER_COST = 4, 3, 2.5
+local DUCK_COST, SWIM_COST, LADDER_COST, RIDE_COST = 4, 3, 2.5, 4
 local JUMP_COST, DUCK_JUMP_COST, GAP_COST = 40, 90, 40
+local WAIT_COST = 400 -- For something that moves to come.
+local BREAK_COST = 120
+local LADDER_REACH = 300 -- A jump to a ladder.
 
 local UP = vector.create(0, 0, 1)
+local DEEP = 4096
+local SLIDE = 48
 
 local DIRECTIONS = {}
 for x = -1, 1 do
@@ -74,11 +80,16 @@ local function cell(x, y)
 	return (x // STEP + 4096) * 8192 + (y // STEP + 4096)
 end
 
-local function find(cells, origin)
+local function find(cells, origin, hull)
 	local list = cells[cell(origin.x, origin.y)]
 	if list then
 		for _, place in list do
-			if math.abs(place.origin.z - origin.z) < SAME_HEIGHT then
+			local offset = place.origin - origin
+			if
+				math.abs(offset.z) < SAME_HEIGHT
+				-- Vents can have corners that are smaller than a step.
+				and (hull ~= "duck" or place.hull ~= "duck" or offset.x * offset.x + offset.y * offset.y < 256)
+			then
 				return place
 			end
 		end
@@ -89,10 +100,66 @@ end
 -- The floor under a point, or nil if there isn't one to stand on. Also returns where the fall ended.
 local function floor_under(origin, depth, hull)
 	local down = level.trace_solid(origin, origin - UP * depth, hull)
-	if down.start_solid or down.fraction == 1 or down.normal.z < MIN_FLOOR then
+	if down.start_solid or down.fraction == 1 or down.normal.z <= 0 then
 		return nil, down.endpos
 	end
-	return down.endpos, down.endpos
+	-- Slide down a steep slope for a bit. The player can stay in the groove between two of them, for example in a pipe.
+	local normal, bottom = down.normal, down.endpos
+	for _ = 1, 3 do
+		if normal.z >= MIN_FLOOR then
+			return bottom, bottom
+		end
+		local slope = vector.create(normal.x * normal.z, normal.y * normal.z, normal.z * normal.z - 1)
+		local slid = level.trace_solid(bottom + normal * 0.1, bottom + normal * 0.1 + slope * SLIDE, hull)
+		if slid.start_solid or slid.fraction == 1 or slid.normal.z < 0 then
+			return nil, down.endpos
+		end
+		bottom = slid.endpos
+		if normal.x * slid.normal.x + normal.y * slid.normal.y < 0 and slid.normal.z > 0 then
+			return bottom, bottom
+		end
+		normal = slid.normal
+	end
+	return nil, down.endpos
+end
+
+-- The same, but the fall can be deeper if it ends in water or at a ladder.
+local function safe_floor_under(origin, depth, hull)
+	local floor, bottom = floor_under(origin, depth, hull)
+	if floor or bottom.z > origin.z - depth + 1 then
+		return floor, bottom
+	end
+	floor = floor_under(bottom, DEEP, hull)
+	if floor and level.soft(floor, hull) then
+		return floor, floor
+	end
+	return nil, bottom
+end
+
+-- The floors next to a column, for getting off a ladder or an elevator, or out of the water.
+local function floors_beside(x, y, bottom, top, reach_x, reach_y, ignore)
+	local floors = {}
+	for z = bottom, top, STEP * 0.75 do
+		local from = vector.create(x, y, math.min(z, top))
+		for _, direction in DIRECTIONS do
+			if direction.x == 0 or direction.y == 0 then
+				local side = level.trace(from, from + vector.create(direction.x * reach_x, direction.y * reach_y, 0), "stand", false, ignore)
+				if side.fraction == 1 then
+					local floor = floor_under(side.endpos, 40, "stand")
+					if floor and not level.hurts(floor) then
+						local known = false
+						for _, other in floors do
+							known = known or vector.magnitude(other - floor) < 20
+						end
+						if not known then
+							table.insert(floors, floor)
+						end
+					end
+				end
+			end
+		end
+	end
+	return floors
 end
 
 local function goal_on(goals, from, to)
@@ -106,13 +173,13 @@ local function goal_on(goals, from, to)
 end
 
 -- Calls add(origin, kind, cost, hull, goal) for every step that can be taken from the place.
-local function steps(place, goals, max_fall, add)
+local function steps(place, goals, max_fall, stops_of, add)
 	local origin, hull = place.origin, place.hull
 
 	-- Returns where the player lands, or nil if they can't land there.
 	local function land(from, lift, kind, extra, new_hull)
 		-- Going down slopes and stairs is common, so the fall is measured from the place and not from the lift.
-		local floor, bottom = floor_under(from, lift + max_fall, new_hull)
+		local floor, bottom = safe_floor_under(from, lift + max_fall, new_hull)
 		local goal, point = goal_on(goals, from, bottom)
 		if goal then
 			add(point, kind, vector.magnitude(point - origin) + extra, new_hull, goal)
@@ -130,7 +197,7 @@ local function steps(place, goals, max_fall, add)
 			kind = "drop"
 		end
 		local cost = distance + extra
-		if new_hull == "duck" then
+		if new_hull == "duck" and kind ~= "duckjump" then
 			kind = "duck"
 			cost = distance * DUCK_COST
 		elseif level.in_water(floor) then
@@ -167,17 +234,24 @@ local function steps(place, goals, max_fall, add)
 		end
 		if forward.fraction < 1 then
 			-- Places next to walls are useful too, because doors and corners are there.
-			if forward.fraction * vector.magnitude(across) >= 8 and lift == STEP_HEIGHT then
-				land(forward.endpos, raised.z - start.z, kind, extra, new_hull)
+			if lift <= STEP_HEIGHT then
+				local normal = forward.normal
+				local rest = across * (1 - forward.fraction)
+				local slid = level.trace(forward.endpos, forward.endpos + rest - normal * vector.dot(rest, normal), new_hull).endpos
+				if vector.magnitude(slid - raised) >= 8 then
+					land(slid, raised.z - start.z, kind, extra, new_hull)
+				end
 			end
 			return false
 		end
 		return true, land(forward.endpos, raised.z - start.z, kind, extra, new_hull)
 	end
 
+	local blocked = false
 	for _, direction in DIRECTIONS do
 		local across = direction * STEP
 		local clear, landed = move(origin, across, STEP_HEIGHT, "walk", 0, "stand")
+		blocked = blocked or not clear
 
 		if not clear then
 			local straight = direction.x == 0 or direction.y == 0
@@ -210,6 +284,13 @@ local function steps(place, goals, max_fall, add)
 			end
 			if not clear and hull == "stand" then
 				clear, landed = move(origin, across, DUCK_JUMP_HEIGHT, "duckjump", DUCK_JUMP_COST, "stand")
+				if not clear then
+					-- Through a window.
+					clear, landed = move(origin, across, DUCK_JUMP_HEIGHT, "duckjump", DUCK_JUMP_COST, "duck")
+				end
+				if not clear then
+					clear, landed = move(origin, across, WINDOW_HEIGHT, "duckjump", DUCK_JUMP_COST, "duck")
+				end
 			end
 		end
 
@@ -234,26 +315,141 @@ local function steps(place, goals, max_fall, add)
 		end
 	end
 
-	local ladder = level.ladder(origin)
-	if ladder and ladder.max.z > origin.z then
-		local top = level.trace_solid(origin, vector.create(origin.x, origin.y, ladder.max.z + level.STAND_HEIGHT + 4), "stand")
-		local height = top.endpos.z - origin.z
-		if height > STEP_HEIGHT then
-			for _, direction in DIRECTIONS do
-				local over = level.trace(top.endpos, top.endpos + direction * 48, "stand").endpos
-				local floor = floor_under(over, 64, "stand")
-				if floor and floor.z > origin.z + STEP_HEIGHT then
-					add(floor, "ladder", height * LADDER_COST + 48, "stand")
+	for _, ladder in level.ladders_near(origin, LADDER_REACH) do
+		-- Where the player would hold on to it. That can also be across a gap.
+		local min, max = ladder.min, ladder.max
+		local hold = vector.create(
+			math.clamp(origin.x, min.x - level.HALF_WIDTH, max.x + level.HALF_WIDTH),
+			math.clamp(origin.y, min.y - level.HALF_WIDTH, max.y + level.HALF_WIDTH),
+			math.max(origin.z + STEP_HEIGHT, min.z)
+		)
+		local above = vector.create(origin.x, origin.y, hold.z)
+		if
+			hold.z < max.z + level.STAND_HEIGHT and hold.z < origin.z + JUMP_HEIGHT + level.STAND_HEIGHT
+			and level.trace_solid(origin, above, "stand").fraction == 1 and level.trace(above, hold, "stand").fraction == 1
+		then
+			local floors = ladder.floors
+			-- From the other side of the ladder there can be other floors.
+			if not floors or vector.magnitude((floors.hold - hold) * vector.create(1, 1, 0)) > 48 then
+				local top = level.trace(hold, vector.create(hold.x, hold.y, math.max(max.z + level.STAND_HEIGHT + 4, hold.z)), "stand")
+				local bottom = level.trace_solid(hold, vector.create(hold.x, hold.y, min.z), "stand")
+				floors = floors_beside(hold.x, hold.y, bottom.endpos.z, top.endpos.z, 48, 48)
+				if bottom.fraction < 1 then
+					table.insert(floors, bottom.endpos)
+				end
+				floors = { hold = hold, list = floors }
+				ladder.floors = floors
+			end
+			for _, floor in floors.list do
+				local height = math.abs(floor.z - origin.z)
+				if height > STEP_HEIGHT then
+					add(floor, "ladder", height * LADDER_COST + vector.magnitude(hold - origin) + 48, "stand")
+				end
+			end
+		end
+	end
+
+	if blocked and level.in_water(origin) then
+		local surface = origin.z
+		while surface < origin.z + 1024 and level.in_water(vector.create(origin.x, origin.y, surface)) do
+			surface += STEP
+		end
+		local top = level.trace_solid(origin, vector.create(origin.x, origin.y, surface + level.STAND_HEIGHT), "stand").endpos.z
+		if top > origin.z + STEP_HEIGHT then
+			for _, floor in floors_beside(origin.x, origin.y, origin.z + STEP_HEIGHT, top, 48, 48) do
+				if floor.z > origin.z + STEP_HEIGHT then
+					add(floor, "swim", (floor.z - origin.z) * SWIM_COST + 48, "stand")
+				end
+			end
+		end
+	end
+
+	-- Fall through something that opens or breaks.
+	local trapdoor = level.trapdoor(origin, hull)
+	if trapdoor then
+		local below = level.trace(origin, origin - UP * DEEP, hull, true)
+		local floor = below.endpos
+		local depth = origin.z - floor.z
+		local goal, point = goal_on(goals, origin, floor)
+		if goal then
+			add(point, "break", origin.z - point.z + BREAK_COST, hull, goal)
+		elseif depth > 4 and below.fraction < 1 and below.normal.z >= MIN_FLOOR and not level.hurts(floor)
+			and (depth < max_fall or level.soft(floor, hull)) then
+			add(floor, "break", depth + BREAK_COST, hull)
+		end
+	end
+
+	stops_of(origin, function(stop, height, goal)
+		add(stop, "ride", height * RIDE_COST + WAIT_COST, "stand", goal)
+	end)
+end
+
+-- Where elevators and other things that move can take the player. Returns a function that calls add(stop, height, goal)
+-- for every place that can be reached from the origin with one of them.
+local function find_stops(goals)
+	local movers = level.movers()
+	local known = {}
+
+	-- Everything above and below a mover is where it can move.
+	local function stops_of(mover, z)
+		local min, max, entity = mover.min, mover.max, mover.entity
+		local x, y = (min.x + max.x) / 2, (min.y + max.y) / 2
+		local start = vector.create(x, y, z)
+		local up = level.trace(start, start + UP * DEEP, "stand", true, entity)
+		if up.start_solid then
+			return nil
+		end
+		local down = level.trace(start, start - UP * DEEP, "stand", true, entity)
+		local stops = floors_beside(x, y, down.endpos.z, up.endpos.z, (max.x - min.x) / 2 + 40, (max.y - min.y) / 2 + 40, entity)
+		-- The exit can also be in the way of the elevator.
+		for _, goal in goals do
+			local half = vector.create((max.x - min.x) / 2, (max.y - min.y) / 2, 0)
+			local wide = { min = goal.min - half, max = goal.max + half }
+			local point = level.enters(wide, start, up.endpos) or level.enters(wide, start, down.endpos)
+			if point then
+				stops.goal, stops.point = goal, vector.clamp(point, goal.min, goal.max)
+			end
+		end
+		return stops
+	end
+
+	return function(origin, add)
+		for _, mover in movers do
+			local min, max = mover.min, mover.max
+			if origin.x > min.x - 64 and origin.x < max.x + 64 and origin.y > min.y - 64 and origin.y < max.y + 64 then
+				known[mover] = known[mover] or stops_of(mover, origin.z + STEP_HEIGHT)
+				local stops = known[mover] or {}
+				local near = false
+				for _, stop in ipairs(stops) do
+					near = near or (math.abs(stop.z - origin.z) < SAME_HEIGHT and vector.magnitude(stop - origin) < 160)
+				end
+				if near then
+					for _, stop in ipairs(stops) do
+						if math.abs(stop.z - origin.z) >= SAME_HEIGHT then
+							add(stop, math.abs(stop.z - origin.z))
+						end
+					end
+					if stops.goal then
+						add(stops.point, math.abs(stops.point.z - origin.z), stops.goal)
+					end
 				end
 			end
 		end
 	end
 end
 
+-- One table for all steps into a place needs much less memory than a table for each of them.
+local function step_into(place, from, kind, cost)
+	local into = place.into
+	local count = #into
+	into[count + 1], into[count + 2], into[count + 3] = from, kind, cost
+end
+
 -- Finds the way from the start to the nearest of the goals. Returns nil if the start isn't in a place that the
 -- player can be in. Each goal is a box for the player's origin. It calls pause() often, so that the game keeps running.
 function way.find(start, goals, max_fall, pause)
 	local cells, places, heap = {}, {}, {}
+	local stops_of = find_stops(goals)
 	local reached, best
 	local best_value = math.huge
 
@@ -290,7 +486,7 @@ function way.find(start, goals, max_fall, pause)
 	for _, goal in goals do
 		if level.enters(goal, first, first) then
 			local place = new_place(first, hull, 0, goal)
-			table.insert(place.into, { from = places[1], kind = "walk", cost = 0 })
+			step_into(place, places[1], "walk", 0)
 			best_value = 0
 			reached = goal
 		end
@@ -304,9 +500,9 @@ function way.find(start, goals, max_fall, pause)
 		end
 		if not place.done and not place.goal then
 			place.done = true
-			steps(place, goals, max_fall, function(origin, kind, cost, new_hull, goal)
+			steps(place, goals, max_fall, stops_of, function(origin, kind, cost, new_hull, goal)
 				local total = place.cost + cost
-				local target = not goal and find(cells, origin)
+				local target = not goal and find(cells, origin, new_hull)
 				if target == place then
 					return
 				end
@@ -315,10 +511,10 @@ function way.find(start, goals, max_fall, pause)
 				elseif total < target.cost and not target.done then
 					target.cost = total
 				elseif total >= target.cost or target.done then
-					table.insert(target.into, { from = place, kind = kind, cost = cost })
+					step_into(target, place, kind, cost)
 					return
 				end
-				table.insert(target.into, { from = place, kind = kind, cost = cost })
+				step_into(target, place, kind, cost)
 				if goal then
 					if total < best_value then
 						best_value, reached = total, goal
@@ -355,11 +551,12 @@ function way.find(start, goals, max_fall, pause)
 		local left, place = pop(heap)
 		if not finished[place] then
 			finished[place] = true
-			for _, step in place.into do
-				local from = step.from
-				if left + step.cost < from.left then
-					from.left = left + step.cost
-					from.next, from.kind = place, step.kind
+			local into = place.into
+			for i = 1, #into, 3 do
+				local from, kind, cost = into[i], into[i + 1], into[i + 2]
+				if left + cost < from.left then
+					from.left = left + cost
+					from.next, from.kind = place, kind
 					push(heap, from.left, from)
 				end
 			end
@@ -383,6 +580,7 @@ function way.find(start, goals, max_fall, pause)
 		goal = reached, -- Nil if there's no way to it.
 		length = places[1].left,
 		places = #places,
+		open_walls = level.open_walls,
 	}
 end
 

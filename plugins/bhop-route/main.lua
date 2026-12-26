@@ -9,8 +9,9 @@ local bhops = require("bhops")
 
 local enabled = bxt.cvar("bxt_route", "1")
 local find_exit = bxt.cvar("bxt_route_find_exit", "1")
-local quality = bxt.cvar("bxt_route_strafe_quality", "75")
-local strafes = bxt.cvar("bxt_route_strafes", "4")
+local quality = bxt.cvar("bxt_route_strafe_quality", "60")
+local ground_frames = bxt.cvar("bxt_route_ground_frames", "0.7")
+local strafes = bxt.cvar("bxt_route_strafes", "3")
 local shown_jumps = bxt.cvar("bxt_route_jumps", "5")
 local show_speeds = bxt.cvar("bxt_route_speeds", "1")
 local max_damage = bxt.cvar("bxt_route_max_damage", "30")
@@ -127,14 +128,21 @@ local function exit_goals()
 	if chosen_exit and #exits > 0 then
 		return { exits[(chosen_exit - 1) % #exits + 1] }
 	end
-	-- The nearest exit at the start of a map is usually the way back.
-	local others = {}
+	-- The nearest exit at the start of a map is nearly always the way back.
+	local function from_spawn(exit)
+		return vector.magnitude(vector.clamp(spawn, exit.min, exit.max) - spawn)
+	end
+	local nearest = math.huge
 	for _, exit in exits do
-		if not spawn or vector.magnitude(vector.clamp(spawn, exit.min, exit.max) - spawn) > 256 then
-			table.insert(others, exit)
+		nearest = math.min(nearest, from_spawn(exit))
+	end
+	local open, closed = {}, {}
+	for _, exit in exits do
+		if from_spawn(exit) > math.max(nearest, 256) then
+			table.insert(if exit.closed then closed else open, exit)
 		end
 	end
-	return if #others > 0 then others else exits
+	return if #open > 0 then open elseif #closed > 0 then closed else exits
 end
 
 local function movement(player)
@@ -159,6 +167,7 @@ local function movement(player)
 		gravity = gravity,
 		bhopcap = bhopcap and maxspeed * 1.7 or nil,
 		quality = quality:number() / 100,
+		ground_frames = math.clamp(ground_frames:number(), 0, 10),
 		max_fall_speed = fall_speed,
 		max_fall = fall_speed ^ 2 / (2 * gravity) - 45,
 	}
@@ -217,7 +226,7 @@ local function show(new_route)
 end
 
 local function calculate(start, move)
-	level.refresh()
+	level.refresh(math.clamp(max_damage:number(), 0, 99))
 
 	local names, boxes = {}, {}
 	for i = passed + 1, #checkpoints do
@@ -243,18 +252,25 @@ local function calculate(start, move)
 		return
 	end
 
+	start.landing = bhops.landing(start, move)
+
 	local maps, goals = {}, {}
 	local places = 0
 	local blocked
 	local complete = true
 	for i, name in names do
-		local from = if i == 1 then start.pos else boxes[i - 1][1].center
+		local from = if i == 1 then start.landing else boxes[i - 1][1].center
 		local map = ways[name]
-		if map and i == 1 and not way.at(map, start.pos) then
+		if map and i == 1 and not way.at(map, start.landing) then
 			map = nil
 		end
 		if not map then
 			map = way.find(from, boxes[i], move.max_fall, pause)
+			if map and not map.goal and level.closed_walls then
+				-- Perhaps something in the level opens it.
+				level.open_walls, map = true, nil
+				map = way.find(from, boxes[i], move.max_fall, pause)
+			end
 			if not map then
 				if i == 1 then
 					message = "Can't find the floor"
@@ -265,6 +281,8 @@ local function calculate(start, move)
 			end
 			ways[name] = map
 		end
+		-- The jumps have to go through the same walls as the way.
+		level.open_walls = level.open_walls or map.open_walls
 		table.insert(maps, map)
 		table.insert(goals, map.goal or false)
 		if not map.goal then
@@ -596,7 +614,7 @@ command("bxt_route_checkpoint_clear", function()
 end)
 
 command("bxt_route_next_exit", function()
-	level.refresh()
+	level.refresh(max_damage:number())
 	local count = #level.exits()
 	if count == 0 then
 		bxt.print("This map has no exits.")

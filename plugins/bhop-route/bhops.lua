@@ -18,7 +18,7 @@ local CHUNK_TIME = 0.03 -- Collisions are checked this often.
 local MAX_AIR_TIME = 3
 local MIN_SPEED = 60 -- Slower than this after hitting a wall isn't worth continuing.
 local WALK_SPEED = 280
-local LADDER_SPEED, DUCK_WALK_SPEED, SWIM_SPEED = 200, 100, 200
+local LADDER_SPEED, DUCK_WALK_SPEED, SWIM_SPEED, RIDE_SPEED = 200, 100, 200, 100
 
 -- Which jumps are tried from each landing: how far ahead on the way to aim, how many degrees next to it, and whether
 -- to only turn as much as gains the most speed.
@@ -31,8 +31,9 @@ local RUNS = { 0.12, 0.4 } -- Seconds of running instead of a jump.
 local SLICE_TIME = 0.2
 local STATES = 5 -- How many states are continued from in each slice of time.
 local MAX_TIME = 200
+local MAX_DETOUR = 1.2 -- Seconds without getting closer to the goal.
 
-local SPECIAL = { duck = true, ladder = true, swim = true }
+local SPECIAL = { duck = true, ladder = true, swim = true, ride = true }
 
 local function angle_difference(a, b)
 	local difference = (a - b) % (2 * math.pi)
@@ -97,6 +98,28 @@ local function look_ahead(maps, leg, place, x, y, distance)
 	end
 end
 
+-- Where a player in the air comes down if they don't turn. The way continues from there.
+function bhops.landing(start, move)
+	if start.on_ground then
+		return start.pos
+	end
+	local pos, velocity = start.pos, start.vel
+	for _ = 1, MAX_AIR_TIME / 0.1 do
+		velocity -= vector.create(0, 0, move.gravity * 0.1)
+		local moved = level.trace(pos, pos + velocity * 0.1, start.hull)
+		pos = moved.endpos
+		if moved.start_solid then
+			break
+		elseif moved.fraction < 1 then
+			if moved.normal.z > MIN_FLOOR then
+				break
+			end
+			velocity -= moved.normal * vector.dot(velocity, moved.normal)
+		end
+	end
+	return pos
+end
+
 -- move has the frame time and the movement variables of the game. maps are the ways between the goals, in order.
 -- The start has pos, vel and on_ground. on_progress(plan) is called with unfinished plans. Returns nil if the start isn't on the way.
 function bhops.find(start, maps, goals, move, pause, on_progress)
@@ -110,6 +133,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 	local frames = math.max(math.floor(CHUNK_TIME / move.frame_time + 0.5), 1)
 	local gravity, frame_time = move.gravity, move.frame_time
 	local run_speed = move.maxspeed * 0.93
+	local takeoff_loss = math.min(move.friction * frame_time * move.ground_frames, 0.5)
 
 	-- How far the end is from the end of each leg.
 	local after = {}
@@ -145,7 +169,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 			state.value, state.finished = state.time, true
 			return true
 		end
-		local place = way.at(maps[state.leg], state.pos)
+		local place = way.at(maps[state.leg], state.landing or state.pos)
 		if not place then
 			return false
 		end
@@ -155,6 +179,19 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 		local _, turn = strafe(math.max(state.speed, 100), part, air_accel, air_cap)
 		local distance = place.left + after[state.leg]
 			+ math.sqrt((place.origin.x - state.pos.x) ^ 2 + (place.origin.y - state.pos.y) ^ 2) * 0.5
+
+		-- Without this it could go back and forth forever, because that keeps more speed than squeezing through a hole.
+		local left = place.left + after[state.leg]
+		local parent = state.parent
+		if not parent or left < parent.nearest - 16 then
+			state.nearest, state.nearest_time = left, state.time
+		else
+			state.nearest, state.nearest_time = parent.nearest, parent.nearest_time
+			if state.time - parent.nearest_time > MAX_DETOUR and parent.parent then
+				return false
+			end
+		end
+
 		-- Half of the time of a turn is lost, and the grid makes the way a bit longer than it is.
 		state.value = state.time + time_left(distance * 0.95, state.speed, move) + wrong / turn * frame_time * 0.5
 		return true
@@ -285,6 +322,10 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 					end
 				end
 			end
+			-- Every frame on the ground between two jumps takes away some speed.
+			if from.jumps > 0 then
+				speed -= math.max(speed, move.stopspeed) * takeoff_loss
+			end
 			if move.bhopcap and speed > move.bhopcap then
 				speed = move.bhopcap * 0.65
 			end
@@ -340,7 +381,8 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 
 			local to = pos + vector.create(x, y, z)
 			local before = pos
-			local moved = level.trace(pos, to, hull)
+			local falling = place.kind == "break"
+			local moved = level.trace(pos, to, hull, falling)
 			if moved.start_solid then
 				return nil
 			end
@@ -375,9 +417,12 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 				speed, heading = slower, math.atan2(vy, vx)
 				local rest = to - pos
 				to = pos + rest - normal * vector.dot(rest, normal) + normal * 0.05
-				moved = level.trace(pos, to, hull)
+				moved = level.trace(pos, to, hull, falling)
 			end
-			if level.hurts(pos) or zspeed < -move.max_fall_speed then
+			-- Between two steep slopes, for example in a pipe, there's no floor but the player doesn't fall either.
+			landed = landed or (zspeed < -100 and before.z - pos.z < -zspeed * step * 0.1)
+			local too_fast = landed and zspeed < -move.max_fall_speed and not level.soft(pos, hull)
+			if not forced and (too_fast or level.hurts(pos)) then
 				return nil
 			end
 
@@ -439,6 +484,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 			speed = if place.kind == "duck" then DUCK_WALK_SPEED
 				elseif place.kind == "ladder" then LADDER_SPEED
 				elseif place.kind == "swim" then SWIM_SPEED
+				elseif place.kind == "ride" then RIDE_SPEED
 				else WALK_SPEED
 			time += vector.magnitude(next.origin - place.origin) / speed
 			pos = next.origin
@@ -468,7 +514,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 
 	local first = {
 		pos = start.pos, speed = math.sqrt(start.vel.x ^ 2 + start.vel.y ^ 2), zspeed = start.vel.z, on_ground = start.on_ground,
-		hull = start.hull, heading = 0, time = 0, leg = 1, jumps = 0,
+		hull = start.hull, landing = start.landing, heading = 0, time = 0, leg = 1, jumps = 0,
 	}
 	first.leg = reached(1, first.pos, first.pos)
 	if first.speed > 1 then
@@ -487,7 +533,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 	-- The states are continued in the order of their time, so that only states of about the same time are compared.
 	-- Otherwise the ones that are behind would look better, because less has gone wrong for them yet.
 	local slices = { [0] = { first } }
-	local last_slice = 0
+	local current_slice, last_slice = 0, 0
 	local best
 	local latest = first
 
@@ -498,7 +544,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 					best = state
 				end
 			elseif state.time < MAX_TIME and not (best and state.value >= best.time) then
-				local slice = state.time // SLICE_TIME
+				local slice = math.max(state.time // SLICE_TIME, current_slice + 1)
 				slices[slice] = slices[slice] or {}
 				table.insert(slices[slice], state)
 				last_slice = math.max(last_slice, slice)
@@ -508,9 +554,11 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 	end
 
 	local function continue_from(state)
-		if state.on_ground and SPECIAL[state.place.kind] then
+		if SPECIAL[state.place.kind] and (state.on_ground or state.pos.z - state.place.origin.z < STEP_HEIGHT) then
 			keep(walk(state, true))
-			return
+			if state.on_ground then
+				return
+			end
 		end
 		for _, target in AIMS do
 			keep(jump(state, target[1], math.rad(target[2]), target[3], false))
@@ -540,10 +588,9 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 		end
 	end
 
-	local slice = 0
-	while slice <= last_slice do
-		local states = slices[slice]
-		slices[slice] = nil
+	while current_slice <= last_slice do
+		local states = slices[current_slice]
+		slices[current_slice] = nil
 		if states then
 			table.sort(states, function(a, b)
 				return a.value < b.value
@@ -565,11 +612,11 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 					continue_from(state)
 				end
 			end
-			if on_progress and not best and latest.parent and slice % 4 == 3 then
+			if on_progress and not best and latest.parent and current_slice % 4 == 3 then
 				on_progress(plan(latest, false))
 			end
 		end
-		slice += 1
+		current_slice += 1
 	end
 
 	return if best then plan(best, true) elseif latest.parent then plan(latest, false) else nil
