@@ -4,6 +4,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -13,8 +14,11 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "game.hpp"
+#include "mouse.hpp"
 #include "playback.hpp"
 #include "recording.hpp"
 #include "saved.hpp"
@@ -77,6 +81,11 @@ namespace
 		// The player's keys and mouse move the camera.
 		bool enabled = false;
 		void Demo();
+		// Who turns the camera in demos.
+		enum class Mouse { UNKNOWN, GAME, OWN };
+		Mouse mouse = Mouse::UNKNOWN;
+		// False while the player may use the console or the menu.
+		bool in_game = false;
 	}
 
 	void Print(const std::string& text)
@@ -102,6 +111,7 @@ namespace
 	void (__cdecl* next_Cbuf_Execute)();
 	void (__cdecl* next_Cbuf_AddText)(const char*);
 	void (__cdecl* next_Key_Event)(int, int);
+	int (__cdecl* next_HUD_Key_Event)(int, int, const char*);
 	void (__cdecl* next_SCR_UpdateScreen)();
 	void (__cdecl* next_S_StartDynamicSound)(int, int, void*, float*, float, float, int, int);
 	int (__cdecl* next_AddToFullPack)(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*);
@@ -164,14 +174,107 @@ namespace
 	}
 
 	// Some versions of the engine only draw one view while a demo plays. If that happens, this tries to draw the views as
-	// if there was no demo: first only from the end of the player's view, and if that isn't enough, the whole frame.
+	// if there was no demo. It starts with the method that changes the least: from the end of the player's view, from its
+	// start, or for the whole frame.
 	namespace demo_views
 	{
-		enum class Method { NORMAL, AFTER_PLAYER, WHOLE_FRAME, NONE };
+		enum class Method { NORMAL, AFTER_PLAYER, WHILE_PLAYER, WHOLE_FRAME, NONE };
 		Method method = Method::NORMAL;
-		constexpr int ENOUGH_FRAMES = 5;
+		constexpr int ENOUGH_FRAMES = 5, LONGEST_LEARNING = 100;
 		int ignored = 0;
 		int hidden_value = 0;
+
+		// Without a demo, the engine makes the player's view from what the player does. The right one is in the demo, so
+		// this looks where the engine keeps that: usually it's already in the parameters when the frame starts, or it's
+		// copied from somewhere else in the engine.
+		enum class Source { UNKNOWN, PARAMS, COPY, NONE };
+		Source source = Source::UNKNOWN;
+		ref_params_t before = {}; // The parameters at the start of the frame.
+		std::vector<uintptr_t> copies;
+		constexpr int ENOUGH_CHANGES = 5;
+		int changes = 0;
+		bool in_params = true;
+
+		// The speed and the position of the player.
+		constexpr size_t KEY_SIZE = 6 * sizeof(float);
+		static_assert(offsetof(ref_params_t, viewheight) - offsetof(ref_params_t, simvel) == KEY_SIZE, "these are together");
+
+		void FindCopies(const ref_params_t& params)
+		{
+			size_t size = 0;
+			const auto engine = reinterpret_cast<uintptr_t>(api->module(plugin, "engine", &size));
+			constexpr size_t PART = 4096;
+			unsigned char part[PART + KEY_SIZE];
+			for (size_t at = 0; engine && at < size; at += PART) {
+				// The end of one part is also the start of the next one.
+				size_t length = std::min(sizeof(part), size - at);
+				if (!api->read_memory(plugin, reinterpret_cast<void*>(engine + at), part, length)) {
+					length = std::min(PART, length);
+					if (!api->read_memory(plugin, reinterpret_cast<void*>(engine + at), part, length))
+						continue;
+				}
+				for (size_t i = 0; i < PART && i + KEY_SIZE <= length; i += 4) {
+					const auto address = engine + at + i - offsetof(ref_params_t, simvel);
+					if (!std::memcmp(part + i, params.simvel, KEY_SIZE) && address != reinterpret_cast<uintptr_t>(&params)
+						&& copies.size() < 64)
+						copies.push_back(address);
+				}
+			}
+		}
+
+		// Called with what the engine gives to the game, while the engine still knows about the demo.
+		void Learn(const ref_params_t& params)
+		{
+			static float last[6] = {};
+			if (source != Source::UNKNOWN || &params != engine_params || !std::memcmp(last, params.simvel, KEY_SIZE))
+				return;
+			std::memcpy(last, params.simvel, KEY_SIZE);
+			// The first one can be from before the demo.
+			if (++changes == 1)
+				return;
+			in_params = in_params && !std::memcmp(before.simvel, params.simvel, KEY_SIZE);
+			if (changes == 2) {
+				FindCopies(params);
+			} else {
+				copies.erase(std::remove_if(copies.begin(), copies.end(), [&](uintptr_t address) {
+					ref_params_t copy;
+					return !api->read_memory(plugin, reinterpret_cast<void*>(address), &copy, sizeof(copy))
+						|| std::memcmp(copy.simvel, params.simvel, KEY_SIZE);
+				}), copies.end());
+			}
+			if (changes > ENOUGH_CHANGES)
+				source = in_params ? Source::PARAMS : !copies.empty() ? Source::COPY : Source::NONE;
+		}
+
+		// Puts the player's view from the demo into the parameters.
+		void UseDemo(ref_params_t& params)
+		{
+			ref_params_t demo = before;
+			if (source == Source::COPY) {
+				if (!api->read_memory(plugin, reinterpret_cast<void*>(copies[0]), &demo, sizeof(demo)))
+					return;
+			} else if (source != Source::PARAMS) {
+				return;
+			}
+			const auto copy = [](const auto& from, auto& to) { std::memcpy(&to, &from, sizeof(to)); };
+			copy(demo.simvel, params.simvel);
+			copy(demo.simorg, params.simorg);
+			copy(demo.viewheight, params.viewheight);
+			copy(demo.idealpitch, params.idealpitch);
+			copy(demo.cl_viewangles, params.cl_viewangles);
+			copy(demo.punchangle, params.punchangle);
+			copy(demo.crosshairangle, params.crosshairangle);
+			copy(demo.health, params.health);
+			copy(demo.onground, params.onground);
+			copy(demo.waterlevel, params.waterlevel);
+			copy(demo.intermission, params.intermission);
+			copy(demo.paused, params.paused);
+			copy(demo.spectator, params.spectator);
+			copy(demo.viewentity, params.viewentity);
+			copy(demo.smoothing, params.smoothing);
+			copy(demo.vieworg, params.vieworg);
+			copy(demo.viewangles, params.viewangles);
+		}
 
 		void Hide()
 		{
@@ -192,12 +295,25 @@ namespace
 				*playing = hidden_value;
 		}
 
+		void Reset()
+		{
+			Show();
+			method = Method::NORMAL;
+			source = Source::UNKNOWN;
+			copies.clear();
+			ignored = changes = 0;
+			in_params = true;
+		}
+
 		// After all views of a frame.
 		void Check()
 		{
 			if (!game->PlayingDemo() || view->WasDrawn())
 				ignored = 0;
 			else if (view->WasIgnored() && method != Method::NONE && ++ignored >= ENOUGH_FRAMES) {
+				// The player's view has to be known for this, but a paused demo doesn't show where it is.
+				if (method == Method::WHILE_PLAYER && source == Source::UNKNOWN && ignored < LONGEST_LEARNING)
+					return;
 				ignored = 0;
 				method = static_cast<Method>(static_cast<int>(method) + 1);
 				if (method == Method::NONE)
@@ -208,6 +324,8 @@ namespace
 
 	void __cdecl SCR_UpdateScreen()
 	{
+		if (engine_params)
+			demo_views::before = *engine_params;
 		if (demo_views::method == demo_views::Method::WHOLE_FRAME && view->Active())
 			demo_views::Hide();
 		next_SCR_UpdateScreen();
@@ -223,6 +341,10 @@ namespace
 			return;
 		}
 
+		if (game->hides_demo)
+			demo_views::UseDemo(*params);
+		else if (game->PlayingDemo())
+			demo_views::Learn(*params);
 		next_V_CalcRefdef(params);
 		player_view = {
 			{ params->vieworg[0], params->vieworg[1], params->vieworg[2] },
@@ -233,7 +355,7 @@ namespace
 			FindEngineParams(params);
 		// Asks the engine for the view of the camera after this one.
 		view->EndPlayerView(*params);
-		if (demo_views::method == demo_views::Method::AFTER_PLAYER && view->WasIgnored())
+		if (demo_views::method == demo_views::Method::WHILE_PLAYER && view->WasIgnored())
 			demo_views::Hide();
 	}
 
@@ -287,6 +409,9 @@ namespace
 	{
 		if (view->DrawingPlayer()) {
 			next_HUD_DrawTransparentTriangles();
+			// The player's view is done after this.
+			if (demo_views::method == demo_views::Method::AFTER_PLAYER && view->WasIgnored())
+				demo_views::Hide();
 			return;
 		}
 		// Without what Bunnymod XT and other plugins draw.
@@ -572,6 +697,7 @@ namespace
 	{
 		void (__cdecl* original)(float, usercmd_t*, int);
 		unsigned short player_buttons = 0;
+		bool mouse_started = false;
 
 		void Move(Placed& placed, const usercmd_t& cmd, float frame_time)
 		{
@@ -618,9 +744,30 @@ namespace
 			if (!enabled || !original || !client || !game->PlayingDemo())
 				return;
 			const auto placed = cameras.find(Map());
+			if (placed == cameras.end())
+				return;
 			usercmd_t cmd = {};
-			if (placed != cameras.end())
-				Fly(*client, placed->second, frame_time, &cmd);
+			auto& angles = placed->second.angles;
+			const auto old = angles;
+			Fly(*client, placed->second, frame_time, &cmd);
+
+			// Some versions of the game don't use the mouse in demos.
+			if (angles.x != old.x || angles.y != old.y)
+				mouse = Mouse::GAME;
+			int x, y;
+			if (mouse == Mouse::GAME || !in_game || !ReadMouse(x, y)) {
+				mouse_started = false;
+				return;
+			}
+			// The first time only puts the pointer in the middle.
+			if (!std::exchange(mouse_started, true) || (!x && !y))
+				return;
+			mouse = Mouse::OWN;
+			const auto setting = [&](const char* name) { return client->pfnGetCvarFloat(const_cast<char*>(name)); };
+			const float speed = setting("sensitivity");
+			angles.y -= setting("m_yaw") * speed * x;
+			angles.y -= 360 * std::floor((angles.y + 180) / 360);
+			angles.x = std::min(std::max(angles.x + setting("m_pitch") * speed * y, -89.0f), 89.0f);
 		}
 
 		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active)
@@ -798,6 +945,9 @@ namespace
 				name = last;
 		}
 
+		constexpr int ESCAPE = 27, CONSOLE = '`';
+		bool game_got_key = false;
+
 		// Without this, the engine opens the menu for every key while a demo plays. bxt_allow_keypresses_in_demo does
 		// the same, but then the player would have to know about it.
 		void __cdecl Key_Event(int key, int down)
@@ -809,14 +959,25 @@ namespace
 			}
 			const int value = *playing;
 			*playing = 0;
+			game_got_key = false;
 			next_Key_Event(key, down);
 			*playing = value;
+			// The engine only gives keys to the game when there's no console or menu, and these two open or close them.
+			if (down)
+				control::in_game = game_got_key && key != ESCAPE && key != CONSOLE;
+		}
+
+		int __cdecl HUD_Key_Event(int down, int key, const char* binding)
+		{
+			game_got_key = true;
+			return next_HUD_Key_Event(down, key, binding);
 		}
 	}
 	using demo::Host_FilterTime;
 	using demo::Cbuf_Execute;
 	using demo::Cbuf_AddText;
 	using demo::Key_Event;
+	using demo::HUD_Key_Event;
 
 	struct ClientHook
 	{
@@ -888,6 +1049,7 @@ namespace
 		FUNCTION("client", HUD_Redraw, "there is no picture"),
 		FUNCTION("client", HUD_Frame, nullptr),
 		FUNCTION("client", HUD_DrawTransparentTriangles, "the picture also has what other plugins draw"),
+		FUNCTION("client", HUD_Key_Event, nullptr),
 		FUNCTION("client", HUD_AddEntity, "you can see far entities through the sky"),
 		FUNCTION("engine", V_FadeAlpha, "the picture has the screen fade"),
 		FUNCTION("engine", R_DrawViewModel, "the picture can have your weapon"),
@@ -1004,6 +1166,7 @@ namespace
 			+ ", demo: " + (game->PlayingDemo() ? "yes" : "no") + ", spectator: " + (client && client->IsSpectateOnly() ? "yes" : "no")
 			+ ", waits: " + (game->video_waits ? "yes" : "no") + ", clock: " + (demo::clock ? "yes" : "no"));
 		Print(view->Status() + "\nMethod in demos: " + std::to_string(static_cast<int>(demo_views::method))
+			+ ", source: " + std::to_string(static_cast<int>(demo_views::source)) + ", mouse: " + std::to_string(static_cast<int>(control::mouse))
 			+ ", SCR_UpdateScreen: " + (HasFunction("engine:SCR_UpdateScreen") ? "yes" : "no"));
 	}
 
@@ -1332,7 +1495,8 @@ namespace
 	{
 		StopRecording();
 		control::enabled = false;
-		demo_views::Show();
+		demo_views::Reset();
+		control::mouse = control::Mouse::UNKNOWN;
 		if (demo::changed && demo::behind > 0)
 			*demo::clock += demo::behind;
 		demo::changed = false;

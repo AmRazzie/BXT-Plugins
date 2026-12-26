@@ -65,7 +65,7 @@ bind RIGHTARROW "bxt_camera_demo_forward"
 bind LEFTARROW "bxt_camera_demo_back 10"
 ```
 
-- The camera can still move while the demo is paused.
+- The camera can still move while the demo is paused. After you close the console or the menu, press any key, such as a movement key, before the mouse turns the camera.
 - To go back, the demo starts again and quickly goes to the right place, so it loads the level again and takes longer in long demos. Start the demo with `playdemo <name>` for this.
 - A video that you record waits while the demo is paused or moves to another place.
 - Your keys work while a demo plays, instead of opening the menu.

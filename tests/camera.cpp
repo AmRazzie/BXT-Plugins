@@ -15,6 +15,7 @@
 
 #include "camera.hpp"
 #include "camera_fakes.hpp"
+#include "mouse.hpp"
 #include "playback.hpp"
 #include "recording.hpp"
 #include "saved.hpp"
@@ -397,7 +398,8 @@ static int weapons, particles, triangles, frustums, seen_effects;
 static float seen_fov;
 static unsigned char player_pvs[4];
 
-static void __cdecl GameCalcRefdef(ref_params_t* params) { params->vieworg[0] = 11; params->viewangles[1] = 22; params->viewangles[2] = 3; }
+static float seen_origin;
+static void __cdecl GameCalcRefdef(ref_params_t* params) { seen_origin = params->simorg[0]; params->vieworg[0] = 11; params->viewangles[1] = 22; params->viewangles[2] = 3; }
 static int __cdecl GameZero() { return 0; }
 static void __cdecl GameNothing() {}
 static void __cdecl GameRedraw(float, int) {}
@@ -423,6 +425,7 @@ static struct
 {
 	ref_params_t params;
 	double other_time, time;
+	ref_params_t recorded; // From the demo.
 } engine;
 static auto& params = engine.params;
 static double frame_time;
@@ -440,7 +443,26 @@ static int __cdecl GameFilterTime(float passed)
 static void __cdecl GameExecute() {}
 static void __cdecl GameAddText(const char*) {}
 static int key_saw_demo = -1;
-static void __cdecl GameKey(int, int) { key_saw_demo = demo_playing; }
+static bool console_open = false;
+static void __cdecl GameKey(int key, int down)
+{
+	key_saw_demo = demo_playing;
+	if (!console_open)
+		Detour<int __cdecl(int, int, const char*)>("client:HUD_Key_Event")(down, key, "");
+	if (key == '`' && down)
+		console_open = !console_open;
+}
+static int __cdecl GameClientKey(int, int, const char*) { return 1; }
+static int mouse_x = 0, mouse_y = 0;
+namespace camera
+{
+	bool ReadMouse(int& x, int& y)
+	{
+		x = std::exchange(mouse_x, 0);
+		y = std::exchange(mouse_y, 0);
+		return true;
+	}
+}
 static std::vector<uint8_t> FilterCode()
 {
 	std::vector<uint8_t> code(700, 0x90);
@@ -457,9 +479,10 @@ static std::vector<uint8_t> FilterCode()
 
 // Turns by 5 degrees each time, and the player holds the keys below.
 static usercmd_t keys;
+static bool game_turns = true;
 static void __cdecl GameCreateMove(float, usercmd_t* cmd, int active)
 {
-	if (active)
+	if (active && game_turns)
 		fake.angles[1] += 5;
 	*cmd = keys;
 	for (int i = 0; i < 3; ++i)
@@ -564,6 +587,8 @@ static bxt_api MakeApi()
 static enum { ALL_VIEWS, ONE_IN_DEMOS_LATE, ONE_IN_DEMOS, ALWAYS_ONE } engine_views;
 static int views;
 static bool draw_hud;
+// Whether the engine copies the view in the demo when it draws, or when it reads the demo.
+static bool copies_when_drawing;
 
 static void __cdecl GameUpdateScreen()
 {
@@ -572,6 +597,10 @@ static void __cdecl GameUpdateScreen()
 	params.viewport[2] = 640;
 	params.viewport[3] = 480;
 	views = 0;
+	if (!demo_playing)
+		params.simorg[0] = 999;
+	else if (copies_when_drawing)
+		std::copy(engine.recorded.simvel, engine.recorded.viewheight, params.simvel);
 	const bool one = engine_views == ALWAYS_ONE || (engine_views == ONE_IN_DEMOS && demo_playing);
 	do {
 		Detour<void __cdecl(ref_params_t*)>("client:V_CalcRefdef")(&params);
@@ -649,12 +678,14 @@ static void TestPlugin()
 		std::copy(wave.begin(), wave.end(), data);
 		return data;
 	};
+	fake.client.IsSpectateOnly = [] { return 0; };
 	fake.client.COM_FreeFile = [](void* data) { delete[] static_cast<byte*>(data); };
 	add("engine:S_StartDynamicSound", GameStartSound);
 	add("engine:Host_FilterTime", GameFilterTime);
 	add("engine:Cbuf_Execute", GameExecute);
 	add("engine:Cbuf_AddText", GameAddText);
 	add("engine:Key_Event", GameKey);
+	add("client:HUD_Key_Event", GameClientKey);
 	add("engine:SCR_UpdateScreen", GameUpdateScreen);
 	fake.client.pDemoAPI = &fake.demo;
 	fake.globals.maxEntities = 20;
@@ -666,7 +697,7 @@ static void TestPlugin()
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
 	static const auto api = MakeApi();
 	CHECK(bxt_plugin_main(&api, nullptr));
-	CHECK(fake.detours.size() == 20);
+	CHECK(fake.detours.size() == 21);
 
 	// Nothing changes without a camera.
 	CHECK(DrawFrame() == 1 && weapons == 1 && particles == 1 && triangles == 1 && seen_fov == 90);
@@ -948,6 +979,15 @@ static void TestPlayback()
 	Command("bxt_camera_control");
 	CHECK(!Printed("bxt_camera_set 0.00 0.00 0.00") && Printed("bxt_camera_set"));
 
+	// This game turned the camera itself, so the pointer isn't used.
+	const auto press = Detour<void __cdecl(int, int)>("engine:Key_Event");
+	press('w', 1);
+	mouse_x = 100;
+	Command("bxt_camera_control");
+	DemoFrame();
+	CHECK(mouse_x == 100);
+	Command("bxt_camera_control");
+
 	// Forward, and still paused after.
 	Command("bxt_camera_demo_forward");
 	Command("bxt_camera_demo_forward", { "20" });
@@ -1009,10 +1049,19 @@ static void TestPlayback()
 	CHECK(client_time > 101.9 && client_time < 102.4);
 
 	// Engines that draw fewer views in demos.
-	const auto draws_after = [](int frames) {
-		for (int i = 0; i < frames; ++i)
-			DrawFrame();
-		const int drawn = DrawFrame();
+	bool learned = false;
+	const auto draws_after = [&](int frames) {
+		int drawn = 0;
+		for (int i = 0; i <= frames; ++i) {
+			// The player moves in every packet, but not all frames have one.
+			if (i % 2 == 0 || !learned) {
+				engine.recorded.simorg[0] += 1;
+				if (!copies_when_drawing)
+					params.simorg[0] = engine.recorded.simorg[0];
+			}
+			drawn = DrawFrame();
+			CHECK(seen_origin == engine.recorded.simorg[0]);
+		}
 		CHECK(demo_playing == 1 && fake.drawn.find("Load") == std::string::npos);
 		return drawn;
 	};
@@ -1021,10 +1070,69 @@ static void TestPlayback()
 	CHECK(draws_after(2) == 1);
 	CHECK(draws_after(5) == 3);
 	engine_views = ONE_IN_DEMOS;
-	CHECK(draws_after(5) == 3);
+	CHECK(draws_after(10) == 3);
+	learned = true;
+	CHECK(draws_after(10) == 3);
 	CHECK(draws_after(5) == 3 && !Printed("This game doesn't draw the camera"));
 	engine_views = ALWAYS_ONE;
 	CHECK(draws_after(10) == 1 && Printed("This game doesn't draw the camera"));
+
+	// One that has the player's view somewhere else.
+	fake.events[BXT_EVENT_UNLOAD](nullptr, "", nullptr);
+	engine_views = ONE_IN_DEMOS;
+	copies_when_drawing = true;
+	learned = false;
+	CHECK(draws_after(30) == 3);
+	learned = true;
+	CHECK(draws_after(10) == 3);
+	Command("bxt_camera_status");
+	CHECK(Printed("Method in demos: 3, source: 2"));
+
+	// The mouse, without help from the game.
+	game_turns = false;
+	fake.client.pfnGetCvarFloat = [](char* name) {
+		return std::string(name) == "sensitivity" ? 3.0f : std::string(name) == "m_yaw" ? 0.022f : 0.02f;
+	};
+	const auto place = [] {
+		fake.console.clear();
+		Command("bxt_camera_control");
+		Command("bxt_camera_control");
+		return fake.console;
+	};
+	keys = {};
+	Command("bxt_camera_set", { "0", "0", "0", "0", "170" });
+	Command("bxt_camera_control");
+	mouse_x = 50;
+	DrawFrame();
+	mouse_x = -1000;
+	mouse_y = 100;
+	DrawFrame();
+	Command("bxt_camera_control");
+	CHECK(place().find("bxt_camera_set 0.00 0.00 0.00 6.00 -124.00") != std::string::npos);
+	Command("bxt_camera_control");
+	mouse_y = 100000;
+	DrawFrame();
+	DrawFrame();
+	mouse_y = 100000;
+	DrawFrame();
+	// Not in the console, and after it only when the game gets a key.
+	press('`', 1);
+	mouse_x = 100;
+	DrawFrame();
+	CHECK(mouse_x == 100);
+	press('w', 1);
+	DrawFrame();
+	CHECK(mouse_x == 100);
+	press('`', 1);
+	DrawFrame();
+	CHECK(mouse_x == 100);
+	press('w', 1);
+	DrawFrame();
+	CHECK(mouse_x == 0);
+	Command("bxt_camera_control");
+	CHECK(place().find("bxt_camera_set 0.00 0.00 0.00 89.00 -124.00") != std::string::npos);
+	game_turns = true;
+
 	engine_views = ALL_VIEWS;
 	CHECK(draws_after(5) == 3);
 
