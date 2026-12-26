@@ -369,6 +369,7 @@ struct Fake
 	model_t model{};
 	std::map<void*, void*> hooks;
 	int hook_count = 0;
+	bool refuse_hooks = false;
 	std::string drawn;
 	float angles[3] = { 10, 20, 0 };
 };
@@ -566,6 +567,8 @@ static bxt_api MakeApi()
 	};
 	api.hook = [](bxt_plugin*, void* target, void* detour, void** original) {
 		++fake.hook_count;
+		if (fake.refuse_hooks)
+			return 0;
 		*original = target == engine.render_code ? reinterpret_cast<void*>(render_view) : target;
 		fake.hooks[target] = detour;
 		return 1;
@@ -592,15 +595,21 @@ static enum { ALL_VIEWS, ONE_IN_DEMOS_LATE, ONE_IN_DEMOS, ALWAYS_ONE } engine_vi
 static int views;
 static bool draw_hud;
 
+// Some engines don't keep the parameters after the views.
+static bool params_on_stack;
+
 static void __cdecl GameRenderView()
 {
 	const bool one = engine_views == ALWAYS_ONE || (engine_views == ONE_IN_DEMOS && demo_playing);
+	ref_params_t local = params;
+	local.nextView = local.onlyClientDraw = 0;
+	auto& used = params_on_stack ? local : params;
 	do {
 		// In a demo, this only changes with its packets.
 		if (!demo_playing)
-			params.simorg[0] = 999;
-		Detour<void __cdecl(ref_params_t*)>("client:V_CalcRefdef")(&params);
-		if (!params.onlyClientDraw) {
+			used.simorg[0] = params.simorg[0] = 999;
+		Detour<void __cdecl(ref_params_t*)>("client:V_CalcRefdef")(&used);
+		if (!used.onlyClientDraw) {
 			Detour<void __cdecl()>("engine:R_SetFrustum")();
 			Detour<void __cdecl()>("engine:R_DrawViewModel")();
 			Detour<void __cdecl()>("engine:R_DrawParticles")();
@@ -608,7 +617,7 @@ static void __cdecl GameRenderView()
 		Detour<void __cdecl()>("client:HUD_DrawTransparentTriangles")();
 		Detour<int __cdecl()>("engine:V_FadeAlpha")();
 		++views;
-	} while (params.nextView && views < 10 && !one && !(engine_views == ONE_IN_DEMOS_LATE && demo_playing));
+	} while (used.nextView && views < 10 && !one && !(engine_views == ONE_IN_DEMOS_LATE && demo_playing));
 }
 
 static void __cdecl GameUpdateScreen()
@@ -1080,14 +1089,34 @@ static void TestPlayback()
 		return drawn;
 	};
 	CHECK(draws_after(10) == 3);
+	// Without V_RenderView().
+	fake.refuse_hooks = true;
 	engine_views = ONE_IN_DEMOS_LATE;
 	CHECK(draws_after(2) == 1);
-	CHECK(draws_after(5) == 3);
-	engine_views = ONE_IN_DEMOS;
-	CHECK(draws_after(7) == 3);
-	CHECK(draws_after(5) == 3 && !Printed("This game doesn't draw the camera"));
+	CHECK(draws_after(20) == 3);
 	Command("bxt_camera_status");
-	CHECK(Printed("Method in demos: 2, V_RenderView: yes"));
+	CHECK(Printed("Method in demos: 2, V_RenderView: found, parameters: kept") && Printed("drawn: yes, finished: yes"));
+	engine_views = ONE_IN_DEMOS;
+	CHECK(draws_after(10) == 1 && Printed("This game doesn't draw the camera"));
+	fake.refuse_hooks = false;
+	demo_playing = 0;
+	DrawFrame();
+	demo_playing = 1;
+
+	for (const bool on_stack : { false, true }) {
+		for (const auto engine_type : { ONE_IN_DEMOS_LATE, ONE_IN_DEMOS }) {
+			fake.events[BXT_EVENT_UNLOAD](nullptr, "", nullptr);
+			fake.console.clear();
+			params_on_stack = on_stack;
+			engine_views = engine_type;
+			CHECK(draws_after(2) == 1);
+			CHECK(draws_after(5) == 3);
+			CHECK(draws_after(5) == 3 && !Printed("This game doesn't draw the camera"));
+			Command("bxt_camera_status");
+			CHECK(Printed("Method in demos: 1, V_RenderView: yes") && Printed("drawn: yes, finished: yes"));
+		}
+	}
+	params_on_stack = false;
 
 	// The mouse, without help from the game.
 	game_turns = false;
