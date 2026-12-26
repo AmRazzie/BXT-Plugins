@@ -1,4 +1,4 @@
-add_plugin(camera camera.cpp cameras.cpp capture.cpp draw.cpp encoder_process.cpp follow.cpp game.cpp menu.cpp mouse.cpp mp4.cpp plugin.cpp playback.cpp pointer.cpp recording.cpp saved.cpp sound.cpp video.cpp)
+add_plugin(camera camera.cpp cameras.cpp capture.cpp demos.cpp draw.cpp encoder_process.cpp follow.cpp game.cpp menu.cpp mouse.cpp mp4.cpp plugin.cpp playback.cpp pointer.cpp recording.cpp saved.cpp sound.cpp video.cpp)
 foreach(page ENCODER.md TECHNICAL.md)
 	configure_file(${page} "${CMAKE_BINARY_DIR}/bxt_plugins/camera/${page}" COPYONLY)
 endforeach()

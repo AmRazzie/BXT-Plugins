@@ -56,4 +56,6 @@ namespace camera
 
 	// How far the view direction misses the target, in degrees. 0 if it hits, and 180 if it's behind.
 	float MissAngle(const Place& view, const Target& target);
+	// Whether the middle of the target is in the picture, without looking for walls. The aspect is the height divided by the width.
+	bool InPicture(const Place& view, float fov, float aspect, const Vec3& point);
 }

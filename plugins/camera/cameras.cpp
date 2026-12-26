@@ -11,6 +11,7 @@ namespace camera
 	void PlacedCamera::Put(const Place& new_place)
 	{
 		place = new_place;
+		started = false;
 		if (follow.mode == Follow::Mode::BEHIND)
 			follow = {};
 	}
@@ -21,9 +22,24 @@ namespace camera
 		home = place;
 	}
 
+	void PlacedCamera::Restart()
+	{
+		if (started && settings.wait != 0 && follow.mode != Follow::Mode::OFF)
+			place = start;
+		started = false;
+	}
+
+	const Place& PlacedCamera::OwnPlace() const
+	{
+		if (locked)
+			return home;
+		return started && settings.wait != 0 && follow.mode != Follow::Mode::OFF ? start : place;
+	}
+
 	void PlacedCamera::StopFollowing()
 	{
 		follow = {};
+		started = false;
 		if (locked)
 			place = home;
 	}
@@ -94,6 +110,12 @@ namespace camera
 	{
 		if (!all.empty())
 			selected = (selected + all.size() + direction) % all.size();
+	}
+
+	void CameraList::RestartAll()
+	{
+		for (auto& camera : all)
+			camera.Restart();
 	}
 
 	void CameraList::RemoveSelected()

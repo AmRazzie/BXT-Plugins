@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <iomanip>
+#include <locale>
 #include <sstream>
+#include <utility>
 
 #include <hlsdk.hpp>
 #include "HLSDK/public/keydefs.h"
@@ -24,7 +27,7 @@ namespace camera
 		const Color DISABLED{ 0.36f, 0.36f, 0.36f };
 
 		constexpr int GAP = 8;
-		constexpr int COLUMNS = 4, BUTTON_ROWS = 3;
+		constexpr int COLUMNS = 4, BUTTON_ROWS = 4;
 		constexpr int MOST_ROWS = 12;
 
 		struct ActionInfo
@@ -44,6 +47,10 @@ namespace camera
 			{ MenuAction::REMOVE, "Remove", "remove", K_DEL },
 			{ MenuAction::SAVE_ALL, "Save all", "save", 's' },
 			{ MenuAction::LOAD_ALL, "Load all", "load", 'l' },
+			{ MenuAction::DEMOS, "Demos", "demos", 't' },
+			{ MenuAction::DEMO_BACK, "Demo back", "demo_back", ',' },
+			{ MenuAction::DEMO_PAUSE, "Pause demo", "demo_pause", K_SPACE },
+			{ MenuAction::DEMO_FORWARD, "Demo forward", "demo_forward", '.' },
 			{ MenuAction::DEFAULTS, "Use defaults", "defaults", 'd' },
 			{ MenuAction::MAKE_DEFAULT, "Make default", "make_default", 'm' },
 			{ MenuAction::PAGE, "Options", "options", 'o' },
@@ -142,6 +149,7 @@ namespace camera
 		open = true;
 		typing = false;
 		changed_key = -1;
+		moving = false;
 		page = MenuPage::CAMERA;
 		dragged = -1;
 		message.clear();
@@ -158,6 +166,7 @@ namespace camera
 		typing = false;
 		changed_key = -1;
 		dragged = -1;
+		moving = false;
 	}
 
 	void Menu::ReadKeys()
@@ -225,6 +234,11 @@ namespace camera
 	{
 		cameras = actions.Cameras();
 		camera = actions.Selected();
+		if (!moving) {
+			std::istringstream position(actions.Position());
+			position >> panel_x >> panel_y;
+			moved = !position.fail();
+		}
 		ReadKeys();
 		if (page == MenuPage::KEYS) {
 			settings.clear();
@@ -258,9 +272,14 @@ namespace camera
 		case MenuAction::ADD:
 		case MenuAction::PLACE:
 		case MenuAction::LOAD_ALL:
+		case MenuAction::DEMOS:
 		case MenuAction::PAGE:
 		case MenuAction::CLOSE:
 			return true;
+		case MenuAction::DEMO_BACK:
+		case MenuAction::DEMO_PAUSE:
+		case MenuAction::DEMO_FORWARD:
+			return actions.Demo() != MenuDemo::NONE;
 		case MenuAction::RECORD:
 			return !cameras.empty() || actions.Recording();
 		default:
@@ -275,8 +294,11 @@ namespace camera
 		message.clear();
 		if (action == MenuAction::CLOSE) {
 			Close();
-		} else if (action == MenuAction::PAGE) {
-			page = page == MenuPage::CAMERA ? MenuPage::OPTIONS : page == MenuPage::OPTIONS ? MenuPage::KEYS : MenuPage::CAMERA;
+		} else if (action == MenuAction::PAGE || action == MenuAction::DEMOS) {
+			if (action == MenuAction::DEMOS)
+				page = page == MenuPage::DEMOS ? MenuPage::CAMERA : MenuPage::DEMOS;
+			else
+				page = page == MenuPage::OPTIONS ? MenuPage::KEYS : page == MenuPage::KEYS ? MenuPage::CAMERA : MenuPage::OPTIONS;
 			setting = first_setting = 0;
 			dragged = -1;
 			Refresh();
@@ -359,8 +381,22 @@ namespace camera
 		Refresh();
 	}
 
+	void Menu::MovePanel()
+	{
+		const auto part = [](float place, int room) { return room > 0 ? std::min(std::max(place / room, 0.0f), 1.0f) : 0; };
+		panel_x = part(mouse_x - hold_x, screen_width - panel.width);
+		panel_y = part(mouse_y - hold_y, screen_height - panel.height);
+		moved = true;
+	}
+
 	void Menu::Click()
 	{
+		if (title.Has(mouse_x, mouse_y)) {
+			moving = true;
+			hold_x = mouse_x - panel.x;
+			hold_y = mouse_y - panel.y;
+			return;
+		}
 		for (const auto& button : buttons) {
 			if (button.area.Has(mouse_x, mouse_y)) {
 				Run(button.action);
@@ -395,8 +431,14 @@ namespace camera
 			SelectCamera(camera - direction);
 			return;
 		}
+		// Nothing should happen there only because of scrolling.
+		if (page == MenuPage::KEYS || page == MenuPage::DEMOS) {
+			if (setting_area.Has(mouse_x, mouse_y))
+				SelectSetting(setting - direction);
+			return;
+		}
 		for (const auto& row : rows)
-			if (page != MenuPage::KEYS && row.area.Has(mouse_x, mouse_y)) {
+			if (row.area.Has(mouse_x, mouse_y)) {
 				setting = row.setting;
 				Step(setting, direction);
 				return;
@@ -448,8 +490,14 @@ namespace camera
 
 	void Menu::KeyUp(int key)
 	{
-		if (key == K_MOUSE1)
-			dragged = -1;
+		if (key != K_MOUSE1)
+			return;
+		dragged = -1;
+		if (std::exchange(moving, false) && moved) {
+			std::ostringstream position;
+			position << std::fixed << std::setprecision(3) << panel_x << ' ' << panel_y;
+			actions.SetPosition(position.str());
+		}
 	}
 
 	void Menu::MoveMouse(float x, float y)
@@ -460,6 +508,8 @@ namespace camera
 		mouse_y = std::min(std::max(mouse_y + y, 0.0f), static_cast<float>(screen_height - 1));
 		if (dragged >= 0)
 			Drag();
+		if (moving)
+			MovePanel();
 	}
 
 	void Menu::DrawCameras(Canvas& canvas)
@@ -486,7 +536,8 @@ namespace camera
 		const int count = static_cast<int>(settings.size());
 		if (count == 0) {
 			DrawWrapped(canvas, setting_area.x + GAP, setting_area.y + 4, setting_area.width - 2 * GAP,
-				"There's no camera on this map yet. Press N to add one where you are.", GRAY);
+				page == MenuPage::DEMOS ? "There are no demos in the folder of the game. The record command makes one."
+				: "There's no camera on this map yet. \"New camera\" adds one where you are.", GRAY);
 			return;
 		}
 		first_setting = Clamp(first_setting, setting - visible_rows + 1, setting);
@@ -530,7 +581,11 @@ namespace camera
 			if (info.action == MenuAction::RECORD && actions.Recording())
 				text = "Stop recording";
 			if (info.action == MenuAction::PAGE && page != MenuPage::CAMERA)
-				text = page == MenuPage::OPTIONS ? "Keys" : "Camera";
+				text = page == MenuPage::OPTIONS ? "Keys" : page == MenuPage::KEYS ? "Camera" : text;
+			if (info.action == MenuAction::DEMOS && page == MenuPage::DEMOS)
+				text = "Camera";
+			if (info.action == MenuAction::DEMO_PAUSE && actions.Demo() == MenuDemo::PAUSED)
+				text = "Resume demo";
 			const auto key = info.action == MenuAction::CLOSE ? "ESC" : KeyName(keys[i]);
 			const bool enabled = Enabled(info.action) && !Typing();
 			canvas.Fill(place, enabled && place.Has(mouse_x, mouse_y) && dragged < 0 ? HOVER : BUTTON);
@@ -562,7 +617,7 @@ namespace camera
 		const int line = canvas.line;
 		row_height = line + 8;
 		// The widest button text with its key, in any font.
-		const int button = canvas.TextWidth("Stop recording") + canvas.TextWidth("Del") + 3 * GAP;
+		const int button = canvas.TextWidth("Stop recording") + canvas.TextWidth("DEL") + 3 * GAP;
 		const int width = std::min(std::max(canvas.width / 2, COLUMNS * (button + 4) + 2 * GAP), canvas.width - 2 * GAP);
 		const int header = line + 2 * GAP;
 		const int button_height = BUTTON_ROWS * (row_height + 4);
@@ -570,7 +625,7 @@ namespace camera
 		visible_rows = Clamp((canvas.height - 2 * GAP - header - footer) / row_height, 1, MOST_ROWS);
 		const int height = header + visible_rows * row_height + footer;
 
-		Area panel{ (canvas.width - width) / 2, (canvas.height - height) / 2, width, height };
+		panel = { (canvas.width - width) / 2, (canvas.height - height) / 2, width, height };
 		if (picture && picture->width < canvas.width) {
 			const bool left = picture->x + picture->width / 2 < canvas.width / 2;
 			panel.x = left ? canvas.width - width - GAP : GAP;
@@ -578,19 +633,27 @@ namespace camera
 			if (overlap)
 				panel.y = picture->y + picture->height / 2 < canvas.height / 2 ? canvas.height - height - GAP : GAP;
 		}
+		if (moved) {
+			panel.x = static_cast<int>(std::min(std::max(panel_x, 0.0f), 1.0f) * (canvas.width - width));
+			panel.y = static_cast<int>(std::min(std::max(panel_y, 0.0f), 1.0f) * (canvas.height - height));
+		}
+		title = { panel.x, panel.y, width, header };
 		if (mouse_x < 0) {
 			mouse_x = panel.x + panel.width / 2.0f;
 			mouse_y = panel.y + panel.height / 2.0f;
 		}
 
 		canvas.Fill(panel, BACKGROUND);
+		if (moving || title.Has(mouse_x, mouse_y))
+			canvas.Fill(title, BUTTON);
 		canvas.Fill({ panel.x, panel.y, panel.width, 2 }, ACCENT);
 		const int left = panel.x + GAP, inside = width - 2 * GAP;
 		const int list_width = inside * 3 / 10;
 		camera_area = { left, panel.y + header, list_width, visible_rows * row_height };
 		setting_area = { left + list_width + GAP, camera_area.y, inside - list_width - GAP, camera_area.height };
 		canvas.Text(left, panel.y + GAP, "BXT cameras", ACCENT);
-		canvas.Text(setting_area.x, panel.y + GAP, Fit(canvas, page == MenuPage::KEYS ? "Keys of the menu"
+		canvas.Text(setting_area.x, panel.y + GAP, Fit(canvas, page == MenuPage::DEMOS ? "Demos, the newest first"
+			: page == MenuPage::KEYS ? "Keys of the menu"
 			: page == MenuPage::OPTIONS ? "Options for all cameras"
 			: cameras.empty() ? "" : "Settings of \"" + cameras[camera] + "\"", setting_area.width), GRAY);
 		DrawCameras(canvas);

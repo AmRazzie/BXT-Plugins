@@ -33,6 +33,9 @@ namespace camera
 		float distance = 150, height = 40;
 		float smooth = 0.2f; // In seconds.
 		float steady = 0; // How much of going up and down in jumps is left out, up to 1.
+		// These are 0 or 1.
+		float level = 0; // The camera never goes or turns up and down.
+		float wait = 0; // It starts when the target gets into its view.
 	};
 
 	struct PlacedCamera
@@ -43,6 +46,9 @@ namespace camera
 		float fov;
 		FollowSettings settings = {};
 		Follow follow = {};
+		// Whether it follows already, and where it was before that.
+		bool started = false;
+		Place start = {};
 		// Then it stays there, but it can still turn to look at something.
 		bool locked = false;
 		Place home = {}; // Where it was locked.
@@ -52,6 +58,10 @@ namespace camera
 		void Lock();
 		// It goes back to where it was locked.
 		void StopFollowing();
+		// If it should wait for the target, it waits again at the same place as before.
+		void Restart();
+		// Where it is without following.
+		const Place& OwnPlace() const;
 	};
 
 	// The cameras of a map. If there are any, one of them is always selected.
@@ -76,6 +86,7 @@ namespace camera
 		void Step(int direction);
 		// The one before it gets selected.
 		void RemoveSelected();
+		void RestartAll();
 
 	private:
 		std::vector<PlacedCamera> all;

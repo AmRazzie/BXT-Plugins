@@ -16,6 +16,7 @@
 
 #include "camera.hpp"
 #include "cameras.hpp"
+#include "demos.hpp"
 #include "follow.hpp"
 #include "game.hpp"
 #include "camera_fakes.hpp"
@@ -705,6 +706,7 @@ static void TestPlugin()
 	fake.client.Con_IsVisible = [] { return static_cast<int>(console_open); };
 	fake.client.GetWindowCenterX = fake.client.GetWindowCenterY = [] { return 100; };
 	fake.client.Key_LookupBinding = [](const char* command) -> const char* { return std::string(command) == "+forward" ? "w" : nullptr; };
+	fake.client.pfnGetGameDirectory = []() -> const char* { return "demos for the tests"; };
 	fake.client.IsSpectateOnly = [] { return 0; };
 	fake.client.COM_FreeFile = [](void* data) { delete[] static_cast<byte*>(data); };
 	add("engine:S_StartDynamicSound", GameStartSound);
@@ -1181,6 +1183,29 @@ static void TestFollow()
 	settings = {};
 	target.feet = 0;
 
+	// It stays at its height and doesn't turn up and down.
+	settings.level = 1;
+	settings.distance = 100;
+	place = { { 0, 0, 500 }, { 10, 0, 0 } };
+	target.center = { 1000, 0, 64 };
+	follower.Reset();
+	follower.Step(Mode::LOOK, target, settings, 0.01, free, place);
+	CHECK(place.angles.x == 10 && Near(place.angles.y, 0));
+	target.yaw = 90;
+	follower.Reset();
+	for (int i = 0; i < 100; ++i) {
+		target.center = { 1000, 0, 64.0f + i };
+		follower.Step(Mode::BEHIND, target, settings, 0.01, i < 50 ? wall : free, place);
+		CHECK(place.origin.z == 500 && place.angles.x == 10 && place.origin.y <= -45);
+	}
+	settings = {};
+	target.yaw = 0;
+
+	const Place view = { { 0, 0, 0 }, { 0, 90, 0 } };
+	CHECK(InPicture(view, 90, 0.75f, { 0, 100, 0 }) && InPicture(view, 90, 0.75f, { 99, 100, 0 }));
+	CHECK(!InPicture(view, 90, 0.75f, { 101, 100, 0 }) && !InPicture(view, 90, 0.75f, { 0, -100, 0 }));
+	CHECK(InPicture(view, 90, 0.75f, { 0, 100, -74 }) && !InPicture(view, 90, 0.75f, { 0, 100, 76 }));
+
 	place = {};
 	target.radius = 10;
 	target.center = { 100, 10, 0 };
@@ -1338,6 +1363,33 @@ static void TestFollow()
 		}
 	}
 	fake.cvars["bxt_camera_follow_steady"] = "0";
+
+	// It waits until the player is in the picture. The player is at 11 0 64.
+	const auto turned = [&] {
+		height(0, 0);
+		fake.console.clear();
+		Command("bxt_camera_lock");
+		Command("bxt_camera_lock");
+		Command("bxt_camera_control");
+		Command("bxt_camera_control");
+		return fake.console;
+	};
+	const auto looks = [&](const char* angles) { return turned().find(angles) != std::string::npos; };
+	fake.cvars["bxt_camera_follow_wait"] = "1";
+	command("bxt_camera_set", { "11", "-100", "64", "0", "0" });
+	command("bxt_camera_follow", { "player" });
+	CHECK(looks("0.00 0.00\n"));
+	command("bxt_camera_set", { "11", "-100", "64", "0", "60" });
+	CHECK(looks("0.00 90.00\n"));
+	// Loading the level again starts from the same place.
+	Detour<void __cdecl()>("client:HUD_VidInit")();
+	fake.cvars["bxt_camera_fov"] = "20";
+	CHECK(looks("0.00 60.00\n"));
+	fake.cvars["bxt_camera_fov"] = "90";
+	CHECK(looks("0.00 90.00\n"));
+	fake.cvars["bxt_camera_follow_wait"] = "0";
+	height(0, 0);
+	command("bxt_camera_follow", { "player", "behind" });
 	height(0, 0);
 	CHECK(height(30, -1) > 110);
 	fake.cvars["bxt_camera_follow_smooth"] = "0.2";
@@ -1970,8 +2022,8 @@ static void TestMenu()
 	// To the top left corner of the screen, and then to the slider of the distance in the fifth row.
 	point(-1000, -1000);
 	CHECK(fake.angles[0] == 7 && fake.angles[1] == 8 && cmd.viewangles[1] == 8 && cmd.forwardmove == 100);
-	// The picture is at the top left, so the menu is at the bottom right: 604 x 460, from 28 12.
-	point(400, 44 + 4 * 24 + 10);
+	// The picture is at the top left, so the menu is at the bottom right: 604 x 464, from 28 8.
+	point(400, 40 + 4 * 24 + 10);
 	key(K_MWHEELUP);
 	CHECK(cvars["bxt_camera_follow_distance"] == "160");
 	key(K_MOUSE1, 1);
@@ -2015,7 +2067,7 @@ static void TestMenu()
 	// Other keys for the buttons.
 	key('o');
 	draw();
-	CHECK(drawn("Keys of the menu") && drawn("Open this menu") && drawn("None"));
+	CHECK(drawn("Keys of the menu") && !drawn("Open this menu"));
 	key(K_UPARROW);
 	key(K_UPARROW);
 	key(K_ENTER);
@@ -2046,8 +2098,10 @@ static void TestMenu()
 	CHECK(drawn("Placed the camera"));
 	cvars["bxt_camera_menu_keys"] = "";
 	// The key that opens it.
-	for (int i = 0; i < 12; ++i)
+	for (int i = 0; i < 16; ++i)
 		key(K_DOWNARROW);
+	draw();
+	CHECK(drawn("Open this menu") && drawn("None"));
 	key(K_ENTER);
 	key('s');
 	draw();
@@ -2135,6 +2189,89 @@ static void TestMenu()
 	draw();
 	CHECK(!console_open && !drawn("BXT cameras"));
 
+	// Moving the menu by its title. It stays there.
+	Command("bxt_camera_menu");
+	draw();
+	point(-1000, -1000);
+	point(100, 20);
+	key(K_MOUSE1, 1);
+	point(-10, 6);
+	key(K_MOUSE1, 0);
+	point(100, 100);
+	draw();
+	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.875");
+	key(K_ESCAPE);
+	Command("bxt_camera_menu");
+	draw();
+	point(-1000, -1000);
+	point(100, 5);
+	key(K_MOUSE1);
+	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.875");
+	key('o');
+	key(K_UPARROW);
+	for (int i = 0; i < 20; ++i)
+		key(K_DOWNARROW);
+	draw();
+	CHECK(drawn("Menu position") && drawn("Yours"));
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_menu_position"].empty());
+	key(K_ESCAPE);
+
+	// The list of demos.
+	const std::filesystem::path demos = "demos for the tests";
+	std::filesystem::create_directory(demos);
+	const auto write = [&](const char* name, const char* map, std::vector<float> parts, int age) {
+		std::vector<char> data(544);
+		std::memcpy(data.data(), "HLDEMO", 6);
+		std::strcpy(&data[16], map);
+		const auto number = [&](size_t at, auto value) { std::memcpy(&data[at], &value, sizeof(value)); };
+		if (!parts.empty()) {
+			number(540, 544);
+			data.resize(548 + 92 * parts.size());
+			number(544, static_cast<int>(parts.size()));
+			for (size_t i = 0; i < parts.size(); ++i)
+				number(548 + 92 * i + 76, parts[i]);
+		}
+		std::ofstream(demos / name, std::ios::binary).write(data.data(), static_cast<std::streamsize>(data.size()));
+		std::filesystem::last_write_time(demos / name, std::filesystem::file_time_type::clock::now() - std::chrono::hours(age));
+	};
+	write("old run.dem", "c1a0", { 0, 60, 25 }, 3);
+	write("new.DEM", "c1a4b", {}, 1);
+	write("bad;name.dem", "c1a4b", {}, 0);
+	std::ofstream(demos / "broken.dem") << "nothing";
+	std::filesystem::last_write_time(demos / "broken.dem", std::filesystem::file_time_type::clock::now() - std::chrono::hours(9));
+	std::ofstream(demos / "notes.txt") << "nothing";
+	const auto found = FindDemos(demos);
+	CHECK(found.size() == 3 && found[0].name == "new" && found[0].map == "c1a4b" && found[0].seconds == 0);
+	CHECK(found.size() == 3 && found[1].name == "old run" && found[1].seconds == 85 && found[2].name == "broken" && found[2].map.empty());
+	CHECK(FindDemos("no such folder").empty());
+
+	Command("bxt_camera_menu");
+	key('t');
+	draw();
+	CHECK(drawn("Demos, the newest first") && drawn("old run") && drawn("c1a0, 1:25"));
+	std::filesystem::remove_all(demos);
+	fake.ran.clear();
+	key(K_DOWNARROW);
+	key(K_ENTER);
+	draw();
+	CHECK(fake.ran.empty() && drawn("Click again to play the demo"));
+	key(K_ENTER);
+	CHECK(fake.ran == "playdemo \"old run\"");
+	Detour<void __cdecl(const char*)>("engine:Cbuf_AddText")("playdemo \"old run\"\n");
+	// The buttons for demos, and the menu stays open when a demo loads a level.
+	key(K_SPACE);
+	draw();
+	CHECK(!drawn("Resume demo"));
+	demo_playing = 1;
+	Detour<void __cdecl()>("client:HUD_VidInit")();
+	for (int i = 0; i < 40; ++i)
+		DrawFrame(false);
+	draw();
+	CHECK(drawn("Playing: c1a0, 1:25") && drawn("Pause demo"));
+	key(K_ESCAPE);
+	demo_playing = 0;
+
 	// In a demo, where this game doesn't use the mouse.
 	demo_playing = 1;
 	key('x');
@@ -2145,7 +2282,7 @@ static void TestMenu()
 	mouse_x = mouse_y = -1000;
 	DrawFrame();
 	mouse_x = 60;
-	mouse_y = 44 + 24 + 10;
+	mouse_y = 40 + 24 + 10;
 	DrawFrame();
 	key(K_MOUSE1);
 	draw();

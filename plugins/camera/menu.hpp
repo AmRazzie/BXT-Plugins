@@ -35,8 +35,10 @@ namespace camera
 		bool slider = true; // Otherwise a click goes to the next value.
 	};
 
-	enum class MenuPage { CAMERA, OPTIONS, KEYS };
-	enum class MenuAction { ADD, PLACE, CONTROL, RENAME, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, REMOVE, PAGE, CLOSE };
+	enum class MenuPage { CAMERA, OPTIONS, KEYS, DEMOS };
+	enum class MenuDemo { NONE, PLAYING, PAUSED };
+	enum class MenuAction { ADD, PLACE, CONTROL, RENAME, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, REMOVE,
+		DEMO_BACK, DEMO_PAUSE, DEMO_FORWARD, DEMOS, PAGE, CLOSE };
 
 	// What the menu does. The functions with a text return what to tell the player.
 	struct MenuActions
@@ -49,7 +51,8 @@ namespace camera
 		virtual std::vector<Setting> Settings(MenuPage page) = 0;
 		virtual std::string Set(MenuPage page, int setting, float value) = 0;
 		virtual bool Recording() = 0;
-		// Everything except for PAGE, CLOSE and RENAME.
+		virtual MenuDemo Demo() = 0;
+		// Everything except for DEMOS, PAGE, CLOSE and RENAME.
 		virtual std::string Run(MenuAction action) = 0;
 		virtual std::string Rename(const std::string& name) = 0;
 		virtual size_t LongestName() = 0;
@@ -59,6 +62,9 @@ namespace camera
 		// The key that opens the menu, or an empty text.
 		virtual std::string OpenKey() = 0;
 		virtual void SetOpenKey(const std::string& key) = 0;
+		// Where the player moved the menu: two numbers from 0 to 1, or an empty text.
+		virtual std::string Position() = 0;
+		virtual void SetPosition(const std::string& position) = 0;
 	};
 
 	// The name of a key in the console, or an empty text if it can't be bound.
@@ -106,6 +112,7 @@ namespace camera
 		void Step(int setting, int direction);
 		// To where the pointer is.
 		void Drag();
+		void MovePanel();
 		void Click();
 		void Wheel(int direction);
 		void DrawCameras(Canvas& canvas);
@@ -120,16 +127,20 @@ namespace camera
 		std::vector<Setting> settings;
 		int camera = 0, setting = 0;
 		int first_camera = 0, first_setting = 0;
-		static constexpr int ACTION_COUNT = 12;
+		static constexpr int ACTION_COUNT = 16;
 		int keys[ACTION_COUNT] = {}; // For each action.
 		int changed_key = -1; // The row of the key that gets chosen now. The last one is for opening the menu.
 		int dragged = -1; // The setting whose slider moves with the pointer.
 		std::string typed, message;
+		bool moved = false; // The player chose where the menu is, as a part of the room on the screen.
+		float panel_x = 0, panel_y = 0;
+		bool moving = false; // They do that now, and this is where the pointer holds it.
+		float hold_x = 0, hold_y = 0;
 
 		// Where things were in the last frame.
 		std::vector<Button> buttons;
 		std::vector<Row> rows;
-		Area camera_area, setting_area;
+		Area panel, title, camera_area, setting_area;
 		int row_height = 1, visible_rows = 1;
 		int screen_width = 0, screen_height = 0;
 		float mouse_x = -1, mouse_y = -1;

@@ -60,7 +60,7 @@ bind KP_MINUS "bxt_camera_zoom_out"
 bind F8 "bxt_camera_menu"
 ```
 
-Use the mouse, or the keys that are written on the buttons. The same key or Esc closes it. The game goes on behind the menu.
+Use the mouse, or the keys that are written on the buttons. The same key or Esc closes it. The game goes on behind the menu. Drag the title to move the menu, and it stays there. **Menu position** in the options puts it back next to the camera's picture.
 
 - **On the left** are the cameras of the map. Click one to select it, or use Page Up and Page Down.
 - **On the right** are the settings of the selected camera. Drag the sliders, turn the mouse wheel over them, or use the arrow keys. The camera's picture shows the change right away.
@@ -69,6 +69,8 @@ Use the mouse, or the keys that are written on the buttons. The same key or Esc 
 - **Use defaults** gives the camera the default settings for following, and **Make default** uses the ones of this camera for all new cameras.
 - **Options** has the settings for all cameras, and the defaults themselves. Click it again for the keys.
 - **Keys** changes the keys of the buttons, and the key that opens the menu. Click a row and press the new key. If another button has that key, the two are swapped. **Use defaults** on this page brings back the normal keys.
+
+- **Demos** lists the demos in the folder of the game, with their first map and their length. Click one to play it, and use the buttons to pause it and move in it. The menu stays open while a demo loads.
 
 While you fly a camera, opening the menu stops it until you close the menu.
 
@@ -149,6 +151,8 @@ Every camera has its own values, and these variables are the ones of the selecte
 | `bxt_camera_follow_height` | `40` | How much higher `behind` is than what it follows. |
 | `bxt_camera_follow_smooth` | `0.2` | How smoothly the camera follows, in seconds. `0` follows every movement exactly. |
 | `bxt_camera_follow_steady` | `0` | How much of the up and down in jumps the camera leaves out, from `0` to `1`. With `1`, it stays at the same height while the target jumps. |
+| `bxt_camera_follow_level` | `0` | `1` stops all movement up and down. The camera stays at its height, and doesn't turn up or down either. |
+| `bxt_camera_follow_wait` | `0` | `1` makes the camera stay still until the target gets into its picture. |
 
 New cameras start with the values of these variables. Changing them doesn't change the cameras that are already there.
 
@@ -158,6 +162,8 @@ New cameras start with the values of these variables. Changing them doesn't chan
 | `bxt_camera_default_height` | `40` | `bxt_camera_follow_height` |
 | `bxt_camera_default_smooth` | `0.2` | `bxt_camera_follow_smooth` |
 | `bxt_camera_default_steady` | `0` | `bxt_camera_follow_steady` |
+| `bxt_camera_default_level` | `0` | `bxt_camera_follow_level` |
+| `bxt_camera_default_wait` | `0` | `bxt_camera_follow_wait` |
 
 ### The menu
 
@@ -165,6 +171,7 @@ New cameras start with the values of these variables. Changing them doesn't chan
 | --- | --- | --- |
 | `bxt_camera_menu_speed` | `1` | Speed of the mouse pointer in the menu. |
 | `bxt_camera_menu_keys` | | The buttons whose keys were changed in the menu, such as `add=A place=F3`. |
+| `bxt_camera_menu_position` | | Where you moved the menu, as a part of the screen, such as `0.5 1`. Nothing puts it next to the camera's picture. |
 
 ### Recording
 
@@ -212,6 +219,8 @@ Every camera can follow something else. `bxt_camera_list` shows what each one do
 - If the target is gone, for example because a monster was removed, the camera stays where it was.
 - The server also sends the target when it's far away from you and the camera. In a demo, the camera can only follow what's in the demo.
 - With `bxt_camera_follow_steady 1`, the camera doesn't go up and down while you jump or bunnyhop. It still follows you to higher and lower places, and when you go up further than a jump.
+- With `bxt_camera_follow_level 1`, the height and the tilt that the camera has at that moment stay, so `bxt_camera_follow_height` does nothing. To change them, turn it off, or place the camera again.
+- With `bxt_camera_follow_wait 1`, the camera starts when the middle of the target is in its picture and no wall is in between. Doors don't count as walls. After that it keeps following, also behind walls. When a level loads, also when a demo starts again or goes back, the camera returns to its place and waits again. That place is also the one that is saved.
 - What a camera follows is saved with it. For an entity, that's its number and model. After loading, the camera waits until that entity is there, so it may wait forever if the monster is gone.
 
 ### Controlling the camera

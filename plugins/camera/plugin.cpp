@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "demos.hpp"
 #include "game.hpp"
 #include "menu.hpp"
 #include "mouse.hpp"
@@ -72,12 +73,17 @@ namespace
 		bxt_cvar* follow_height;
 		bxt_cvar* follow_smooth;
 		bxt_cvar* follow_steady;
+		bxt_cvar* follow_level;
+		bxt_cvar* follow_wait;
 		bxt_cvar* default_distance;
 		bxt_cvar* default_height;
 		bxt_cvar* default_smooth;
 		bxt_cvar* default_steady;
+		bxt_cvar* default_level;
+		bxt_cvar* default_wait;
 		bxt_cvar* menu_speed;
 		bxt_cvar* menu_keys;
+		bxt_cvar* menu_position;
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
 		bxt_cvar* record_sound;
@@ -100,6 +106,8 @@ namespace
 		{ "height", cvars.follow_height, cvars.default_height, &FollowSettings::height, -5000, 5000 },
 		{ "smooth", cvars.follow_smooth, cvars.default_smooth, &FollowSettings::smooth, 0, 10 },
 		{ "steady", cvars.follow_steady, cvars.default_steady, &FollowSettings::steady, 0, 1 },
+		{ "level", cvars.follow_level, cvars.default_level, &FollowSettings::level, 0, 1 },
+		{ "wait", cvars.follow_wait, cvars.default_wait, &FollowSettings::wait, 0, 1 },
 	};
 
 	// For each map, so the cameras are still there after loading a save or coming back to the map.
@@ -156,6 +164,7 @@ namespace
 	Glide glide;
 	double selected_at = -100; // For showing the name of the camera.
 	constexpr double NAME_SECONDS = 2;
+	constexpr float START_SECONDS = 0.5f; // For turning to a target that the camera waited for.
 
 	void StopRecording();
 
@@ -391,7 +400,8 @@ namespace
 		view->ForgetEntities();
 		shown.reset();
 		follower.Reset();
-		CloseMenu();
+		for (auto& map : cameras)
+			map.second.RestartAll();
 		visible.clear();
 		last_visible.clear();
 		if (game->PlayingDemo()) {
@@ -399,6 +409,7 @@ namespace
 			playback.NewLevel();
 		} else {
 			mixer->Restart();
+			CloseMenu();
 			// A new map or a loaded save, where the player has to be able to move.
 			control::enabled = false;
 		}
@@ -1042,7 +1053,8 @@ namespace
 			const std::string command = text ? text : "";
 			if (command.compare(0, 9, "playdemo ") == 0) {
 				const auto start = command.find_first_not_of(" \t\"", 9);
-				const auto end = command.find_first_of(" \t\";\r\n", start);
+				const bool quoted = start != std::string::npos && command[start - 1] == '"';
+				const auto end = command.find_first_of(quoted ? "\"\r\n" : " \t\";\r\n", start);
 				if (start != std::string::npos)
 					Started(command.substr(start, end == std::string::npos ? end : end - start));
 			}
@@ -1276,12 +1288,17 @@ namespace
 			SetNumber(cvars.fov, placed->fov);
 		else
 			placed->fov = Number(cvars.fov, MIN_FOV, MAX_FOV);
+		const bool waited = placed->settings.wait != 0;
 		for (const auto& setting : follow_settings) {
 			auto& value = placed->settings.*setting.value;
 			if (other)
 				SetNumber(setting.cvar, value);
 			else
 				value = Number(setting.cvar, setting.min, setting.max);
+		}
+		if (!waited && placed->settings.wait != 0) {
+			placed->Restart();
+			follower.Reset();
 		}
 	}
 
@@ -1697,7 +1714,7 @@ namespace
 
 	SavedCamera ToSaved(const std::string& name, const PlacedCamera& camera)
 	{
-		const auto& place = camera.locked ? camera.home : camera.place;
+		const auto& place = camera.OwnPlace();
 		SavedCamera result{ Map(), name, { place.origin.x, place.origin.y, place.origin.z, place.angles.x, place.angles.y, camera.fov } };
 		for (const auto& setting : follow_settings)
 			result.settings[setting.name] = camera.settings.*setting.value;
@@ -1725,6 +1742,7 @@ namespace
 		}
 		if (from.follow)
 			camera.follow = *from.follow;
+		camera.started = false;
 		const auto locked = from.settings.find("locked");
 		if (locked != from.settings.end() && locked->second != 0 && camera.follow.mode != Follow::Mode::BEHIND)
 			camera.Lock();
@@ -1974,6 +1992,36 @@ namespace
 		return true;
 	}
 
+	bool Sees(const PlacedCamera& camera, const Target& target)
+	{
+		bxt_screen screen;
+		api->screen(plugin, &screen);
+		const float aspect = screen.width > 0 ? static_cast<float>(screen.height) / screen.width : 0.75f;
+		return InPicture(camera.place, camera.fov, aspect, target.center)
+			&& (target.brush || game->Trace(camera.place.origin, target.center) == 1);
+	}
+
+	// Whether it can follow the target now, or still has to wait for it.
+	bool StartsFollowing(PlacedCamera& camera, const Target& target)
+	{
+		if (camera.started) {
+			if (control::enabled)
+				camera.start.origin = camera.place.origin;
+			return true;
+		}
+		camera.start = camera.place;
+		if (camera.settings.wait == 0) {
+			camera.started = true;
+		} else if (Sees(camera, target)) {
+			camera.started = true;
+			follower.Reset();
+			// The target is at the edge of the picture, and the camera shouldn't jump to it.
+			if (shown)
+				glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
+		}
+		return camera.started;
+	}
+
 	void MoveCamera()
 	{
 		const double now = Now();
@@ -1994,7 +2042,8 @@ namespace
 				follower.Reset();
 			Target target;
 			// If it's gone, the camera stays where it is.
-			if (follow.found && FindTarget(follow.entity, target) && target.model == follow.model) {
+			if (follow.found && FindTarget(follow.entity, target) && target.model == follow.model
+				&& StartsFollowing(*placed, target)) {
 				follower.Step(follow.mode, target, placed->settings, passed,
 					[](const Vec3& from, const Vec3& to) { return game->Trace(from, to); }, placed->place);
 			}
@@ -2079,6 +2128,8 @@ namespace
 			}
 			follow.model = target.model;
 		}
+		// It waits where it is now.
+		placed->started = false;
 		placed->follow = follow;
 		follower.Reset();
 		if (shown)
@@ -2151,6 +2202,11 @@ namespace
 			return recording->Active();
 		}
 
+		MenuDemo Demo() override
+		{
+			return !game->PlayingDemo() ? MenuDemo::NONE : playback.Paused() ? MenuDemo::PAUSED : MenuDemo::PLAYING;
+		}
+
 		std::string Run(MenuAction action) override
 		{
 			const auto placed = ::Selected();
@@ -2164,6 +2220,9 @@ namespace
 					CloseMenu();
 				return text;
 			}
+			case MenuAction::DEMO_BACK: return RunCommand(DemoBackCommand);
+			case MenuAction::DEMO_PAUSE: return RunCommand(DemoPauseCommand);
+			case MenuAction::DEMO_FORWARD: return RunCommand(DemoForwardCommand);
 			case MenuAction::SAVE_ALL: return RunCommand(SaveAllCommand);
 			case MenuAction::LOAD_ALL: return RunCommand(LoadAllCommand);
 			case MenuAction::RECORD: return RunCommand(RecordCommand);
@@ -2193,9 +2252,17 @@ namespace
 
 		std::string Keys() override
 		{
-			std::string text(256, '\0');
-			text.resize(std::min(api->cvar_string(plugin, cvars.menu_keys, &text[0], text.size()), text.size() - 1));
-			return text;
+			return Text(cvars.menu_keys);
+		}
+
+		std::string Position() override
+		{
+			return Text(cvars.menu_position);
+		}
+
+		void SetPosition(const std::string& position) override
+		{
+			api->cvar_set(plugin, cvars.menu_position, position.c_str());
 		}
 
 		void SetKeys(const std::string& keys) override
@@ -2228,7 +2295,7 @@ namespace
 	private:
 		struct Row
 		{
-			const char* name;
+			std::string name;
 			bxt_cvar* cvar;
 			float min, max, step;
 			// Otherwise there are these to choose from.
@@ -2251,12 +2318,58 @@ namespace
 			return text;
 		}
 
-		static Row Switch(const char* name, bxt_cvar* cvar)
+		static std::string Text(bxt_cvar* cvar)
 		{
-			return { name, cvar, 0, 1, 1, { "Off", "On" }, Enabled(cvar), [cvar](int value) {
+			std::string text(512, '\0');
+			text.resize(std::min(api->cvar_string(plugin, cvar, &text[0], text.size()), text.size() - 1));
+			return text;
+		}
+
+		static Row Switch(const char* name, bxt_cvar* cvar, const char* off = "Off", const char* on = "On")
+		{
+			return { name, cvar, 0, 1, 1, { off, on }, Enabled(cvar), [cvar](int value) {
 				SetNumber(cvar, static_cast<float>(value));
+				UpdateSettings();
 				return std::string();
 			} };
+		}
+
+		// The files are only read again when the page is opened, or after a while.
+		static std::vector<Row> DemoRows()
+		{
+			constexpr double READ_SECONDS = 5;
+			static std::vector<DemoFile> demos;
+			static double read_at = -100;
+			if (Now() - read_at > READ_SECONDS) {
+				const auto client = game->Client();
+				const auto directory = client ? client->pfnGetGameDirectory() : nullptr;
+				demos = FindDemos(std::filesystem::path(directory ? directory : "valve"));
+				read_at = Now();
+			}
+			std::vector<Row> rows;
+			for (const auto& file : demos) {
+				auto text = file.map + (file.seconds > 0 ? (file.map.empty() ? "" : ", ") + Time(file.seconds) : "");
+				if (game->PlayingDemo() && SameName(demo::name, file.name))
+					text = "Playing" + (text.empty() ? "" : ": " + text);
+				const auto name = file.name;
+				rows.push_back({ name, nullptr, 0, 0, 1, { text.empty() ? "Play" : text }, 0, [name](int) { return PlayDemo(name); } });
+			}
+			return rows;
+		}
+
+		static std::string PlayDemo(const std::string& name)
+		{
+			static std::string asked;
+			static double asked_at = -100;
+			constexpr double ASK_SECONDS = 5;
+			if (!game->PlayingDemo() && (asked != name || Now() - asked_at > ASK_SECONDS)) {
+				asked = name;
+				asked_at = Now();
+				return "This ends the game that you play now. Click again to play the demo \"" + name + "\".";
+			}
+			asked.clear();
+			api->run(plugin, ("playdemo \"" + name + "\"").c_str());
+			return "Starting the demo \"" + name + "\".";
 		}
 
 		static std::string SetFollow(int target)
@@ -2276,6 +2389,7 @@ namespace
 				return "This camera is locked, so it can only look at something.";
 			follow_mode = value ? Follow::Mode::BEHIND : Follow::Mode::LOOK;
 			if (placed && placed->follow.mode != Follow::Mode::OFF) {
+				placed->Restart();
 				placed->follow.mode = follow_mode;
 				follower.Reset();
 			}
@@ -2291,7 +2405,10 @@ namespace
 
 		static std::vector<Row> Rows(MenuPage page)
 		{
+			if (page == MenuPage::DEMOS)
+				return DemoRows();
 			if (page == MenuPage::OPTIONS) {
+				const bool moved = !Text(cvars.menu_position).empty();
 				const std::vector<std::string> corners = { "topleft", "topright", "bottomleft", "bottomright" };
 				const auto corner = std::find(corners.begin(), corners.end(), LowerText(cvars.position));
 				return {
@@ -2309,6 +2426,12 @@ namespace
 					{ "Default height", cvars.default_height, -200, 400, 5 },
 					{ "Default smoothness", cvars.default_smooth, 0, 2, 0.05f },
 					{ "Default steadiness", cvars.default_steady, 0, 1, 0.1f },
+					Switch("Default up, down", cvars.default_level, "Moves and turns", "Stays level"),
+					Switch("Default start", cvars.default_wait, "Right away", "When it sees it"),
+					{ "Menu position", nullptr, 0, 0, 1, { "Automatic", "Yours" }, moved, [](int value) {
+						api->cvar_set(plugin, cvars.menu_position, "");
+						return std::string(value ? "Drag the title of the menu to move it." : "");
+					} },
 				};
 			}
 
@@ -2338,6 +2461,8 @@ namespace
 				{ "Height", cvars.follow_height, -200, 400, 5 },
 				{ "Smoothness", cvars.follow_smooth, 0, 2, 0.05f },
 				{ "Steady in jumps", cvars.follow_steady, 0, 1, 0.1f },
+				Switch("Up and down", cvars.follow_level, "Moves and turns", "Stays level"),
+				Switch("Starts", cvars.follow_wait, "Right away", "When it sees it"),
 			};
 		}
 
@@ -2551,7 +2676,8 @@ namespace
 		// For when the plugin is loaded in the middle of the game.
 		HookClient();
 		// Without a HUD, for example in the main menu, it can't have the keys.
-		if (menu.IsOpen() && ++menu_frames > 30)
+		// Demos also have none while they load the next level, but then it stays.
+		if (menu.IsOpen() && !game->PlayingDemo() && !playback.Moving() && ++menu_frames > 30)
 			menu.Close();
 		const bool demo_everything = Enabled(cvars.demo_everything);
 		view->SetDemoEverything(demo_everything);
@@ -2634,12 +2760,17 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !cvar(cvars.follow_height, "bxt_camera_follow_height", "40")
 		|| !cvar(cvars.follow_smooth, "bxt_camera_follow_smooth", "0.2")
 		|| !cvar(cvars.follow_steady, "bxt_camera_follow_steady", "0")
+		|| !cvar(cvars.follow_level, "bxt_camera_follow_level", "0")
+		|| !cvar(cvars.follow_wait, "bxt_camera_follow_wait", "0")
 		|| !cvar(cvars.default_distance, "bxt_camera_default_distance", "150")
 		|| !cvar(cvars.default_height, "bxt_camera_default_height", "40")
 		|| !cvar(cvars.default_smooth, "bxt_camera_default_smooth", "0.2")
 		|| !cvar(cvars.default_steady, "bxt_camera_default_steady", "0")
+		|| !cvar(cvars.default_level, "bxt_camera_default_level", "0")
+		|| !cvar(cvars.default_wait, "bxt_camera_default_wait", "0")
 		|| !cvar(cvars.menu_speed, "bxt_camera_menu_speed", "1")
 		|| !cvar(cvars.menu_keys, "bxt_camera_menu_keys", "")
+		|| !cvar(cvars.menu_position, "bxt_camera_menu_position", "")
 		|| !cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 		|| !cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 		|| !cvar(cvars.record_sound, "bxt_camera_record_sound", "1")

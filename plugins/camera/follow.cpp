@@ -118,8 +118,11 @@ namespace camera
 		for (int i = 0; i < 3; ++i)
 			smooth[i] = static_cast<float>(center[i].Step(now[i], part));
 		const Vec3 focus = { smooth[0], smooth[1], smooth[2] };
+		const auto old = place;
 		if (mode == Follow::Mode::LOOK) {
 			LookAt(place, focus);
+			if (settings.level != 0)
+				place.angles.x = old.angles.x;
 			return;
 		}
 
@@ -127,7 +130,8 @@ namespace camera
 		yaw.Step(yaw.first + std::remainder(target.yaw - yaw.first, 360.0), part);
 		const double direction = yaw.second / DEGREES;
 		const Vec3 way = { static_cast<float>(-std::cos(direction) * settings.distance),
-			static_cast<float>(-std::sin(direction) * settings.distance), settings.height };
+			static_cast<float>(-std::sin(direction) * settings.distance),
+			settings.level != 0 ? old.origin.z - focus.z : settings.height };
 		const float length = Length(way);
 		const auto at = [&](double amount) {
 			const auto scale = static_cast<float>(amount);
@@ -143,6 +147,21 @@ namespace camera
 		Place far_place = { at(1), place.angles };
 		LookAt(far_place, focus);
 		place.angles = far_place.angles;
+		if (settings.level != 0) {
+			place.origin.z = old.origin.z;
+			place.angles.x = old.angles.x;
+		}
+	}
+
+	bool InPicture(const Place& view, float fov, float aspect, const Vec3& point)
+	{
+		const float angles[] = { view.angles.x, view.angles.y, view.angles.z };
+		float forward[3], right[3], up[3];
+		AngleVectors(angles, forward, right, up);
+		const auto way = Minus(point, view.origin);
+		const auto along = [&](const float* axis) { return way.x * axis[0] + way.y * axis[1] + way.z * axis[2]; };
+		const double distance = along(forward), side = std::tan(fov / 2 / DEGREES) * distance;
+		return distance > 0 && std::abs(along(right)) <= side && std::abs(along(up)) <= side * aspect;
 	}
 
 	float MissAngle(const Place& view, const Target& target)
