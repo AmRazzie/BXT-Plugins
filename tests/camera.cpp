@@ -1195,7 +1195,7 @@ static void TestFollow()
 	follower.Reset();
 	for (int i = 0; i < 100; ++i) {
 		target.center = { 1000, 0, 64.0f + i };
-		follower.Step(Mode::BEHIND, target, settings, 0.01, i < 50 ? wall : free, place);
+		follower.Step(Mode::BEHIND, target, settings, 0.01, i < 50 ? Follower::Trace(wall) : Follower::Trace(free), place);
 		CHECK(place.origin.z == 500 && place.angles.x == 10 && place.origin.y <= -45);
 	}
 	settings = {};
