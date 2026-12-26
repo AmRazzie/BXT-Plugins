@@ -13,7 +13,10 @@ Place a camera anywhere in the level and see what happens there in a corner of y
 - [Limits](#limits)
 - [What the plugin does on your computer](#what-the-plugin-does-on-your-computer)
 
-[The video encoder](ENCODER.md) has its own page, about `video-encoder.exe` and how the videos are made.
+There are two more pages:
+
+- [The video encoder](ENCODER.md) is about `video-encoder.exe` and how the videos are made.
+- [How the camera works](TECHNICAL.md) explains the inside of the plugin, for developers.
 
 ## Installing
 
@@ -27,7 +30,7 @@ The plugin is made for versions 3248, 4554 and 6153 of the game, and works with 
 | `plugin.dll` | The camera. |
 | `video-encoder.exe` | Makes the videos. It only runs while you record. |
 | `plugin.json` | The name and version of the plugin. |
-| `README.md`, `ENCODER.md` | These pages. |
+| `README.md`, `ENCODER.md`, `TECHNICAL.md` | These pages. |
 
 To update, run `bxt_plugin_unload camera`, copy the new files over the old ones, and run `bxt_plugin_load camera`. Keep `cameras.txt` and `videos`, which are yours. If you have the very old camera with a `main.lua`, delete that file, because a plugin can't have both.
 

@@ -1,5 +1,7 @@
 add_plugin(camera camera.cpp capture.cpp encoder_process.cpp game.cpp mouse.cpp mp4.cpp plugin.cpp playback.cpp pointer.cpp recording.cpp saved.cpp sound.cpp video.cpp)
-configure_file(ENCODER.md "${CMAKE_BINARY_DIR}/bxt_plugins/camera/ENCODER.md" COPYONLY)
+foreach(page ENCODER.md TECHNICAL.md)
+	configure_file(${page} "${CMAKE_BINARY_DIR}/bxt_plugins/camera/${page}" COPYONLY)
+endforeach()
 if (WIN32)
 	# Some versions of Windows don't have these, and then only recording doesn't work.
 	target_link_options(camera PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)

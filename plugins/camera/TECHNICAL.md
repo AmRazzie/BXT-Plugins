@@ -1,0 +1,208 @@
+# How the camera works
+
+This page explains the inside of the [camera](README.md) for people who want to change it, fix it, or make something similar. You should know a little C++ and how a game draws a frame. [The video encoder](ENCODER.md) has its own page.
+
+- [The idea](#the-idea)
+- [The files](#the-files)
+- [How it gets into the game](#how-it-gets-into-the-game)
+- [Drawing the second view](#drawing-the-second-view)
+- [Showing what's far away](#showing-whats-far-away)
+- [Controlling the camera](#controlling-the-camera)
+- [Recording pictures](#recording-pictures)
+- [Recording sound](#recording-sound)
+- [Demos](#demos)
+- [Differences between versions of the game](#differences-between-versions-of-the-game)
+- [Testing](#testing)
+
+## The idea
+
+The plugin doesn't have a renderer. The engine can already draw more than one view in a frame, which the game uses for the small window of HLTV spectators. The plugin asks for that at the right moment, and most of its code is about the consequences:
+
+- The HUD, sounds and weapon have to stay those of the player.
+- The server only sends what's near the player, and the camera is somewhere else.
+- Effects are removed when the player can't see them.
+- A demo overwrites the values that ask for a second view.
+
+## The files
+
+| File | What's in it |
+| --- | --- |
+| [`plugin.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/plugin.cpp) | Commands, variables, and all functions of the game that are hooked. |
+| [`camera.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/camera.cpp) | The state of the views in a frame, and which entities the camera needs. It doesn't call the game directly, so it can be tested without it. |
+| [`game.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game.cpp) | What `camera.cpp` and `sound.cpp` need from the game. |
+| [`capture.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/capture.cpp) | Copies pictures from the graphics card, with OpenGL. |
+| [`recording.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/recording.cpp) | Puts pictures, sound and time together for a video. |
+| [`video.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video.cpp) | The thread that converts the pictures and gives them to the encoder. |
+| [`sound.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/sound.cpp) | Mixes the game's sounds again, as heard from the camera. |
+| [`playback.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/playback.cpp) | Finds the engine's clock, and pauses and moves demos with it. |
+| [`mouse.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/mouse.cpp), [`pointer.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/pointer.cpp) | The mouse in demos, for engines that don't use it there. |
+| [`saved.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/saved.cpp) | Reads and writes `cameras.txt`. |
+| [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/mp4.cpp), `encoder_*` | See [the video encoder](ENCODER.md#for-developers). |
+
+## How it gets into the game
+
+A hook puts a function of the plugin in front of a function of the game. The plugin has two ways to do that, both through the [plugin API](https://github.com/AmRazzie/BXT-Plugins/blob/main/docs/dll-plugins.md#changing-the-game):
+
+- **Functions that Bunnymod XT knows** use `hook_bxt`. Bunnymod XT finds them in the memory of each version of the game, so the plugin has no addresses of its own.
+- **Other functions** use `hook`. These are exported by the client library (`HUD_TempEntUpdate`, `CL_CreateMove`, `Demo_ReadBuffer`), or are in the tables of functions that the engine gives to the game (`pfnMessageBegin`, `pfnEmitSound`, `pfnEmitAmbientSound`, `EV_PlaySound`, `EV_StopSound`).
+
+| Function | What the plugin uses it for |
+| --- | --- |
+| `V_CalcRefdef` | Asking for the camera's view, and filling in its position |
+| `R_SetFrustum` | The field of view, and [asking again in demos](#the-camera-in-demos) |
+| `R_DrawParticles` | No particles in the empty view, and the same for demos |
+| `R_DrawViewModel`, `R_PreDrawViewModel` | No weapon in the camera's view |
+| `V_FadeAlpha` | No screen fade in the camera's view |
+| `HUD_DrawTransparentTriangles` | Leaving out what Bunnymod XT and other plugins draw |
+| `HUD_AddEntity`, `HUD_TempEntUpdate` | Keeping far entities and effects for the camera |
+| `AddToFullPack` | Getting far entities from the server |
+| `HUD_Redraw`, `HUD_Frame` | Cleaning up after all views, and the copy of the picture while recording |
+| `CL_CreateMove` | Moving the camera instead of the player |
+| `S_StartDynamicSound`, `pfnEmitSound`, `pfnEmitAmbientSound`, `EV_PlaySound`, `EV_StopSound` | The sound of the videos |
+| `pfnMessageBegin`, `Demo_ReadBuffer` | Far effects and sounds in demos |
+| `Host_FilterTime`, `Cbuf_AddText`, `Cbuf_Execute` | Pausing and moving demos |
+| `Key_Event`, `HUD_Key_Event` | Using keys while a demo plays |
+| `HUD_Init`, `HUD_VidInit`, `HUD_Shutdown` | New client libraries, new levels, and closing the game |
+
+If a function is missing in a version of the game, only the feature that needs it is off. `bxt_camera_place` prints which ones.
+
+## Drawing the second view
+
+The engine calls `V_CalcRefdef` to get the position, angles and size of a view, draws it, and starts over if `nextView` is set in the parameters. So with a camera, every frame has three views:
+
+| | `nextView` | `onlyClientDraw` | What it is |
+| --- | --- | --- | --- |
+| 1. Player | `1`, set by the plugin | `0` | The normal view. The plugin remembers its position and angles. |
+| 2. Camera | `1` | `0` | The camera's position, angles and rectangle. |
+| 3. Restore | `0` | `1` | The player's values again, with nothing drawn. |
+
+The third view is there because the engine and the game keep using the values of the last view after drawing, for example for the direction of sounds and for the HUD. Without it, you would hear the level from the camera.
+
+What else has to be right:
+
+- **Clearing the screen:** The engine clears the whole window for each view, which would remove the player's one. OpenGL's scissor test limits it to the rectangle of the picture. In the third view the scissor rectangle is empty, so nothing gets through.
+- **Field of view:** The engine keeps it in its own variable, `scr_fov_value`. The plugin changes it in `R_SetFrustum`, and puts it back when the camera's view is over. The engine also uses it to skip what's outside of the view, so changing only the drawing would leave holes.
+- **Weapon:** The model of the weapon is taken away during the camera's view and given back after it.
+- **The player:** Your own model isn't in the first-person view, so it's added to the list of visible entities for the camera. That list starts empty in every frame, so nothing has to be removed.
+- **The HUD:** `HUD_Redraw` runs after all views, and ends the camera's part of the frame.
+
+`bxt_camera_switch` uses the same three views, but the camera's rectangle is the whole window.
+
+## Showing what's far away
+
+A level is divided into small parts, called leaves. For each leaf there's a list of the other leaves that can be seen from it, the PVS. The server only sends the entities that are in the PVS of the player.
+
+### Entities
+
+For every entity, the engine calls the server's `AddToFullPack` with the player's PVS as a list of bits. If the entity isn't in it, the plugin calls the function again with the PVS of the camera, which comes from the engine's own `pfnSetFatPVS`. The engine has only one buffer for that, so the plugin saves the player's list before and puts it back after.
+
+- **The limit:** The engine sends at most 256 entities at once. The plugin first counts what's in the player's PVS and keeps room for all of those, and 32 more. The camera gets what's left, so it can't make something disappear for the player.
+- **Only for the camera:** The client now knows entities that the player's view shouldn't have, for example because you could see them through the sky. The plugin remembers which ones it added. `HUD_AddEntity` leaves those out of the player's view, and they are added again for the camera's view.
+
+This only works if the server runs in your own game, and not on someone else's server. It changes what the server sends, but nothing in the game's world: monsters don't move or think differently because of the camera.
+
+### Effects
+
+Explosions, smoke and sparks exist only in the client, as temporary entities. `HUD_TempEntUpdate` gives each one to the engine, and removes it if the engine says that it's not visible. The plugin puts its own function in between, which keeps the effect alive and saves it for the camera's view.
+
+## Controlling the camera
+
+The engine calls `CL_CreateMove` to turn keys and mouse into a command for the server. When you control the camera, the plugin does this:
+
+1. It gives the game the camera's angles instead of the player's, and lets it make the command as usual. So the mouse has your own sensitivity and settings.
+2. It takes the new angles for the camera, and gives the player's angles back.
+3. It moves the camera with the movement from the command.
+4. It removes the movement and the buttons from the command, except for ducking, before the server gets it.
+
+## Recording pictures
+
+While a video is recorded, the camera's view needs the size of the whole window, but the player's view is already there. So this happens in a frame:
+
+1. The player's view is drawn, and copied to a texture on the graphics card.
+2. The camera's view is drawn over the whole window, and copied to another texture.
+3. The player's view is put back from its copy.
+4. The camera's picture is made smaller if `bxt_camera_record_height` asks for that, and the graphics card starts to send it to the memory.
+5. In `HUD_Redraw`, a small copy of the camera's picture is drawn in the corner.
+
+All of that happens before the frame is shown, so you never see it.
+
+**Reading without waiting:** Reading a picture right after drawing would stop the game until the graphics card is done. So there are three buffers (pixel buffer objects), and a picture is only read when it's the oldest of three. By then it's usually ready.
+
+**Time:** The video has a fixed number of frames in a second, but the game doesn't. A clock counts the time in the game. If the game is faster than the video, the camera's view is only drawn when the video needs a new picture. If it's slower, a picture stays for more than one frame of the video. So the video always has the right length.
+
+**After that:** Another thread changes the colors from BGRA to NV12, which is what video encoders use, and sends the pictures to `video-encoder.exe`. If that is too slow, the game waits, because pictures shouldn't get lost.
+
+```
+game's thread:     draw > copy > read from the graphics card > queue
+plugin's thread:                                               queue > NV12 > pipe
+video-encoder.exe:                                                            pipe > encoder > MP4 file
+```
+
+## Recording sound
+
+The engine only mixes sound for the player's ears, and what's far away isn't even sent. So the plugin has its own small mixer, which only runs for videos:
+
+1. **It learns which sounds start.** `pfnEmitSound` and `pfnEmitAmbientSound` have all sounds of the server, also far ones. `S_StartDynamicSound` has the sounds that only the client starts, such as those of your weapon. Most sounds of the server arrive there a second time, so the same sound within half a second is skipped.
+2. **It loads the same files** with the engine's own function, so sounds of mods work too. Sentences, such as those of scientists and soldiers, are put together from their words with `sentences.txt`.
+3. **It mixes them for the camera.** The volume gets lower with the distance and the attenuation of the sound, and the two sides depend on the direction, in the same way as in the engine. Moving entities take their sound with them.
+
+Sounds that repeat, such as machines, may have started long before the recording. So the plugin always remembers those, also when it doesn't record.
+
+## Demos
+
+### The camera in demos
+
+A demo has the parameters of `V_CalcRefdef` for every frame. When a demo plays, the engine calls `V_CalcRefdef`, and then replaces everything in the parameters with what's in the demo. That also sets `nextView` back to `0`, so the camera's view would never be drawn.
+
+But the engine looks at `nextView` only after it has drawn the view. So the plugin sets it again while the engine draws, in the first function that it hooks there, `R_SetFrustum` or `R_DrawParticles`. In version 3248 these parameters are on the stack of the function that draws all views, so the pointer is only valid for that time. The plugin forgets it right after.
+
+### Pausing and moving
+
+How far a demo is depends on the engine's clock, which isn't something that Bunnymod XT knows. The plugin finds it like this:
+
+1. `Host_FilterTime` adds the passed time to the clock in every frame. The plugin reads the code of that function and collects all addresses in it that are inside of the engine.
+2. It checks their values before and after the function runs. The clock is the one that grows by exactly the passed time, at least 10 times in a row, when no other address does.
+
+- **Pause:** The clock stands still while the engine draws a frame, and has its real value again when the engine checks if it's time for the next one. So the game keeps running, and the camera can move.
+- **Forward:** The clock goes faster, with smaller steps near the end, and new sounds are skipped.
+- **Back:** A demo can't be played backwards. The plugin starts it again with `playdemo`, and goes forward to the right place.
+
+### Recording the whole level
+
+`bxt_camera_demo_everything` changes what the server sends to you while you record a demo:
+
+- **Entities:** The same as for the camera, but with a list in which every leaf is visible. The most important ones come first: near you, near the camera, and then the rest. Only 16 new ones are added at once, because an entity needs much more space the first time.
+- **Effects:** The server sends many messages only to players nearby. `pfnMessageBegin` changes those to messages for everyone.
+- **Sounds:** They are saved as extra data for the client library, which starts with the letters `BXCS`. The game ignores data that it doesn't know, so these demos also play without the plugin.
+
+### Keys and mouse
+
+While a demo plays, the engine opens the menu for every key. The plugin sets the engine's variable `demoplayback` to `0` only while a key is handled, so that your binds work.
+
+Some engines also ask for the player's movement in demos, and then the camera uses the mouse as described above. If an engine doesn't, the plugin reads the mouse pointer itself.
+
+## Differences between versions of the game
+
+The plugin has no list of versions. It checks what the game does, so it can also work in versions that nobody has tested:
+
+| What's different | What the plugin does |
+| --- | --- |
+| The parameters of `V_CalcRefdef` are a variable of the engine, or on the stack | Checks if the address is inside of the engine |
+| The screen fade is drawn in every view, or once after all of them | Checks if `V_FadeAlpha` is called during the views |
+| The client library is loaded again | Removes its hooks and makes new ones in `HUD_Init` |
+| Some engines tell the game about keys, and others don't | Finds out with the first key, and otherwise looks at the binds |
+| The engine's file is encrypted | Nothing. Bunnymod XT and the plugin only look at the memory of the running game. |
+
+`bxt_camera_status` prints some of these, and what happened with the views in the last frame.
+
+## Testing
+
+The parts are separate from the game so that they can be tested without it. The tests in [`tests/camera.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/tests/camera.cpp) have a small fake game that calls the functions in the same order as the engine. They check the views, entities, demos, sounds and videos. `tests/camera_video.cpp` makes real videos on Windows and reads them back.
+
+```
+cmake -B build -A Win32
+cmake --build build --config Release
+ctest --test-dir build -C Release -V
+```
+
+The tests can't show whether the picture looks right, or whether a version of the game works differently than expected. So every change also has to be tried in the real game, with and without a demo, in versions 3248, 4554 and 6153.

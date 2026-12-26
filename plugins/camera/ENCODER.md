@@ -156,6 +156,8 @@ Other messages have a number such as `0x80070003`, which is an error of Windows,
 
 ## For developers
 
+[How the camera works](TECHNICAL.md#recording-pictures) explains where the pictures and the sound come from.
+
 | File | What's in it |
 | --- | --- |
 | [`encoder_main.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/encoder_main.cpp) | The program. It reads the messages from the game and gives them to the encoder. |
