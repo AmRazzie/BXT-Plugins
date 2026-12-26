@@ -193,10 +193,19 @@ namespace
 		next_HUD_VidInit();
 	}
 
+	void EndViews()
+	{
+		view->EndFrame();
+		view->NewFrame();
+		// A demo that is recorded gets this with every packet, and would play without the player's view.
+		if (engine_params)
+			engine_params->onlyClientDraw = 0;
+	}
+
 	void __cdecl HUD_Redraw(float time, int intermission)
 	{
 		// All views are drawn.
-		view->EndFrame();
+		EndViews();
 		// While there's a video, the picture in the corner is a copy of it.
 		int rectangle[4];
 		if (recording->Active() && !game->video_waits && view->CornerRectangle(rectangle))
@@ -207,7 +216,7 @@ namespace
 	void __cdecl HUD_Frame(double time)
 	{
 		// Also if there was no HUD.
-		view->EndFrame();
+		EndViews();
 		control::Demo();
 		next_HUD_Frame(time);
 	}
@@ -923,6 +932,17 @@ namespace
 		Place({ { values[0], values[1], values[2] }, { values[3], values[4], 0 } });
 	}
 
+	void BXT_CALL StatusCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		const auto client = game->Client();
+		const auto map = Map();
+		Print("Game: " + std::to_string(api->build_number ? api->build_number(plugin) : 0) + ", map: " + (map.empty() ? "none" : map)
+			+ ", camera on this map: " + (cameras.count(map) ? "yes" : "no")
+			+ ", demo: " + (game->PlayingDemo() ? "yes" : "no") + ", spectator: " + (client && client->IsSpectateOnly() ? "yes" : "no")
+			+ ", waits: " + (game->video_waits ? "yes" : "no") + ", clock: " + (demo::clock ? "yes" : "no"));
+		Print(view->Status());
+	}
+
 	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*)
 	{
 		cameras.erase(Map());
@@ -1295,6 +1315,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !api->command(plugin, "bxt_camera_place", PlaceCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_set", SetCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_remove", RemoveCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_status", StatusCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_zoom_in", ZoomInCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_zoom_out", ZoomOutCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_control", ControlCommand, nullptr)

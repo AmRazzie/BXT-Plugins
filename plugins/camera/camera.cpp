@@ -79,10 +79,17 @@ namespace camera
 	{
 		if (!requested || !params.nextView) {
 			EndFrame();
-			// The engine can keep this from the last view.
-			if (restored)
+			// These can still be from the last frame, or from a demo that was recorded with the camera. The game sets them
+			// itself if it wants other views.
+			if (first_view) {
+				last_frame = {};
+				last_frame.old_next_view = params.nextView != 0;
+				last_frame.old_only_client = params.onlyClientDraw != 0;
+				params.nextView = 0;
 				params.onlyClientDraw = 0;
-			restored = false;
+			}
+			first_view = false;
+			++last_frame.player_views;
 			return false;
 		}
 
@@ -96,6 +103,7 @@ namespace camera
 	void Camera::EndPlayerView(ref_params_t& params)
 	{
 		// The game already has another view when spectating with the small window.
+		last_frame.game_has_views = params.nextView != 0;
 		if (!active || params.nextView)
 			return;
 
@@ -105,6 +113,7 @@ namespace camera
 		Copy(params.right, player.right);
 		Copy(params.up, player.up);
 		Copy(params.viewport, player.viewport);
+		std::copy(player.viewport, player.viewport + 4, last_frame.viewport);
 		if (player.viewport[2] <= 0 || player.viewport[3] <= 0)
 			return;
 
@@ -118,7 +127,7 @@ namespace camera
 		}
 
 		drawn = view;
-		requested = true;
+		requested = last_frame.requested = true;
 		fade_in_views = false;
 		params.nextView = 1;
 	}
@@ -126,6 +135,7 @@ namespace camera
 	void Camera::BeginCamera(ref_params_t& params, bool third_person)
 	{
 		pass = Pass::CAMERA;
+		last_frame.camera_view = true;
 
 		params.vieworg[0] = drawn.origin.x;
 		params.vieworg[1] = drawn.origin.y;
@@ -184,6 +194,19 @@ namespace camera
 		scissor = true;
 	}
 
+	std::string Camera::Status() const
+	{
+		const auto& frame = last_frame;
+		const auto yes = [](bool value) { return value ? "yes" : "no"; };
+		return std::string("Camera is on: ") + yes(active) + ", picture is on: " + yes(view.corner)
+			+ ", size: " + std::to_string(view.width) + "x" + std::to_string(view.height)
+			+ "\nPlayer's views: " + std::to_string(frame.player_views)
+			+ ", their size: " + std::to_string(frame.viewport[2]) + "x" + std::to_string(frame.viewport[3])
+			+ ", the game has its own views: " + yes(frame.game_has_views)
+			+ "\nCamera's view asked for: " + yes(frame.requested) + ", drawn: " + yes(frame.camera_view) + ", finished: " + yes(frame.restored)
+			+ "\nLeft over: " + yes(frame.old_next_view) + ", " + yes(frame.old_only_client);
+	}
+
 	bool Camera::CornerRectangle(int rectangle[4]) const
 	{
 		if (!active || !view.corner || view.width < MIN_SIZE || view.height < MIN_SIZE || window[2] <= 0)
@@ -214,7 +237,7 @@ namespace camera
 	{
 		RestoreFov();
 		pass = Pass::RESTORE;
-		restored = true;
+		last_frame.restored = first_view = true;
 
 		Copy(player.origin, params.vieworg);
 		Copy(player.angles, params.viewangles);

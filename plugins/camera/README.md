@@ -105,5 +105,6 @@ About recording demos:
 - Particles can move faster while the picture is shown, because the game moves them each time it draws them. This only affects how they look.
 - The camera doesn't show what Bunnymod XT and other plugins draw in the world, such as triggers.
 - Drawing twice can use more of the game's random numbers, so don't use the camera while making or playing a TAS.
+- `bxt_camera_status` prints what the camera did in the last frame. It helps to find out why there's no picture.
 - If this version of the game doesn't have something that the camera needs, `bxt_camera_place` says in the console what won't work.
 - Far effects and `bxt_camera_control` don't work on Linux yet, because Bunnymod XT can't hook other functions of the game there.

@@ -3,6 +3,7 @@
 #include <bitset>
 #include <climits>
 #include <utility>
+#include <string>
 #include <vector>
 
 struct cl_entity_s;
@@ -93,6 +94,10 @@ namespace camera
 		void EndTriangles();
 		// Called when all views are drawn, and can be called more than once.
 		void EndFrame();
+		// The engine is done with all views, and the next one belongs to a new frame.
+		void NewFrame() { first_view = true; }
+		// What happened in the last frame, for finding problems.
+		std::string Status() const;
 
 		// Where the picture is in the window, in OpenGL coordinates. Returns false if it's not shown.
 		bool CornerRectangle(int rectangle[4]) const;
@@ -155,7 +160,12 @@ namespace camera
 		bool for_video = false; // This frame has a picture for the video.
 		int window[4] = {};
 		bool scissor = false;
-		bool restored = false;
+		bool first_view = true;
+		struct
+		{
+			int player_views, viewport[4];
+			bool old_next_view, old_only_client, game_has_views, requested, camera_view, restored;
+		} last_frame = {};
 		CameraView drawn; // Doesn't change in the middle of a frame.
 		struct
 		{

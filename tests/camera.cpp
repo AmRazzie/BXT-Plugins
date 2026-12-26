@@ -270,6 +270,26 @@ static void TestCameraViews()
 	CHECK(!camera.BeginView(params, false));
 	params.nextView = 0;
 
+	// A demo that was recorded in the middle of the camera's views.
+	camera.EndFrame();
+	camera.NewFrame();
+	begin_frame();
+	params.nextView = params.onlyClientDraw = 1;
+	CHECK(!camera.BeginView(params, false) && !params.onlyClientDraw && !params.nextView);
+	camera.EndPlayerView(params);
+	CHECK(params.nextView && camera.BeginView(params, false) && camera.DrawingCamera());
+	CHECK(camera.Status().find("drawn: yes, finished: no\nLeft over: yes, yes") != std::string::npos);
+	camera.BeginView(params, false);
+	camera.EndFrame();
+	params.nextView = params.onlyClientDraw = 0;
+	// The small window of a spectator, where the game asks for the second view.
+	camera.NewFrame();
+	CHECK(!camera.BeginView(params, false));
+	params.nextView = 1;
+	camera.EndPlayerView(params);
+	CHECK(!camera.BeginView(params, false) && params.nextView);
+	params.nextView = 0;
+
 	// The player's entities are never left out because the packet is full.
 	for (const int own_count : { 50, 199, 300 }) {
 		game.visible_count = own_count;
