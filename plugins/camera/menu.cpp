@@ -27,7 +27,7 @@ namespace camera
 		const Color DISABLED{ 0.36f, 0.36f, 0.36f };
 
 		constexpr int GAP = 8;
-		constexpr int COLUMNS = 4, BUTTON_ROWS = 4;
+		constexpr int COLUMNS = 4, BUTTON_ROWS = 5;
 		constexpr int MOST_ROWS = 12;
 
 		struct ActionInfo
@@ -42,18 +42,22 @@ namespace camera
 			{ MenuAction::ADD, "New camera", "add", 'n' },
 			{ MenuAction::PLACE, "Move it here", "place", 'p' },
 			{ MenuAction::CONTROL, "Fly it", "fly", 'f' },
-			{ MenuAction::RECORD, "Record", "record", 'v' },
+			{ MenuAction::SWITCH, "Switch view", "view", 'c' },
 			{ MenuAction::RENAME, "Rename", "rename", 'r' },
 			{ MenuAction::REMOVE, "Remove", "remove", K_DEL },
+			{ MenuAction::LOCK, "Lock camera", "lock", 'k' },
+			{ MenuAction::PICTURE, "Hide picture", "picture", 'h' },
 			{ MenuAction::SAVE_ALL, "Save all", "save", 's' },
 			{ MenuAction::LOAD_ALL, "Load all", "load", 'l' },
+			{ MenuAction::DEFAULTS, "Use defaults", "defaults", 'd' },
+			{ MenuAction::MAKE_DEFAULT, "Make default", "make_default", 'm' },
+			{ MenuAction::RECORD, "Record video", "record", 'v' },
+			{ MenuAction::RECORD_DEMO, "Record demo", "record_demo", 'b' },
 			{ MenuAction::DEMOS, "Demos", "demos", 't' },
+			{ MenuAction::PAGE, "Options", "options", 'o' },
 			{ MenuAction::DEMO_BACK, "Demo back", "demo_back", ',' },
 			{ MenuAction::DEMO_PAUSE, "Pause demo", "demo_pause", K_SPACE },
 			{ MenuAction::DEMO_FORWARD, "Demo forward", "demo_forward", '.' },
-			{ MenuAction::DEFAULTS, "Use defaults", "defaults", 'd' },
-			{ MenuAction::MAKE_DEFAULT, "Make default", "make_default", 'm' },
-			{ MenuAction::PAGE, "Options", "options", 'o' },
 			{ MenuAction::CLOSE, "Close", "close", K_ESCAPE },
 		};
 
@@ -272,10 +276,13 @@ namespace camera
 		case MenuAction::ADD:
 		case MenuAction::PLACE:
 		case MenuAction::LOAD_ALL:
+		case MenuAction::PICTURE:
 		case MenuAction::DEMOS:
 		case MenuAction::PAGE:
 		case MenuAction::CLOSE:
 			return true;
+		case MenuAction::RECORD_DEMO:
+			return actions.Demo() == MenuDemo::NONE;
 		case MenuAction::DEMO_BACK:
 		case MenuAction::DEMO_PAUSE:
 		case MenuAction::DEMO_FORWARD:
@@ -536,13 +543,14 @@ namespace camera
 		const int count = static_cast<int>(settings.size());
 		if (count == 0) {
 			DrawWrapped(canvas, setting_area.x + GAP, setting_area.y + 4, setting_area.width - 2 * GAP,
-				page == MenuPage::DEMOS ? "There are no demos in the folder of the game. The record command makes one."
+				page == MenuPage::DEMOS ? "There are no demos in the folder of the game. \"Record demo\" makes one."
 				: "There's no camera on this map yet. \"New camera\" adds one where you are.", GRAY);
 			return;
 		}
 		first_setting = Clamp(first_setting, setting - visible_rows + 1, setting);
 		first_setting = Clamp(first_setting, 0, std::max(count - visible_rows, 0));
-		const int name_width = setting_area.width * 2 / 5;
+		// Demos can have long names.
+		const int name_width = setting_area.width * (page == MenuPage::DEMOS ? 3 : 2) / 5;
 		const int value_width = canvas.TextWidth("0000.00") + GAP;
 		for (int i = first_setting; i < count && i < first_setting + visible_rows; ++i) {
 			const auto& shown = settings[i];
@@ -579,7 +587,13 @@ namespace camera
 			const Area place{ area.x + i % COLUMNS * (width + 4), area.y + i / COLUMNS * (row_height + 4), width, row_height };
 			std::string text = info.text;
 			if (info.action == MenuAction::RECORD && actions.Recording())
-				text = "Stop recording";
+				text = "Stop video";
+			if (info.action == MenuAction::RECORD_DEMO && actions.RecordingDemo())
+				text = "Stop demo";
+			if (info.action == MenuAction::LOCK && actions.Locked())
+				text = "Unlock camera";
+			if (info.action == MenuAction::PICTURE && !actions.ShowsPicture())
+				text = "Show picture";
 			if (info.action == MenuAction::PAGE && page != MenuPage::CAMERA)
 				text = page == MenuPage::OPTIONS ? "Keys" : page == MenuPage::KEYS ? "Camera" : text;
 			if (info.action == MenuAction::DEMOS && page == MenuPage::DEMOS)
@@ -617,7 +631,7 @@ namespace camera
 		const int line = canvas.line;
 		row_height = line + 8;
 		// The widest button text with its key, in any font.
-		const int button = canvas.TextWidth("Stop recording") + canvas.TextWidth("DEL") + 3 * GAP;
+		const int button = canvas.TextWidth("Unlock camera ") + canvas.TextWidth("DEL") + 3 * GAP;
 		const int width = std::min(std::max(canvas.width / 2, COLUMNS * (button + 4) + 2 * GAP), canvas.width - 2 * GAP);
 		const int header = line + 2 * GAP;
 		const int button_height = BUTTON_ROWS * (row_height + 4);
@@ -652,7 +666,7 @@ namespace camera
 		camera_area = { left, panel.y + header, list_width, visible_rows * row_height };
 		setting_area = { left + list_width + GAP, camera_area.y, inside - list_width - GAP, camera_area.height };
 		canvas.Text(left, panel.y + GAP, "BXT cameras", ACCENT);
-		canvas.Text(setting_area.x, panel.y + GAP, Fit(canvas, page == MenuPage::DEMOS ? "Demos, the newest first"
+		canvas.Text(setting_area.x, panel.y + GAP, Fit(canvas, page == MenuPage::DEMOS ? "Demos in the folder of the game"
 			: page == MenuPage::KEYS ? "Keys of the menu"
 			: page == MenuPage::OPTIONS ? "Options for all cameras"
 			: cameras.empty() ? "" : "Settings of \"" + cameras[camera] + "\"", setting_area.width), GRAY);

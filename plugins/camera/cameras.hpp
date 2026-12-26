@@ -36,6 +36,10 @@ namespace camera
 		// These are 0 or 1.
 		float level = 0; // The camera never goes or turns up and down.
 		float wait = 0; // It starts when the target gets into its view.
+		// What it does when the target is out of its view for some time.
+		static constexpr float KEEP = 0, STAY = 1, RETURN = 2;
+		float stop = KEEP;
+		float stop_time = 1; // In seconds.
 	};
 
 	struct PlacedCamera
@@ -46,9 +50,10 @@ namespace camera
 		float fov;
 		FollowSettings settings = {};
 		Follow follow = {};
-		// Whether it follows already, and where it was before that.
-		bool started = false;
+		// If it follows now, and where it was before that.
+		enum class State { NEW, FOLLOWS, LOST } state = State::NEW;
 		Place start = {};
+		double hidden_seconds = 0; // How long the target is out of view.
 		// Then it stays there, but it can still turn to look at something.
 		bool locked = false;
 		Place home = {}; // Where it was locked.
@@ -58,10 +63,13 @@ namespace camera
 		void Lock();
 		// It goes back to where it was locked.
 		void StopFollowing();
-		// If it should wait for the target, it waits again at the same place as before.
+		// If it waits for the target or can lose it, it starts again at the same place as before.
 		void Restart();
+		// For every frame in which it follows. Returns true if it lost the target now.
+		bool Watch(bool sees, double passed);
 		// Where it is without following.
 		const Place& OwnPlace() const;
+		bool KeepsStart() const;
 	};
 
 	// The cameras of a map. If there are any, one of them is always selected.

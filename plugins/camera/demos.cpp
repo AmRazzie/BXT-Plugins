@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <map>
 
 #include "saved.hpp"
 
@@ -48,30 +49,77 @@ namespace camera
 			}
 			demo.seconds = seconds;
 		}
+
+		constexpr int MOST_FOLDERS = 8; // Inside of each other.
+
+		// Others can't be written in a command.
+		bool GoodName(const std::string& name)
+		{
+			return !name.empty() && std::none_of(name.begin(), name.end(), [](unsigned char letter) {
+				return letter < ' ' || letter > '~' || letter == '"' || letter == ';';
+			});
+		}
+
+		void Find(const std::filesystem::path& folder, const std::string& prefix, int depth, std::vector<DemoFile>& demos)
+		{
+			std::error_code error;
+			for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+				std::error_code ignored;
+				if (it->is_directory(ignored)) {
+					const auto name = it->path().filename().u8string();
+					if (depth < MOST_FOLDERS && GoodName(name) && !it->is_symlink(ignored))
+						Find(it->path(), prefix + name + '/', depth + 1, demos);
+					continue;
+				}
+				const auto name = it->path().stem().u8string();
+				if (!SameName(it->path().extension().u8string(), ".dem") || !GoodName(name) || !it->is_regular_file(ignored))
+					continue;
+				DemoFile demo;
+				demo.name = prefix + name;
+				demo.time = it->last_write_time(ignored);
+				ReadDemo(it->path(), demo);
+				demos.push_back(std::move(demo));
+			}
+		}
+
+		void AddFolder(const std::vector<DemoFile>& demos, const std::set<std::string>& open, const std::string& prefix, int depth,
+			std::vector<DemoRow>& rows)
+		{
+			std::map<std::string, int> folders;
+			std::vector<DemoRow> files;
+			for (const auto& demo : demos) {
+				if (demo.name.compare(0, prefix.size(), prefix) != 0)
+					continue;
+				const auto end = demo.name.find('/', prefix.size());
+				if (end == std::string::npos)
+					files.push_back({ demo.name.substr(prefix.size()), demo.name, depth, 0, &demo });
+				else
+					++folders[demo.name.substr(prefix.size(), end - prefix.size())];
+			}
+			for (const auto& folder : folders) {
+				const auto path = prefix + folder.first;
+				rows.push_back({ folder.first, path, depth, folder.second, nullptr });
+				if (open.count(path))
+					AddFolder(demos, open, path + '/', depth + 1, rows);
+			}
+			rows.insert(rows.end(), files.begin(), files.end());
+		}
 	}
 
 	std::vector<DemoFile> FindDemos(const std::filesystem::path& folder)
 	{
 		std::vector<DemoFile> demos;
-		std::error_code error;
-		for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
-			std::error_code ignored;
-			if (!it->is_regular_file(ignored) || !SameName(it->path().extension().u8string(), ".dem"))
-				continue;
-			DemoFile demo;
-			demo.name = it->path().stem().u8string();
-			// Others can't be written in a command.
-			if (demo.name.empty() || std::any_of(demo.name.begin(), demo.name.end(), [](unsigned char letter) {
-				return letter < ' ' || letter > '~' || letter == '"' || letter == ';';
-			}))
-				continue;
-			demo.time = it->last_write_time(ignored);
-			ReadDemo(it->path(), demo);
-			demos.push_back(std::move(demo));
-		}
+		Find(folder, "", 0, demos);
 		std::sort(demos.begin(), demos.end(), [](const DemoFile& a, const DemoFile& b) {
 			return a.time != b.time ? a.time > b.time : a.name < b.name;
 		});
 		return demos;
+	}
+
+	std::vector<DemoRow> DemoTree(const std::vector<DemoFile>& demos, const std::set<std::string>& open)
+	{
+		std::vector<DemoRow> rows;
+		AddFolder(demos, open, "", 0, rows);
+		return rows;
 	}
 }

@@ -403,7 +403,8 @@ static int weapons, particles, triangles, frustums, seen_effects;
 static float seen_fov;
 static unsigned char player_pvs[4];
 
-static void __cdecl GameCalcRefdef(ref_params_t* params) { params->vieworg[0] = 11; params->viewangles[1] = 22; params->viewangles[2] = 3; }
+static float view_x = 11;
+static void __cdecl GameCalcRefdef(ref_params_t* params) { params->vieworg[0] = view_x; params->viewangles[1] = 22; params->viewangles[2] = 3; }
 static int __cdecl GameZero() { return 0; }
 static void __cdecl GameNothing() {}
 static void __cdecl GameRedraw(float, int) {}
@@ -1415,6 +1416,51 @@ static void TestFollow()
 	CHECK(Near(game.Trace({ 0, 0, 0 }, { 0, 0, -200 }), 0.25));
 	CHECK(Near(game.Trace({ 0, 0, 150 }, { 200, 0, -250 }), 0.5));
 	CHECK(game.Trace({ 150, 0, 0 }, { 0, 0, 0 }) == 1);
+
+	// It loses the player after one second behind the wall, and not earlier.
+	fake.cvars["bxt_camera_follow_smooth"] = "0";
+	params.frametime = 0.1f;
+	const auto walk = [&](float x, float y, int frames) {
+		params.simorg[0] = view_x = x;
+		params.simorg[1] = params.vieworg[1] = y;
+		for (int i = 0; i < frames; ++i)
+			DrawFrame();
+	};
+	const auto turned_to = [&](float expected) {
+		float values[5] = {};
+		command("bxt_camera_control");
+		command("bxt_camera_control");
+		const auto start = fake.console.find("bxt_camera_set ");
+		return start != std::string::npos && std::sscanf(fake.console.c_str() + start, "bxt_camera_set %f %f %f %f %f",
+			&values[0], &values[1], &values[2], &values[3], &values[4]) == 5 && std::abs(values[4] - expected) < 1;
+	};
+	for (const char* stop : { "0", "1", "2" }) {
+		fake.cvars["bxt_camera_follow_stop"] = stop;
+		command("bxt_camera_set", { "11", "-100", "0", "0", "60" });
+		command("bxt_camera_follow", { "player" });
+		walk(11, 0, 3);
+		CHECK(turned_to(90));
+		walk(150, 0, 7);
+		CHECK(turned_to(35.7f));
+		walk(11, 0, 2);
+		CHECK(turned_to(90));
+		walk(150, 0, 15);
+		CHECK(turned_to(*stop == '2' ? 60 : 35.7f));
+		walk(150, 100, 5);
+		CHECK(turned_to(*stop == '0' ? 55.2f : *stop == '1' ? 35.7f : 60));
+		// It follows again when it sees the player.
+		walk(80, 0, 3);
+		CHECK(turned_to(55.4f));
+	}
+	// The setting can change while it waits.
+	walk(150, 0, 15);
+	CHECK(turned_to(60));
+	fake.cvars["bxt_camera_follow_stop"] = "0";
+	walk(150, 0, 2);
+	CHECK(turned_to(35.7f));
+	fake.cvars["bxt_camera_follow_smooth"] = "0.2";
+	params = old_params;
+	view_x = 11;
 	fake.model.hulls[0] = {};
 	fake.entities = old_entities;
 	command("bxt_camera_remove");
@@ -2022,8 +2068,8 @@ static void TestMenu()
 	// To the top left corner of the screen, and then to the slider of the distance in the fifth row.
 	point(-1000, -1000);
 	CHECK(fake.angles[0] == 7 && fake.angles[1] == 8 && cmd.viewangles[1] == 8 && cmd.forwardmove == 100);
-	// The picture is at the top left, so the menu is at the bottom right: 604 x 464, from 28 8.
-	point(400, 40 + 4 * 24 + 10);
+	// The picture is at the top left, so the menu is at the bottom right: 604 x 444, from 28 28.
+	point(400, 60 + 4 * 24 + 10);
 	key(K_MWHEELUP);
 	CHECK(cvars["bxt_camera_follow_distance"] == "160");
 	key(K_MOUSE1, 1);
@@ -2038,7 +2084,7 @@ static void TestMenu()
 	CHECK(cvars["bxt_camera_follow_distance"] == "1000");
 	// The first camera in the list.
 	point(-1000, -1000);
-	point(60, 50);
+	point(60, 70);
 	key(K_MOUSE1);
 	draw();
 	CHECK(drawn("Settings of \"1\""));
@@ -2053,7 +2099,7 @@ static void TestMenu()
 	Command("bxt_camera_menu");
 	key('o');
 	draw();
-	CHECK(drawn("Options for all cameras") && drawn("Default steadiness"));
+	CHECK(drawn("Options for all cameras") && drawn("Default smoothness"));
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera"] == "0");
 	key(K_LEFTARROW);
@@ -2098,7 +2144,7 @@ static void TestMenu()
 	CHECK(drawn("Placed the camera"));
 	cvars["bxt_camera_menu_keys"] = "";
 	// The key that opens it.
-	for (int i = 0; i < 16; ++i)
+	for (int i = 0; i < 20; ++i)
 		key(K_DOWNARROW);
 	draw();
 	CHECK(drawn("Open this menu") && drawn("None"));
@@ -2193,20 +2239,20 @@ static void TestMenu()
 	Command("bxt_camera_menu");
 	draw();
 	point(-1000, -1000);
-	point(100, 20);
+	point(100, 40);
 	key(K_MOUSE1, 1);
-	point(-10, 6);
+	point(-10, -6);
 	key(K_MOUSE1, 0);
 	point(100, 100);
 	draw();
-	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.875");
+	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.611");
 	key(K_ESCAPE);
 	Command("bxt_camera_menu");
 	draw();
 	point(-1000, -1000);
 	point(100, 5);
 	key(K_MOUSE1);
-	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.875");
+	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.611");
 	key('o');
 	key(K_UPARROW);
 	for (int i = 0; i < 20; ++i)
@@ -2219,6 +2265,7 @@ static void TestMenu()
 
 	// The list of demos.
 	const std::filesystem::path demos = "demos for the tests";
+	std::filesystem::remove_all(demos);
 	std::filesystem::create_directory(demos);
 	const auto write = [&](const char* name, const char* map, std::vector<float> parts, int age) {
 		std::vector<char> data(544);
@@ -2241,17 +2288,48 @@ static void TestMenu()
 	std::ofstream(demos / "broken.dem") << "nothing";
 	std::filesystem::last_write_time(demos / "broken.dem", std::filesystem::file_time_type::clock::now() - std::chrono::hours(9));
 	std::ofstream(demos / "notes.txt") << "nothing";
+	std::filesystem::create_directories(demos / "runs/easy");
+	std::filesystem::create_directories(demos / "empty");
+	write("runs/run_1.dem", "c0a0", { 5 }, 20);
+	write("runs/run_2.dem", "c0a0", { 5 }, 19);
+	write("runs/easy/run_3.dem", "c0a0", { 5 }, 21);
 	const auto found = FindDemos(demos);
-	CHECK(found.size() == 3 && found[0].name == "new" && found[0].map == "c1a4b" && found[0].seconds == 0);
-	CHECK(found.size() == 3 && found[1].name == "old run" && found[1].seconds == 85 && found[2].name == "broken" && found[2].map.empty());
+	CHECK(found.size() == 6 && found[0].name == "new" && found[0].map == "c1a4b" && found[0].seconds == 0);
+	CHECK(found.size() == 6 && found[1].name == "old run" && found[1].seconds == 85 && found[2].name == "broken" && found[2].map.empty());
 	CHECK(FindDemos("no such folder").empty());
+	CHECK(found.size() == 6 && found[3].name == "runs/run_2" && found[4].name == "runs/run_1" && found[5].name == "runs/easy/run_3");
+	const auto tree = [&](const std::set<std::string>& open) {
+		std::string text;
+		for (const auto& row : DemoTree(found, open))
+			text += std::string(row.depth, ' ') + row.name + (row.file ? "" : "/" + std::to_string(row.count)) + "\n";
+		return text;
+	};
+	CHECK(tree({}) == "runs/3\nnew\nold run\nbroken\n");
+	CHECK(tree({ "runs" }) == "runs/3\n easy/1\n run_2\n run_1\nnew\nold run\nbroken\n");
+	CHECK(tree({ "runs", "runs/easy" }) == "runs/3\n easy/1\n  run_3\n run_2\n run_1\nnew\nold run\nbroken\n");
+	CHECK(tree({ "runs/easy" }) == tree({}));
 
 	Command("bxt_camera_menu");
 	key('t');
 	draw();
-	CHECK(drawn("Demos, the newest first") && drawn("old run") && drawn("c1a0, 1:25"));
+	CHECK(drawn("Demos in the folder of the game") && drawn("+ runs/") && drawn("3 demos") && !drawn("run_1") && drawn("old run") && drawn("c1a0, 1:25"));
 	std::filesystem::remove_all(demos);
 	fake.ran.clear();
+	key(K_ENTER);
+	draw();
+	CHECK(drawn("- runs/") && drawn("    + easy/") && drawn("    run_1"));
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_ENTER);
+	key(K_ENTER);
+	CHECK(fake.ran == "playdemo \"runs/run_2\"");
+	fake.ran.clear();
+	key(K_UPARROW);
+	key(K_UPARROW);
+	key(K_ENTER);
+	draw();
+	CHECK(drawn("+ runs/") && !drawn("run_1"));
+	key(K_DOWNARROW);
 	key(K_DOWNARROW);
 	key(K_ENTER);
 	draw();
@@ -2269,8 +2347,61 @@ static void TestMenu()
 		DrawFrame(false);
 	draw();
 	CHECK(drawn("Playing: c1a0, 1:25") && drawn("Pause demo"));
+	fake.ran.clear();
+	fake.console.clear();
+	key('b');
+	Command("bxt_camera_demo_record");
+	CHECK(fake.ran.empty() && Printed("A demo is playing now."));
 	key(K_ESCAPE);
 	demo_playing = 0;
+
+	// Recording demos, which have their own folder.
+	Command("bxt_camera_menu");
+	key('b');
+	CHECK(fake.ran.find("record \"demos/") == 0 && std::filesystem::is_directory(demos / "demos"));
+	fake.recording_demo = true;
+	draw();
+	CHECK(drawn("Stop demo") && drawn("Recording the demo demos/"));
+	key('b');
+	CHECK(fake.ran == "stop");
+	fake.recording_demo = false;
+	draw();
+	CHECK(drawn("Record demo"));
+	Command("bxt_camera_demo_record", { "my", "run" });
+	CHECK(fake.ran == "record \"demos/my run\"");
+	write("demos/my run.dem", "c1a0", { 5 }, 0);
+	fake.ran.clear();
+	fake.console.clear();
+	Command("bxt_camera_demo_record", { "my run" });
+	CHECK(fake.ran.empty() && Printed("already a demo with this name"));
+	fake.console.clear();
+	Command("bxt_camera_demo_record", { "../run" });
+	CHECK(fake.ran.empty() && Printed("Usage: bxt_camera_demo_record"));
+	std::this_thread::sleep_for(std::chrono::milliseconds(600));
+	key('t');
+	draw();
+	CHECK(drawn("- demos/") && drawn("    my run"));
+	std::filesystem::remove_all(demos);
+
+	// The other buttons.
+	key('h');
+	draw();
+	CHECK(cvars["bxt_camera"] == "0" && drawn("Show picture"));
+	key('h');
+	CHECK(cvars["bxt_camera"] == "1");
+	key('k');
+	draw();
+	CHECK(drawn("Unlock camera"));
+	key('k');
+	draw();
+	CHECK(drawn("Lock camera") && !drawn("Unlock camera"));
+	key('c');
+	draw();
+	fake.console.clear();
+	Command("bxt_camera_switch");
+	CHECK(Printed("The whole screen shows the player's view."));
+	draw();
+	key(K_ESCAPE);
 
 	// In a demo, where this game doesn't use the mouse.
 	demo_playing = 1;
@@ -2282,7 +2413,7 @@ static void TestMenu()
 	mouse_x = mouse_y = -1000;
 	DrawFrame();
 	mouse_x = 60;
-	mouse_y = 40 + 24 + 10;
+	mouse_y = 60 + 24 + 10;
 	DrawFrame();
 	key(K_MOUSE1);
 	draw();

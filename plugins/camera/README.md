@@ -65,12 +65,14 @@ Use the mouse, or the keys that are written on the buttons. The same key or Esc 
 - **On the left** are the cameras of the map. Click one to select it, or use Page Up and Page Down.
 - **On the right** are the settings of the selected camera. Drag the sliders, turn the mouse wheel over them, or use the arrow keys. The camera's picture shows the change right away.
 - **Position** locks the camera, so that it can't be moved by accident.
+- **Switch view** shows the camera on the whole screen, and your own view again after that. **Hide picture** hides the camera's picture.
 - **Follows** goes from nothing to you, and then to the monster or object in the middle of your screen, if there is one. So look at it before you open the menu.
+- **Out of view** is what the camera does when it can't see its target anymore: it keeps following, stays where it is, or goes back to where it started. **Seconds until then** is how long it waits before that.
 - **Use defaults** gives the camera the default settings for following, and **Make default** uses the ones of this camera for all new cameras.
 - **Options** has the settings for all cameras, and the defaults themselves. Click it again for the keys.
 - **Keys** changes the keys of the buttons, and the key that opens the menu. Click a row and press the new key. If another button has that key, the two are swapped. **Use defaults** on this page brings back the normal keys.
-
-- **Demos** lists the demos in the folder of the game, with their first map and their length. Click one to play it, and use the buttons to pause it and move in it. The menu stays open while a demo loads.
+- **Demos** lists the demos in the folder that the game runs from, such as `valve`, with their first map and their length. Click a folder to open or close it. Click a demo to play it, and use the buttons to pause it and move in it. The menu stays open while a demo loads.
+- **Record demo** records a demo to the folder `demos`, and the same button stops it.
 
 While you fly a camera, opening the menu stops it until you close the menu.
 
@@ -120,6 +122,7 @@ While you fly a camera, opening the menu stops it until you close the menu.
 | Command | What it does |
 | --- | --- |
 | `bxt_camera_record [name]` | Records the camera's view to a video. Use it again to stop. |
+| `bxt_camera_demo_record [name]` | Records a demo to [the folder `demos`](#recording-demos). Use it again to stop. |
 | `bxt_camera_demo_pause` | Pauses a demo while it plays, or continues it. |
 | `bxt_camera_demo_forward [seconds]` | Goes forward in a demo, by 5 seconds without a number. |
 | `bxt_camera_demo_back [seconds]` | Goes back in a demo, by 5 seconds without a number. |
@@ -153,6 +156,8 @@ Every camera has its own values, and these variables are the ones of the selecte
 | `bxt_camera_follow_steady` | `0` | How much of the up and down in jumps the camera leaves out, from `0` to `1`. With `1`, it stays at the same height while the target jumps. |
 | `bxt_camera_follow_level` | `0` | `1` stops all movement up and down. The camera stays at its height, and doesn't turn up or down either. |
 | `bxt_camera_follow_wait` | `0` | `1` makes the camera stay still until the target gets into its picture. |
+| `bxt_camera_follow_stop` | `0` | What the camera does when the target is out of its view. `0` keeps following, `1` stays where it is, and `2` goes back to where it started. |
+| `bxt_camera_follow_stop_time` | `1` | How long the target has to be out of view for that, in seconds. |
 
 New cameras start with the values of these variables. Changing them doesn't change the cameras that are already there.
 
@@ -164,6 +169,8 @@ New cameras start with the values of these variables. Changing them doesn't chan
 | `bxt_camera_default_steady` | `0` | `bxt_camera_follow_steady` |
 | `bxt_camera_default_level` | `0` | `bxt_camera_follow_level` |
 | `bxt_camera_default_wait` | `0` | `bxt_camera_follow_wait` |
+| `bxt_camera_default_stop` | `0` | `bxt_camera_follow_stop` |
+| `bxt_camera_default_stop_time` | `1` | `bxt_camera_follow_stop_time` |
 
 ### The menu
 
@@ -220,7 +227,8 @@ Every camera can follow something else. `bxt_camera_list` shows what each one do
 - The server also sends the target when it's far away from you and the camera. In a demo, the camera can only follow what's in the demo.
 - With `bxt_camera_follow_steady 1`, the camera doesn't go up and down while you jump or bunnyhop. It still follows you to higher and lower places, and when you go up further than a jump.
 - With `bxt_camera_follow_level 1`, the height and the tilt that the camera has at that moment stay, so `bxt_camera_follow_height` does nothing. To change them, turn it off, or place the camera again.
-- With `bxt_camera_follow_wait 1`, the camera starts when the middle of the target is in its picture and no wall is in between. Doors don't count as walls. After that it keeps following, also behind walls. When a level loads, also when a demo starts again or goes back, the camera returns to its place and waits again. That place is also the one that is saved.
+- With `bxt_camera_follow_wait 1`, the camera starts when the middle of the target is in its picture and no wall is in between. Doors don't count as walls. After that it keeps following, also behind walls, unless `bxt_camera_follow_stop` changes that. When a level loads, also when a demo starts again or goes back, the camera returns to its place and waits again. That place is also the one that is saved.
+- With `bxt_camera_follow_stop 1` or `2`, the camera stops following when the target is behind a wall or outside of the picture for as long as `bxt_camera_follow_stop_time`. A short time behind a pillar doesn't stop it. With both, it follows again when the target gets back into its picture. A camera that went back only sees what's in front of its starting place.
 - What a camera follows is saved with it. For an entity, that's its number and model. After loading, the camera waits until that entity is there, so it may wait forever if the monster is gone.
 
 ### Controlling the camera
@@ -271,6 +279,8 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 - Your keys work while a demo plays, instead of opening the menu.
 
 ### Recording demos
+
+`bxt_camera_demo_record`, or **Record demo** in the menu, records to the folder `demos` in the folder that the game runs from, such as `valve/demos`. The plugin makes that folder if it's missing. Without a name, the demo gets the name of the map and the time. The game's own `record` command still works and saves where it always did, and the plugin never moves or renames your demos.
 
 - `bxt_camera_demo_everything` only does something while a demo is recorded. Your own view doesn't change, but the demos are bigger.
 - The game can only send 256 entities at once. What's near you comes first, then what's near the camera, and then the rest. In levels with more, some far ones are missing.

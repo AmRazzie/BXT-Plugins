@@ -38,7 +38,8 @@ namespace camera
 	enum class MenuPage { CAMERA, OPTIONS, KEYS, DEMOS };
 	enum class MenuDemo { NONE, PLAYING, PAUSED };
 	enum class MenuAction { ADD, PLACE, CONTROL, RENAME, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, REMOVE,
-		DEMO_BACK, DEMO_PAUSE, DEMO_FORWARD, DEMOS, PAGE, CLOSE };
+		SWITCH, LOCK, PICTURE,
+		RECORD_DEMO, DEMO_BACK, DEMO_PAUSE, DEMO_FORWARD, DEMOS, PAGE, CLOSE };
 
 	// What the menu does. The functions with a text return what to tell the player.
 	struct MenuActions
@@ -51,6 +52,9 @@ namespace camera
 		virtual std::vector<Setting> Settings(MenuPage page) = 0;
 		virtual std::string Set(MenuPage page, int setting, float value) = 0;
 		virtual bool Recording() = 0;
+		virtual bool RecordingDemo() = 0;
+		virtual bool Locked() = 0; // The selected camera.
+		virtual bool ShowsPicture() = 0;
 		virtual MenuDemo Demo() = 0;
 		// Everything except for DEMOS, PAGE, CLOSE and RENAME.
 		virtual std::string Run(MenuAction action) = 0;
@@ -127,7 +131,7 @@ namespace camera
 		std::vector<Setting> settings;
 		int camera = 0, setting = 0;
 		int first_camera = 0, first_setting = 0;
-		static constexpr int ACTION_COUNT = 16;
+		static constexpr int ACTION_COUNT = 20;
 		int keys[ACTION_COUNT] = {}; // For each action.
 		int changed_key = -1; // The row of the key that gets chosen now. The last one is for opening the menu.
 		int dragged = -1; // The setting whose slider moves with the pointer.

@@ -11,7 +11,7 @@ namespace camera
 	void PlacedCamera::Put(const Place& new_place)
 	{
 		place = new_place;
-		started = false;
+		state = State::NEW;
 		if (follow.mode == Follow::Mode::BEHIND)
 			follow = {};
 	}
@@ -24,22 +24,44 @@ namespace camera
 
 	void PlacedCamera::Restart()
 	{
-		if (started && settings.wait != 0 && follow.mode != Follow::Mode::OFF)
+		if (KeepsStart())
 			place = start;
-		started = false;
+		state = State::NEW;
+	}
+
+	bool PlacedCamera::KeepsStart() const
+	{
+		return state != State::NEW && follow.mode != Follow::Mode::OFF
+			&& (settings.wait != 0 || settings.stop != FollowSettings::KEEP);
+	}
+
+	bool PlacedCamera::Watch(bool sees, double passed)
+	{
+		if (state != State::FOLLOWS || settings.stop == FollowSettings::KEEP || sees) {
+			hidden_seconds = 0;
+			return false;
+		}
+		hidden_seconds += passed;
+		if (hidden_seconds <= settings.stop_time)
+			return false;
+		hidden_seconds = 0;
+		state = State::LOST;
+		if (settings.stop == FollowSettings::RETURN)
+			place = start;
+		return true;
 	}
 
 	const Place& PlacedCamera::OwnPlace() const
 	{
 		if (locked)
 			return home;
-		return started && settings.wait != 0 && follow.mode != Follow::Mode::OFF ? start : place;
+		return KeepsStart() ? start : place;
 	}
 
 	void PlacedCamera::StopFollowing()
 	{
 		follow = {};
-		started = false;
+		state = State::NEW;
 		if (locked)
 			place = home;
 	}
