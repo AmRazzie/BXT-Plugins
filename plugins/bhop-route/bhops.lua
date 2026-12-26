@@ -14,7 +14,7 @@ local MIN_FLOOR = 0.7
 local STEP_HEIGHT = 18
 local DUCK_LIFT = level.STAND_HEIGHT - level.DUCK_HEIGHT
 
-local CHUNK_TIME = 0.03 -- Collisions are checked this often.
+local CHUNK_TIME = 0.045 -- Collisions are checked this often.
 local MAX_AIR_TIME = 3
 local MIN_SPEED = 60 -- Slower than this after hitting a wall isn't worth continuing.
 local WALK_SPEED = 280
@@ -30,6 +30,7 @@ local AIMS = {
 local RUNS = { 0.12, 0.4 } -- Seconds of running instead of a jump.
 local SLICE_TIME = 0.2
 local STATES = 5 -- How many states are continued from in each slice of time.
+local HURT_TIME = 0.15 -- How many seconds slower a jump may be to avoid one more touch of something that hurts.
 local MAX_TIME = 200
 local MAX_DETOUR = 1.2 -- Seconds without getting closer to the goal.
 
@@ -166,7 +167,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 	-- Decides how good a state is. Returns false if it's outside of the way.
 	local function rate(state)
 		if not maps[state.leg] then
-			state.value, state.finished = state.time, true
+			state.value, state.finished = state.time + state.worse, true
 			return true
 		end
 		local place = way.at(maps[state.leg], state.landing or state.pos)
@@ -193,8 +194,15 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 		end
 
 		-- Half of the time of a turn is lost, and the grid makes the way a bit longer than it is.
-		state.value = state.time + time_left(distance * 0.95, state.speed, move) + wrong / turn * frame_time * 0.5
+		state.value = state.time + state.worse + time_left(distance * 0.95, state.speed, move) + wrong / turn * frame_time * 0.5
 		return true
+	end
+
+	-- Damage that isn't deadly is only allowed where the way needs it. Returns whether the player can't go there, and how
+	-- much worse it makes the route.
+	local function hurts(pos, hull, place)
+		local found = level.hurts(pos, hull)
+		return found == "deadly" or (found and not place.hurts), if found then HURT_TIME else 0
 	end
 
 	-- A part of running on the ground. Returns the new position, speed and direction, and whether the player ran over an
@@ -252,14 +260,20 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 	local function run(from, distance, duration)
 		local pos, speed, heading, leg, place = from.pos, from.speed, from.heading, from.leg, from.place
 		local time, points = from.time, {}
+		local worse = from.worse
 		local fell = false
 		while not fell and time - from.time < duration do
 			local target = look_ahead(maps, leg, place, pos.x, pos.y, distance)
 			local before = pos
 			pos, speed, heading, fell = run_step(pos, speed, heading, math.atan2(target.y - pos.y, target.x - pos.x))
-			if not pos or level.hurts(pos) then
+			if not pos then
 				return nil
 			end
+			local impossible, more = hurts(pos, "stand", place)
+			if impossible then
+				return nil
+			end
+			worse += more
 			time += frames * frame_time
 			table.insert(points, { pos = pos, speed = speed, heading = heading, turn = 0, time = time, ground = true })
 			local now = reached(leg, before, pos)
@@ -273,7 +287,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 		end
 		return {
 			pos = pos, speed = speed, heading = heading, zspeed = 0, on_ground = not fell, time = time, leg = leg,
-			parent = from, points = points, jumps = from.jumps,
+			worse = worse, parent = from, points = points, jumps = from.jumps,
 		}
 	end
 
@@ -281,6 +295,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 	local function jump(from, distance, offset, gentle, duck)
 		local pos, speed, heading, leg = from.pos, from.speed, from.heading, from.leg
 		local time, points = from.time, {}
+		local worse = from.worse
 		local place = from.place
 		local zspeed = from.zspeed
 		local since = 0
@@ -315,7 +330,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 						if not maps[leg] then
 							return {
 								pos = pos, speed = speed, heading = heading, zspeed = 0, on_ground = true, time = time,
-								leg = leg, parent = from, points = points, jumps = from.jumps,
+								leg = leg, worse = worse, parent = from, points = points, jumps = from.jumps,
 							}
 						end
 						place = maps[leg].first
@@ -422,9 +437,11 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 			-- Between two steep slopes, for example in a pipe, there's no floor but the player doesn't fall either.
 			landed = landed or (zspeed < -100 and before.z - pos.z < -zspeed * step * 0.1)
 			local too_fast = landed and zspeed < -move.max_fall_speed and not level.soft(pos, hull)
-			if not forced and (too_fast or level.hurts(pos)) then
+			local impossible, more = hurts(pos, hull, place)
+			if not forced and (too_fast or impossible) then
 				return nil
 			end
+			worse += more
 
 			table.insert(points, { pos = pos, speed = speed, heading = heading, turn = turned, time = time, duck = duck })
 			local now = reached(leg, before, pos)
@@ -454,8 +471,24 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 		end
 		return {
 			pos = pos, speed = speed, heading = heading, zspeed = 0, on_ground = true, time = time, leg = leg,
-			parent = from, points = points, jumps = from.jumps + (if from.on_ground then 1 else 0), takeoff = if from.on_ground then { pos = takeoff, speed = takeoff_speed, point = takeoff_point } else nil,
+			worse = worse, parent = from, points = points, jumps = from.jumps + (if from.on_ground then 1 else 0), takeoff = if from.on_ground then { pos = takeoff, speed = takeoff_speed, point = takeoff_point } else nil,
 		}
+	end
+
+	-- The points between two places, if the player can't go straight from one to the other.
+	local function corners(place, next)
+		if place.via and place.via[next] then
+			return place.via[next]
+		end
+		local from, to = place.origin, next.origin
+		if place.kind == "drop" then
+			return { vector.create(to.x, to.y, from.z) }
+		elseif place.kind == "gap" then
+			return { vector.create((from.x + to.x) / 2, (from.y + to.y) / 2, from.z + 40) }
+		elseif (place.kind == "jump" or place.kind == "duckjump") and to.z > from.z then
+			return { vector.create(from.x, from.y, to.z) }
+		end
+		return nil
 	end
 
 	-- Follows the way without bunnyhopping, for ladders, water and low places, and where no jump works.
@@ -486,9 +519,21 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 				elseif place.kind == "swim" then SWIM_SPEED
 				elseif place.kind == "ride" then RIDE_SPEED
 				else WALK_SPEED
-			time += vector.magnitude(next.origin - place.origin) / speed
-			pos = next.origin
-			table.insert(points, { pos = pos, speed = speed, heading = 0, turn = 0, time = time, ground = true, kind = place.kind })
+			local via = corners(place, next)
+			if walked == 0 and not via and pos.z - next.origin.z > 48 then
+				-- The way is below the player.
+				local over = vector.create(next.origin.x, next.origin.y, pos.z)
+				if level.trace(pos, over, "point").fraction < 1 then
+					return nil
+				end
+				via = { over }
+			end
+			for i = 1, if via then #via + 1 else 1 do
+				local to = via and via[i] or next.origin
+				time += vector.magnitude(to - (if i == 1 then place.origin else pos)) / speed
+				pos = to
+				table.insert(points, { pos = pos, speed = speed, heading = 0, turn = 0, time = time, ground = true, kind = place.kind })
+			end
 			walked += 1
 			place = next
 		end
@@ -498,7 +543,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 		local previous = if #points > 1 then points[#points - 1].pos else from.pos
 		return {
 			pos = pos, speed = speed, heading = math.atan2(pos.y - previous.y, pos.x - previous.x), zspeed = 0, time = time,
-			leg = leg, parent = from, points = points, jumps = from.jumps, on_ground = true, walked = true,
+			leg = leg, worse = from.worse, parent = from, points = points, jumps = from.jumps, on_ground = true, walked = true,
 		}
 	end
 
@@ -514,7 +559,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 
 	local first = {
 		pos = start.pos, speed = math.sqrt(start.vel.x ^ 2 + start.vel.y ^ 2), zspeed = start.vel.z, on_ground = start.on_ground,
-		hull = start.hull, landing = start.landing, heading = 0, time = 0, leg = 1, jumps = 0,
+		hull = start.hull, landing = start.landing, heading = 0, time = 0, worse = 0, leg = 1, jumps = 0,
 	}
 	first.leg = reached(1, first.pos, first.pos)
 	if first.speed > 1 then
@@ -540,10 +585,10 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 	local function keep(state)
 		if state and rate(state) then
 			if state.finished then
-				if not best or state.time < best.time then
+				if not best or state.value < best.value then
 					best = state
 				end
-			elseif state.time < MAX_TIME and not (best and state.value >= best.time) then
+			elseif state.time < MAX_TIME and not (best and state.value >= best.value) then
 				local slice = math.max(state.time // SLICE_TIME, current_slice + 1)
 				slices[slice] = slices[slice] or {}
 				table.insert(slices[slice], state)
@@ -598,7 +643,7 @@ function bhops.find(start, maps, goals, move, pause, on_progress)
 			-- Almost equal states would fill the list, so only the best of them is kept.
 			local count, taken = 0, {}
 			for _, state in states do
-				if count >= STATES or (best and state.value >= best.time) then
+				if count >= STATES or (best and state.value >= best.value) then
 					break
 				end
 				local pos = state.pos

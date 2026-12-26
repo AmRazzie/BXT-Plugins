@@ -14,7 +14,7 @@ local PASSABLE = {
 -- Walls that something in the level can remove. They only count as open when there's no way without them.
 local REMOVABLE = { func_wall_toggle = true }
 
-local MOVING = { "func_door", "func_plat", "func_platrot", "func_trackchange", "func_train", "func_tracktrain" }
+local MOVING = { "func_door", "func_plat", "func_platrot", "func_trackchange", "func_train" }
 local MIN_FLOOR = 0.7
 
 -- Monsters and the player aren't in the way, only the level itself.
@@ -41,6 +41,13 @@ end
 level.open_walls = false
 level.closed_walls = false -- Whether one of them was in the way.
 
+-- Triggers can have any shape, for example only the rails of a whole tunnel. Before API 4 only the box around them is
+-- known, so the ones that hurt less than the limit are ignored there.
+local EXACT = (bxt.api or 1) >= 4
+if not EXACT then
+	bxt.print("With a newer BunnymodXT-Plugin.dll the route is calculated faster, and it stays off electric rails.")
+end
+
 local passable = {}
 local hurts, ladders, movers = {}, {}, {}
 
@@ -55,13 +62,41 @@ local function boxes(classname, use)
 	return found
 end
 
+-- Finds how far up and down a train goes on its path. Returns false if it stays at about the same height.
+local function travel(train)
+	local corners = {}
+	for _, corner in bxt.entities("path_corner") or {} do
+		corners[corner.targetname or ""] = corner
+	end
+	local low, high = math.huge, -math.huge
+	local corner = corners[train.entity.target or ""]
+	for _ = 1, 32 do
+		if not corner then
+			break
+		end
+		low, high = math.min(low, corner.origin.z), math.max(high, corner.origin.z)
+		corner = corners[corner.target or ""]
+	end
+	if low > high then
+		return true -- Something else moves it.
+	end
+	local center = (train.min.z + train.max.z) / 2
+	train.low, train.high = low - center, high - center
+	return high - low >= 40
+end
+
 -- Entities can change at any time, so this is called before each calculation.
 function level.refresh(max_damage)
 	level.open_walls, level.closed_walls = false, false
 	passable = {}
 	hurts = boxes("trigger_hurt", function(entity)
-		return entity.solid ~= SOLID_NOT and (entity.dmg or 0) > max_damage
+		return entity.solid ~= SOLID_NOT and (entity.dmg or 0) > (if EXACT then 0 else max_damage)
 	end)
+	for _, hurt in hurts do
+		hurt.deadly = hurt.entity.dmg > max_damage
+		hurt.stand = { hull = "stand", only = hurt.entity }
+		hurt.duck = { hull = "duck", only = hurt.entity }
+	end
 	ladders = boxes("func_ladder")
 
 	movers = {}
@@ -72,9 +107,24 @@ function level.refresh(max_damage)
 			-- Sliding and swinging doors aren't elevators.
 			return size.x >= 48 and size.y >= 48 and (classname ~= "func_door" or (direction and math.abs(direction.z) > 0.9))
 		end) do
-			table.insert(movers, box)
+			if classname ~= "func_train" or travel(box) then
+				table.insert(movers, box)
+			end
 		end
 	end
+end
+
+-- Changes when something in the level is turned on or off that ways depend on.
+function level.state()
+	local active = 0
+	for _, hurt in hurts do
+		active += hurt.entity.index
+	end
+	local walls = 0
+	for _, wall in bxt.entities("func_wall_toggle") or {} do
+		walls += if wall.solid == SOLID_NOT then 0 else wall.index
+	end
+	return `{#hurts} {active} {walls}`
 end
 
 -- Elevators, trains and other things that carry the player.
@@ -169,22 +219,35 @@ function level.trapdoor(origin, hull)
 	return hit_passable(trace(origin, origin - vector.create(0, 0, 4), HULLS[hull]))
 end
 
+local function touches(box, origin, half_width, half_height)
+	local min, max = box.min, box.max
+	return origin.x + half_width > min.x and origin.x - half_width < max.x
+		and origin.y + half_width > min.y and origin.y - half_width < max.y
+		and origin.z + half_height > min.z and origin.z - half_height < max.z
+end
+
 local function inside(list, origin, half_width, half_height)
 	for _, box in list do
-		local min, max = box.min, box.max
-		if
-			origin.x + half_width > min.x and origin.x - half_width < max.x
-			and origin.y + half_width > min.y and origin.y - half_width < max.y
-			and origin.z + half_height > min.z and origin.z - half_height < max.z
-		then
+		if touches(box, origin, half_width, half_height) then
 			return box
 		end
 	end
 	return nil
 end
 
-function level.hurts(origin)
-	return #hurts > 0 and inside(hurts, origin, level.HALF_WIDTH, level.DUCK_HEIGHT) ~= nil
+-- Whether something hurts the player here: "deadly" if it does more damage than the limit, "small" if less, or nil.
+function level.hurts(origin, hull)
+	local found
+	local half_height = if hull == "duck" or not EXACT then level.DUCK_HEIGHT else level.STAND_HEIGHT
+	for _, hurt in hurts do
+		if touches(hurt, origin, level.HALF_WIDTH, half_height) and (not EXACT or trace(origin, origin, hurt[hull]).start_solid) then
+			if hurt.deadly then
+				return "deadly"
+			end
+			found = "small"
+		end
+	end
+	return found
 end
 
 function level.ladder(origin)

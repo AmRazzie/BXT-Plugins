@@ -33,6 +33,8 @@ The percentage is how much of the possible speed you gain. The bar below it show
 
 The ends of the bar are 10 degrees from the best angle.
 
+If [bhop-route](../bhop-route) is loaded too, arrows next to the bar show which way to strafe to follow the route, such as `<<<` for left. Each arrow is 0.1 seconds until it's time to strafe the other way, up to 5. They are green when you strafe that way, yellow when you don't, and white when you aren't strafing. This needs a Bunnymod XT with plugin API 4.
+
 ### Jumps, for 2 seconds after each jump
 
 FOG means frames on ground. 1 is the best, because the ground doesn't slow you down.
@@ -102,6 +104,7 @@ c1a0: 0.94 s lost (FOG 0.94 s, strafes 0.00 s)
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_hud_strafe_guide` | `1` | `0` hides the strafes. |
+| `bxt_hud_strafe_guide_route` | `1` | `0` hides the arrows of the route. |
 | `bxt_hud_jump_guide` | `1` | `0` hides the jumps. |
 | `bxt_hud_scroll_guide` | `1` | `0` hides the scrolling. |
 | `bxt_hud_strafe_guide_good` | `70` | A strafe is good from this percentage. |

@@ -9,6 +9,8 @@ local way = {}
 
 local STEP = 32 -- Units between two places.
 local STEP_HEIGHT = 18
+local KNEE_HEIGHT = 20 -- The player can walk over things that are lower than this.
+local WATER_JUMP = 24 -- How far above the water the player can climb out of it.
 local JUMP_HEIGHT = 44 -- A jump goes 45 units up.
 local DUCK_JUMP_HEIGHT = 62 -- Ducking in the air lifts the feet 18 units more.
 local WINDOW_HEIGHT = 48
@@ -22,6 +24,8 @@ local DUCK_COST, SWIM_COST, LADDER_COST, RIDE_COST = 4, 3, 2.5, 4
 local JUMP_COST, DUCK_JUMP_COST, GAP_COST = 40, 90, 40
 local WAIT_COST = 400 -- For something that moves to come.
 local BREAK_COST = 120
+-- For places that hurt the player a bit: once for going in, and how much longer the way is there.
+local HURT_COST, HURT_LENGTH = 250, 1.5
 local LADDER_REACH = 300 -- A jump to a ladder.
 
 local UP = vector.create(0, 0, 1)
@@ -36,6 +40,9 @@ for x = -1, 1 do
 		end
 	end
 end
+
+-- The number of the direction that goes back is this minus the number of the direction.
+local OPPOSITE = #DIRECTIONS + 1
 
 -- A binary heap of places, the smallest value first.
 local function push(heap, value, place)
@@ -146,7 +153,7 @@ local function floors_beside(x, y, bottom, top, reach_x, reach_y, ignore)
 				local side = level.trace(from, from + vector.create(direction.x * reach_x, direction.y * reach_y, 0), "stand", false, ignore)
 				if side.fraction == 1 then
 					local floor = floor_under(side.endpos, 40, "stand")
-					if floor and not level.hurts(floor) then
+					if floor and level.hurts(floor, "stand") ~= "deadly" then
 						local known = false
 						for _, other in floors do
 							known = known or vector.magnitude(other - floor) < 20
@@ -172,25 +179,57 @@ local function goal_on(goals, from, to)
 	return nil
 end
 
--- Calls add(origin, kind, cost, hull, goal) for every step that can be taken from the place.
-local function steps(place, goals, max_fall, stops_of, add)
+-- Calls add(origin, kind, cost, hull, options) for every step that can be taken from the place. It returns the place there.
+-- known(origin, hull) returns a place that is already there, or nil.
+local function steps(place, goals, max_fall, stops_of, known, add)
 	local origin, hull = place.origin, place.hull
+	local room = {} -- How far up the player can go from here with each hull. Negative if the hull doesn't fit.
 
-	-- Returns where the player lands, or nil if they can't land there.
-	local function land(from, lift, kind, extra, new_hull)
+	local function room_for(start, new_hull)
+		if not room[new_hull] then
+			local up = level.trace_solid(start, start + UP * DUCK_JUMP_HEIGHT, new_hull)
+			room[new_hull] = if up.start_solid then -1 else up.endpos.z - start.z
+		end
+		return room[new_hull]
+	end
+
+	-- What is special about a floor, or about a place that is already there. Most of them are found from many sides.
+	local function look_at(floor, new_hull)
+		local there = known(floor, new_hull)
+		local water, hurts
+		if there and math.abs(there.origin.z - floor.z) < 8 then
+			water = there.water
+		else
+			water = level.in_water(floor)
+		end
+		if there and vector.magnitude(there.origin - floor) < 1 then
+			hurts = there.hurts
+		else
+			hurts = level.hurts(floor, new_hull)
+		end
+		return water, hurts
+	end
+
+	-- Returns where the player lands, or nil if they can't or shouldn't land there. Index is the number of the direction, if
+	-- the player can also come back the same way.
+	local function land(from, lift, kind, extra, new_hull, index)
 		-- Going down slopes and stairs is common, so the fall is measured from the place and not from the lift.
 		local floor, bottom = safe_floor_under(from, lift + max_fall, new_hull)
 		local goal, point = goal_on(goals, from, bottom)
 		if goal then
-			add(point, kind, vector.magnitude(point - origin) + extra, new_hull, goal)
+			add(point, kind, vector.magnitude(point - origin) + extra, new_hull, { goal = goal })
 			return point
 		end
-		if not floor or level.hurts(floor) then
+		if not floor then
 			return nil
 		end
 		local across = vector.create(floor.x - origin.x, floor.y - origin.y, 0)
 		local distance = vector.magnitude(across)
 		if distance < 4 then
+			return nil
+		end
+		local water, hurts = look_at(floor, new_hull)
+		if hurts == "deadly" then
 			return nil
 		end
 		if kind == "walk" and origin.z - floor.z > STEP_HEIGHT * 2 then
@@ -200,36 +239,55 @@ local function steps(place, goals, max_fall, stops_of, add)
 		if new_hull == "duck" and kind ~= "duckjump" then
 			kind = "duck"
 			cost = distance * DUCK_COST
-		elseif level.in_water(floor) then
+		elseif water then
 			kind = "swim"
 			cost = distance * SWIM_COST
 		end
-		add(floor, kind, cost, new_hull)
+		if hurts then
+			cost += distance * HURT_LENGTH + (if place.hurts then 0 else HURT_COST)
+		end
+		local target = add(floor, kind, cost, new_hull, { water = water, hurts = hurts })
+		if hurts then
+			return nil -- It's better to jump over it.
+		end
+		if
+			index and target and not target.done and hull == "stand" and (kind == "walk" or kind == "swim") and not place.hurts
+			and vector.magnitude(target.origin - floor) < 0.5 and math.abs(floor.z - origin.z) <= STEP_HEIGHT
+		then
+			target.back = target.back or {}
+			target.back[OPPOSITE - index] = place
+		end
 		return floor
 	end
 
 	-- Moves up, across and down with one height and hull. Returns whether nothing was in the way, and the landing.
-	local function move(from, across, lift, kind, extra, new_hull)
+	local function move(from, across, lift, kind, extra, new_hull, index)
 		local start = from
 		if new_hull ~= hull then
 			-- The middle of the hull is lower while ducking.
 			start += UP * (if new_hull == "duck" then level.DUCK_HEIGHT - level.STAND_HEIGHT else level.STAND_HEIGHT - level.DUCK_HEIGHT)
-			if level.trace_solid(start, start, new_hull).start_solid then
+		end
+		local raised
+		if from == origin then
+			local height = room_for(start, new_hull)
+			if height < 0 then
 				return false
 			end
+			raised = start + UP * math.min(lift, height)
+		else
+			local up = level.trace_solid(start, start + UP * lift, new_hull)
+			if up.start_solid then
+				return false
+			end
+			raised = up.endpos
 		end
-		local up = level.trace_solid(start, start + UP * lift, new_hull)
-		if up.start_solid then
-			return false
-		end
-		local raised = up.endpos
 		local forward = level.trace(raised, raised + across, new_hull)
 		if forward.start_solid then
 			return false
 		end
 		local goal, point = goal_on(goals, raised, forward.endpos)
 		if goal then
-			add(point, kind, vector.magnitude(point - origin) + extra, new_hull, goal)
+			add(point, kind, vector.magnitude(point - origin) + extra, new_hull, { goal = goal })
 			return true, point
 		end
 		if forward.fraction < 1 then
@@ -244,18 +302,32 @@ local function steps(place, goals, max_fall, stops_of, add)
 			end
 			return false
 		end
-		return true, land(forward.endpos, raised.z - start.z, kind, extra, new_hull)
+		return true, land(forward.endpos, raised.z - start.z, kind, extra, new_hull, index)
 	end
 
 	local blocked = false
-	for _, direction in DIRECTIONS do
+	for index, direction in DIRECTIONS do
 		local across = direction * STEP
-		local clear, landed = move(origin, across, STEP_HEIGHT, "walk", 0, "stand")
+		local clear, landed
+		local back = place.back and place.back[index]
+		if back then
+			-- The player came from there.
+			clear, landed = true, back.origin
+			local water = back.water
+			add(landed, if water then "swim" else "walk", vector.magnitude(across) * (if water then SWIM_COST else 1), "stand", {})
+		else
+			clear, landed = move(origin, across, STEP_HEIGHT, "walk", 0, "stand", index)
+		end
 		blocked = blocked or not clear
 
+		local straight = direction.x == 0 or direction.y == 0
 		if not clear then
-			local straight = direction.x == 0 or direction.y == 0
-			if straight and level.trace(origin, origin + across * 1.5, "point").fraction == 1 then
+			-- Whether there's nothing in front of the player's knees, also when moving a bit to the side.
+			local knees = origin - UP * ((if hull == "duck" then level.DUCK_HEIGHT else level.STAND_HEIGHT) - KNEE_HEIGHT)
+			local function open(offset)
+				return level.trace(knees + offset, knees + offset + across * 1.5, "point").fraction == 1
+			end
+			if straight and open(vector.zero) then
 				-- Low places have no room for lifting the player over steps.
 				clear, landed = move(origin, across, 1, "walk", 0, "stand")
 				if not clear then
@@ -263,9 +335,17 @@ local function steps(place, goals, max_fall, stops_of, add)
 				end
 				-- There may be a narrow opening that this place isn't exactly in front of.
 				local side = vector.create(direction.y, direction.x, 0)
+				local open_sides = {}
 				for _, offset in { 6, -6, 12, -12, 18, -18 } do
 					if clear then
 						break
+					end
+					local sign = math.sign(offset)
+					if open_sides[sign] == nil then
+						open_sides[sign] = open(side * (sign * (level.HALF_WIDTH - 1)))
+					end
+					if not open_sides[sign] then
+						continue
 					end
 					local moved = level.trace(origin, origin + side * offset, hull)
 					if moved.fraction == 1 then
@@ -279,37 +359,39 @@ local function steps(place, goals, max_fall, stops_of, add)
 			if not clear then
 				clear, landed = move(origin, across, JUMP_HEIGHT, "jump", JUMP_COST, "stand")
 			end
-			if not clear then
+			-- Next to walls the rest is a lot of work, and it finds nearly the same places as the straight directions.
+			if not clear and (straight or hull == "duck") then
 				clear, landed = move(origin, across, STEP_HEIGHT, "duck", 0, "duck")
 			end
 			if not clear and hull == "stand" then
 				clear, landed = move(origin, across, DUCK_JUMP_HEIGHT, "duckjump", DUCK_JUMP_COST, "stand")
-				if not clear then
+				if not clear and straight then
 					-- Through a window.
 					clear, landed = move(origin, across, DUCK_JUMP_HEIGHT, "duckjump", DUCK_JUMP_COST, "duck")
 				end
-				if not clear then
+				if not clear and straight then
 					clear, landed = move(origin, across, WINDOW_HEIGHT, "duckjump", DUCK_JUMP_COST, "duck")
 				end
 			end
 		end
 
-		-- Jump over the hole, or from a high place to another.
-		local hole = clear and (not landed or place.origin.z - landed.z > STEP_HEIGHT * 2)
+		-- Jump over the hole or something that hurts, or from a high place to another.
+		local hole = clear and (not landed or origin.z - landed.z > STEP_HEIGHT * 2) and not place.hurts
 		if hole and hull == "stand" then
-			local up = level.trace_solid(origin, origin + UP * JUMP_HEIGHT, "stand").endpos
+			local up = origin + UP * math.clamp(room_for(origin, "stand"), 0, JUMP_HEIGHT)
 			local length = vector.magnitude(across)
 			for distance = length * 2, GAP, length do
 				local over = up + direction * (STEP * distance / length)
-				if level.trace(up, over, "stand").fraction < 1 then
+				if level.trace(up, over, "stand").fraction < 1 or level.hurts(over, "stand") then
 					break
 				end
 				local floor = floor_under(over, up.z - origin.z + STEP_HEIGHT, "stand")
 				if floor then
-					if not level.hurts(floor) then
-						add(floor, "gap", distance + GAP_COST, "stand")
+					local water, hurts = look_at(floor, "stand")
+					if not hurts then
+						add(floor, "gap", distance + GAP_COST, "stand", { water = water })
+						break
 					end
-					break
 				end
 			end
 		end
@@ -343,7 +425,9 @@ local function steps(place, goals, max_fall, stops_of, add)
 			for _, floor in floors.list do
 				local height = math.abs(floor.z - origin.z)
 				if height > STEP_HEIGHT then
-					add(floor, "ladder", height * LADDER_COST + vector.magnitude(hold - origin) + 48, "stand")
+					add(floor, "ladder", height * LADDER_COST + vector.magnitude(hold - origin) + 48, "stand", {
+						via = { hold, vector.create(hold.x, hold.y, floor.z) },
+					})
 				end
 			end
 		end
@@ -354,11 +438,13 @@ local function steps(place, goals, max_fall, stops_of, add)
 		while surface < origin.z + 1024 and level.in_water(vector.create(origin.x, origin.y, surface)) do
 			surface += STEP
 		end
-		local top = level.trace_solid(origin, vector.create(origin.x, origin.y, surface + level.STAND_HEIGHT), "stand").endpos.z
+		local top = level.trace_solid(origin, vector.create(origin.x, origin.y, surface + level.STAND_HEIGHT + WATER_JUMP), "stand").endpos.z
 		if top > origin.z + STEP_HEIGHT then
 			for _, floor in floors_beside(origin.x, origin.y, origin.z + STEP_HEIGHT, top, 48, 48) do
 				if floor.z > origin.z + STEP_HEIGHT then
-					add(floor, "swim", (floor.z - origin.z) * SWIM_COST + 48, "stand")
+					add(floor, "swim", (floor.z - origin.z) * SWIM_COST + 48, "stand", {
+						via = { vector.create(origin.x, origin.y, floor.z) },
+					})
 				end
 			end
 		end
@@ -372,19 +458,19 @@ local function steps(place, goals, max_fall, stops_of, add)
 		local depth = origin.z - floor.z
 		local goal, point = goal_on(goals, origin, floor)
 		if goal then
-			add(point, "break", origin.z - point.z + BREAK_COST, hull, goal)
-		elseif depth > 4 and below.fraction < 1 and below.normal.z >= MIN_FLOOR and not level.hurts(floor)
+			add(point, "break", origin.z - point.z + BREAK_COST, hull, { goal = goal })
+		elseif depth > 4 and below.fraction < 1 and below.normal.z >= MIN_FLOOR and level.hurts(floor, hull) ~= "deadly"
 			and (depth < max_fall or level.soft(floor, hull)) then
-			add(floor, "break", depth + BREAK_COST, hull)
+			add(floor, "break", depth + BREAK_COST, hull, {})
 		end
 	end
 
-	stops_of(origin, function(stop, height, goal)
-		add(stop, "ride", height * RIDE_COST + WAIT_COST, "stand", goal)
+	stops_of(origin, function(stop, height, goal, via)
+		add(stop, "ride", height * RIDE_COST + WAIT_COST, "stand", { goal = goal, via = via })
 	end)
 end
 
--- Where elevators and other things that move can take the player. Returns a function that calls add(stop, height, goal)
+-- Where elevators and other things that move can take the player. Returns a function that calls add(stop, height, goal, via)
 -- for every place that can be reached from the origin with one of them.
 local function find_stops(goals)
 	local movers = level.movers()
@@ -400,7 +486,12 @@ local function find_stops(goals)
 			return nil
 		end
 		local down = level.trace(start, start - UP * DEEP, "stand", true, entity)
-		local stops = floors_beside(x, y, down.endpos.z, up.endpos.z, (max.x - min.x) / 2 + 40, (max.y - min.y) / 2 + 40, entity)
+		local bottom, top = down.endpos.z, up.endpos.z
+		if mover.low then
+			bottom = math.max(bottom, min.z + mover.low)
+			top = math.min(top, max.z + mover.high + level.STAND_HEIGHT + JUMP_HEIGHT)
+		end
+		local stops = floors_beside(x, y, bottom, top, (max.x - min.x) / 2 + 40, (max.y - min.y) / 2 + 40, entity)
 		-- The exit can also be in the way of the elevator.
 		for _, goal in goals do
 			local half = vector.create((max.x - min.x) / 2, (max.y - min.y) / 2, 0)
@@ -423,14 +514,21 @@ local function find_stops(goals)
 				for _, stop in ipairs(stops) do
 					near = near or (math.abs(stop.z - origin.z) < SAME_HEIGHT and vector.magnitude(stop - origin) < 160)
 				end
-				if near then
+				-- Get on it, but not through a wall.
+				local side = level.HALF_WIDTH
+				local on = vector.create(math.clamp(origin.x, min.x + side, max.x - side), math.clamp(origin.y, min.y + side, max.y - side), origin.z)
+				local lift = UP * STEP_HEIGHT
+				if near and level.trace(origin + lift, on + lift, "stand", false, mover.entity).fraction == 1 then
+					local function ride(stop, goal)
+						add(stop, math.abs(stop.z - origin.z), goal, { on, vector.create(on.x, on.y, stop.z) })
+					end
 					for _, stop in ipairs(stops) do
 						if math.abs(stop.z - origin.z) >= SAME_HEIGHT then
-							add(stop, math.abs(stop.z - origin.z))
+							ride(stop)
 						end
 					end
 					if stops.goal then
-						add(stops.point, math.abs(stops.point.z - origin.z), stops.goal)
+						ride(stops.point, stops.goal)
 					end
 				end
 			end
@@ -439,10 +537,15 @@ local function find_stops(goals)
 end
 
 -- One table for all steps into a place needs much less memory than a table for each of them.
-local function step_into(place, from, kind, cost)
+-- The points between the places are only needed for steps that don't go straight.
+local function step_into(place, from, kind, cost, via)
 	local into = place.into
 	local count = #into
 	into[count + 1], into[count + 2], into[count + 3] = from, kind, cost
+	if via then
+		from.via = from.via or {}
+		from.via[place] = via
+	end
 end
 
 -- Finds the way from the start to the nearest of the goals. Returns nil if the start isn't in a place that the
@@ -459,6 +562,10 @@ function way.find(start, goals, max_fall, pause)
 			nearest = math.min(nearest, vector.magnitude(goal.center - origin))
 		end
 		return nearest
+	end
+
+	local function known(origin, hull)
+		return find(cells, origin, hull)
 	end
 
 	local function new_place(origin, hull, cost, goal)
@@ -500,21 +607,23 @@ function way.find(start, goals, max_fall, pause)
 		end
 		if not place.done and not place.goal then
 			place.done = true
-			steps(place, goals, max_fall, stops_of, function(origin, kind, cost, new_hull, goal)
+			steps(place, goals, max_fall, stops_of, known, function(origin, kind, cost, new_hull, options)
 				local total = place.cost + cost
-				local target = not goal and find(cells, origin, new_hull)
+				local goal = options.goal
+				local target = not goal and known(origin, new_hull)
 				if target == place then
-					return
+					return nil
 				end
 				if not target then
 					target = new_place(origin, new_hull, total, goal)
+					target.water, target.hurts = options.water, options.hurts
 				elseif total < target.cost and not target.done then
 					target.cost = total
 				elseif total >= target.cost or target.done then
-					step_into(target, place, kind, cost)
-					return
+					step_into(target, place, kind, cost, options.via)
+					return target
 				end
-				step_into(target, place, kind, cost)
+				step_into(target, place, kind, cost, options.via)
 				if goal then
 					if total < best_value then
 						best_value, reached = total, goal
@@ -522,7 +631,9 @@ function way.find(start, goals, max_fall, pause)
 				else
 					push(heap, total + target.guess, target)
 				end
+				return target
 			end)
+			place.back = nil
 			pause()
 		end
 	end

@@ -10,6 +10,8 @@ Draws the fastest bunnyhops it can find through the level: where to jump, which 
 4. If it goes the wrong way, go to a place that the route should go through and run `bxt_route_checkpoint_add`. Add the checkpoints in the order of the run.
 5. Load a save from the beginning, or run `bxt_route_restart`, and follow the route.
 
+For the best results use a `BunnymodXT-Plugin.dll` with plugin API 4. Older ones work too, but then the calculation takes longer, and the route goes over electric rails and other things that hurt less than `bxt_route_max_damage`.
+
 It works with `sv_cheats 0`. It only shows the route and doesn't move the player. It needs your own server, so it shows nothing in demos or on other people's servers.
 
 When you update the plugin, keep `settings.json` in its folder. It has your checkpoints and settings.
@@ -25,7 +27,18 @@ When you update the plugin, keep `settings.json` in its folder. It has your chec
 | Gray line | The rest of the route. |
 | Yellow box with a number | A checkpoint that you haven't reached yet. |
 
-The text on the left side shows how long the rest of the route takes and how many jumps it has. If you go more than 96 units away from the route, or jump at a speed that is over 20% different, a new route is calculated from where you are.
+The text on the left side shows how long the rest of the route takes and how many jumps it has. If you go more than 96 units away from the route, or jump at a speed that is over 20% different, a new route is calculated from where you are. When you load a save, the way through the level is remembered, so it's faster.
+
+### With the strafe guide
+
+If [strafe-guide](../strafe-guide) 0.4 is loaded too, arrows next to its bar show which way to strafe now:
+
+```
+<<<  [    o    |         ]        strafe left
+     [         |    o    ]  >     strafe right, and it's almost time to change to left
+```
+
+Each arrow is 0.1 seconds, up to 5. They are green when you strafe that way, yellow when you don't, and white when you aren't strafing. `bxt_hud_strafe_guide_route 0` hides them. This needs plugin API 4.
 
 ## Commands
 
@@ -45,11 +58,12 @@ The text on the left side shows how long the rest of the route takes and how man
 | `bxt_route_find_exit` | `1` | `0` ends the route at the last checkpoint, instead of the exit. |
 | `bxt_route_strafe_quality` | `60` | How much speed you gain in the air, in percent of what is possible. `100` is a perfect strafe like in a TAS. `60` is a good jump of a record run. [strafe-guide](../strafe-guide) shows yours. |
 | `bxt_route_ground_frames` | `0.7` | How many frames too long you stay on the ground at each jump, on average. `0` is right for autojump. |
-| `bxt_route_strafes` | `3` | How many strafes you do in a jump. It only changes the colors of the line. |
+| `bxt_route_strafes` | `3` | How many strafes you do in a jump. It only changes the colors of the line and the arrows of the strafe guide. |
 | `bxt_route_jumps` | `5` | How many jumps are shown in color. |
 | `bxt_route_speeds` | `1` | `0` hides the speeds at the jumps. |
-| `bxt_route_max_damage` | `30` | How much health a fall can take, or a dangerous place such as electric rails. |
-| `bxt_route_traces` | `400` | How much is calculated in each frame. Lower it if the game stutters during the calculation. |
+| `bxt_route_max_damage` | `30` | How much health a fall can take, or a dangerous place such as electric rails. The route never goes through places that hurt more. It goes through the ones that hurt less only when the other ways are much longer. |
+| `bxt_route_time` | `5` | How many milliseconds of each frame the calculation can take. Lower it if the game stutters during the calculation, or raise it to get the route sooner. |
+| `bxt_route_traces` | `400` | The same as a number of traces, for a `BunnymodXT-Plugin.dll` that is older than plugin API 4. |
 | `bxt_hud_route` | `1` | `0` hides the text. |
 | `bxt_hud_route_offset`, `bxt_hud_route_anchor` | `""`, `"0 0.5"` | Where the text is, like the ones of the Bunnymod XT HUD. |
 

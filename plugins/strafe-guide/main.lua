@@ -10,6 +10,8 @@ local strafe_offset = bxt.cvar("bxt_hud_strafe_guide_offset", "")
 local strafe_anchor = bxt.cvar("bxt_hud_strafe_guide_anchor", "0.5 0.5")
 local strafe_good = bxt.cvar("bxt_hud_strafe_guide_good", "70")
 
+local route_enabled = bxt.cvar("bxt_hud_strafe_guide_route", "1")
+
 local jump_enabled = bxt.cvar("bxt_hud_jump_guide", "1")
 local jump_offset = bxt.cvar("bxt_hud_jump_guide_offset", "")
 local jump_anchor = bxt.cvar("bxt_hud_jump_guide_anchor", "0.5 0.5")
@@ -51,7 +53,7 @@ local MAX_PRESS_TIME = 0.05 -- Longer presses than this are from a key, not from
 local MAX_IGNORED = 0.25 -- The part of the presses that can be ignored before the scroll is too fast.
 local SCROLL_SHOW_TIME = 2
 
-local GREEN, YELLOW, RED = { 80, 255, 80 }, { 255, 210, 0 }, { 255, 80, 80 }
+local GREEN, YELLOW, RED, WHITE = { 80, 255, 80 }, { 255, 210, 0 }, { 255, 80, 80 }, { 230, 230, 230 }
 
 local last -- The player after the previous move.
 local frame = 0
@@ -461,6 +463,27 @@ local function draw_centered(hud, x, y, text, color)
 	end
 end
 
+-- The bhop-route plugin tells which way to strafe next. The arrows point there, and there are fewer of them when it's
+-- almost time to strafe to the other side.
+local function draw_route(hud, x, y, width)
+	local text = route_enabled:bool() and bxt.shared and bxt.shared("bhop-route")
+	local side, left = string.match(text or "", "^(%S+) (%S+)$")
+	side, left = tonumber(side or ""), tonumber(left or "")
+	if not side or not left then
+		return
+	end
+	local count = math.clamp(math.ceil(left * 10), 1, 5)
+	local color = if not strafe then WHITE elseif strafe.direction == side then GREEN else YELLOW
+	local arrows = string.rep(if side > 0 then "<" else ">", count)
+	local distance = width + hud:text_width("]  ")
+	if side > 0 then
+		x -= distance + hud:text_width(arrows)
+	else
+		x += distance
+	end
+	hud:text(x, y, arrows, color[1], color[2], color[3])
+end
+
 local function visible(result, time, duration)
 	return result and time >= result.time and time - result.time <= duration
 end
@@ -491,12 +514,16 @@ bxt.on("hud", function(hud)
 		draw_map_stats(hud, time)
 	end
 
+	local width = hud.width // 12
+	if strafe_enabled:bool() then
+		local x, y = hud:place(0, hud.line_height * 3, strafe_offset:string(), strafe_anchor:string())
+		draw_route(hud, x, y + hud.line_height, width)
+	end
 	if strafe_enabled:bool() and visible(strafe_result, time, STRAFE_SHOW_TIME) then
 		local x, y = hud:place(0, hud.line_height * 3, strafe_offset:string(), strafe_anchor:string())
 		draw_centered(hud, x, y, strafe_result.text, strafe_result.color)
 
 		-- The mark is left of the line when turning too slow and right of it when too fast. The ends are 10 degrees.
-		local width = hud.width // 12
 		y += hud.line_height
 		draw_centered(hud, x - width, y, "[", GREEN)
 		draw_centered(hud, x, y, "|", GREEN)

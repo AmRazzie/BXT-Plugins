@@ -15,7 +15,8 @@ local strafes = bxt.cvar("bxt_route_strafes", "3")
 local shown_jumps = bxt.cvar("bxt_route_jumps", "5")
 local show_speeds = bxt.cvar("bxt_route_speeds", "1")
 local max_damage = bxt.cvar("bxt_route_max_damage", "30")
-local traces_per_frame = bxt.cvar("bxt_route_traces", "400")
+local milliseconds = bxt.cvar("bxt_route_time", "5")
+local traces_per_frame = bxt.cvar("bxt_route_traces", "400") -- Only used before API 4, which has a clock.
 
 local hud_enabled = bxt.cvar("bxt_hud_route", "1")
 local hud_offset = bxt.cvar("bxt_hud_route_offset", "")
@@ -31,6 +32,10 @@ local FEET = vector.create(0, 0, 34) -- The route is drawn just above the floor.
 local MAX_DISTANCE = 96 -- Farther than this from the route, a new one is calculated.
 local MAX_SPEED_DIFFERENCE = 0.2 -- The same for the speed when jumping, compared with the speed of the route.
 local MIN_TIME_BETWEEN = 0.5
+local MIN_TIMED_FRAMES = 5
+local GUIDE_TIME = 0.5 -- How many seconds ahead the strafe guide shows the strafes.
+local MIN_GUIDE_SPEED = 50
+local MAX_ANGLE = math.rad(30)
 local MAX_PLACES = 30000 -- The checkpoints after this many places wait until the player is closer to them.
 
 local LEFT, RIGHT, GROUND = { 60, 150, 255 }, { 255, 140, 0 }, { 230, 230, 230 }
@@ -49,12 +54,14 @@ local chosen_exit -- Set by bxt_route_next_exit.
 
 local ways = {} -- By the name of the goal.
 local route, lines, position
-local job, job_limit, job_started
+local job, job_started
+local job_limit -- A time of the clock, or a number of traces without a clock.
 local job_origin = vector.zero -- Where the player was when it started.
 local message
 local was_on_ground
 local last_time = 0
 local frame_time
+local timed_frames = 0 -- How many frames it is an average of.
 
 local function has(flags, flag)
 	return bit32.band(flags or 0, flag) ~= 0
@@ -71,6 +78,15 @@ end
 local function forget_ways()
 	ways = {}
 	forget_route()
+end
+
+-- What a way depends on. If it's the same after loading a save, the way can be used again.
+local function describe(boxes, move)
+	local parts = { `{level.state()} {move.max_fall // 1}` }
+	for _, box in boxes do
+		table.insert(parts, `{box.min} {box.max}`)
+	end
+	return table.concat(parts, " ")
 end
 
 -- Checkpoints are saved as "x y z, x y z" in a variable for each map.
@@ -174,8 +190,16 @@ local function movement(player)
 end
 
 local function pause()
-	if level.traces > job_limit then
+	if (if bxt.clock then bxt.clock() else level.traces) > job_limit then
 		coroutine.yield()
+	end
+end
+
+local function set_job_limit()
+	if bxt.clock then
+		job_limit = bxt.clock() + math.clamp(milliseconds:number(), 0.5, 100) / 1000
+	else
+		job_limit = level.traces + math.clamp(traces_per_frame:number(), 50, 5000)
 	end
 end
 
@@ -261,7 +285,8 @@ local function calculate(start, move)
 	for i, name in names do
 		local from = if i == 1 then start.landing else boxes[i - 1][1].center
 		local map = ways[name]
-		if map and i == 1 and not way.at(map, start.landing) then
+		local description = describe(boxes[i], move)
+		if map and (map.description ~= description or (i == 1 and not way.at(map, start.landing))) then
 			map = nil
 		end
 		if not map then
@@ -279,6 +304,7 @@ local function calculate(start, move)
 				blocked = name
 				break
 			end
+			map.description = description
 			ways[name] = map
 		end
 		-- The jumps have to go through the same walls as the way.
@@ -319,14 +345,14 @@ local function start_job(player, time)
 	}
 	job = coroutine.create(calculate)
 	job_started = time
-	job_limit = level.traces + math.clamp(traces_per_frame:number(), 50, 5000)
+	set_job_limit()
 	return coroutine.resume(job, start, movement(player))
 end
 
 local function run_job(player, time)
 	local ok, problem
 	if job then
-		job_limit = level.traces + math.clamp(traces_per_frame:number(), 50, 5000)
+		set_job_limit()
 		ok, problem = coroutine.resume(job)
 	else
 		ok, problem = start_job(player, time)
@@ -394,7 +420,7 @@ local function update_position(origin)
 	return nearest
 end
 
-bxt.on("frame", function()
+local function update()
 	if not enabled:bool() then
 		if route or job then
 			forget_route()
@@ -417,8 +443,9 @@ bxt.on("frame", function()
 	if elapsed < 0 then
 		update_history(time)
 		job, job_started = nil, nil
-	elseif elapsed > 0 and elapsed < 0.1 then
-		frame_time = if frame_time then frame_time + (elapsed - frame_time) * 0.05 else elapsed
+	elseif elapsed > 0 and elapsed < 0.1 and not job then -- The calculation can make the frames longer.
+		timed_frames += 1
+		frame_time = if frame_time then frame_time + (elapsed - frame_time) * math.max(0.05, 1 / timed_frames) else elapsed
 	end
 
 	local origin = player.origin
@@ -445,12 +472,67 @@ bxt.on("frame", function()
 			-- If it didn't work, it may work from another place, or when something in the level has changed.
 			wanted = not message or elapsed_since > 2 or vector.magnitude(origin - job_origin) > 48
 		end
-		if wanted and elapsed_since >= MIN_TIME_BETWEEN then
+		if wanted and elapsed_since >= MIN_TIME_BETWEEN and timed_frames >= MIN_TIMED_FRAMES then
 			job_origin = origin
 			run_job(player, time)
 		end
 	end
 	was_on_ground = on_ground
+end
+
+-- Which way to strafe now, 1 for left and -1 for right, and for how many seconds. Returns nil when there's no strafe soon.
+local function next_strafe(player)
+	local velocity = player.velocity
+	if velocity.x ^ 2 + velocity.y ^ 2 < MIN_GUIDE_SPEED ^ 2 then
+		return nil
+	end
+	local points = route.points
+	local now = if position > 0 then points[position].time else 0
+	local side, ahead
+	local left = GUIDE_TIME
+	for i = position + 1, #points do
+		local point = points[i]
+		local time = point.time - now
+		if point.side ~= 0 then
+			if side and point.side ~= side then
+				left = time
+				break
+			end
+			side = point.side
+		end
+		if time > GUIDE_TIME then
+			break
+		end
+		if time > 0.3 then
+			ahead = ahead or point.pos
+		end
+	end
+	if not side then
+		return nil
+	end
+	if ahead then
+		-- Far from the direction of the route, getting back to it is more important.
+		local offset = ahead - player.origin
+		local angle = math.atan2(offset.y, offset.x) - math.atan2(velocity.y, velocity.x)
+		angle = math.atan2(math.sin(angle), math.cos(angle))
+		if math.abs(angle) > MAX_ANGLE then
+			return math.sign(angle), GUIDE_TIME
+		end
+	end
+	return side, left
+end
+
+bxt.on("frame", function()
+	update()
+	-- The strafe guide shows this, if it's loaded.
+	if bxt.share then
+		local player = if enabled:bool() and route then bxt.player_entity() else nil
+		local side, left
+		if player and player.health > 0 then
+			side, left = next_strafe(player)
+		end
+		bxt.share(side and string.format("%d %.2f", side, left))
+	end
 end)
 
 local function make_lines()
@@ -572,7 +654,7 @@ end)
 
 bxt.on("map", function()
 	-- The entities of the old map are gone. The time tells later if this is a save.
-	forget_ways()
+	forget_route()
 	was_on_ground, job_started = nil, nil
 end)
 
