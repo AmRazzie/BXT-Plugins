@@ -2,8 +2,9 @@
 
 #include <cstdint>
 
-// How the plugin talks to video-encoder.exe. The messages go to its input. It answers with one line of text when it's ready:
-// "ok " and the name of the encoder. When the file is finished, there's another line with "ok". Or it tells what went wrong. It can also answer that in between, and closes.
+// How the plugin talks to video-encoder.exe. The messages go to its input. It answers with one line of text when it's
+// ready, "ok " and the name of the encoder, and with "ok" when the file is finished. If something goes wrong, it answers
+// with what it was and closes. ENCODER.md also explains this.
 namespace camera
 {
 	enum class MessageType : uint32_t

@@ -1,12 +1,54 @@
 # Camera
 
-Place a camera anywhere in the level, and see what happens there in a corner of your screen while you play. It also shows monsters and objects that are too far away for the game to normally send them to you.
+Place a camera anywhere in the level and see what happens there in a corner of your screen while you play. You can fly it around, save its places, use it in demos, and record its view to a video. It also shows monsters and objects that are too far away for the game to normally send them to you.
 
-Copy this folder to `bxt_plugins` next to the Bunnymod XT library and run `bxt_plugins_enable 1`. It works with `sv_cheats 0`, and needs a Bunnymod XT library with plugin API 3.
+- [Installing](#installing)
+- [Getting started](#getting-started)
+- [Commands](#commands)
+- [Settings](#settings)
+- [Using the camera](#using-the-camera)
+- [Recording videos](#recording-videos)
+- [Demos](#demos)
+- [Problems](#problems)
+- [Limits](#limits)
+- [What the plugin does on your computer](#what-the-plugin-does-on-your-computer)
 
-If you have the older camera with a `main.lua`, delete that file. A plugin can't have both.
+[The video encoder](ENCODER.md) has its own page, about `video-encoder.exe` and how the videos are made.
+
+## Installing
+
+1. Copy the whole `camera` folder to `bxt_plugins`, next to `BunnymodXT-Plugin.dll`.
+2. Run `bxt_plugins_enable 1` in the console.
+
+The plugin is made for versions 3248, 4554 and 6153 of the game, and works with `sv_cheats 0`. It needs a library with plugin API 3.
+
+| File | What it is |
+| --- | --- |
+| `plugin.dll` | The camera. |
+| `video-encoder.exe` | Makes the videos. It only runs while you record. |
+| `plugin.json` | The name and version of the plugin. |
+| `README.md`, `ENCODER.md` | These pages. |
+
+To update, run `bxt_plugin_unload camera`, copy the new files over the old ones, and run `bxt_plugin_load camera`. Keep `cameras.txt` and `videos`, which are yours. If you have the very old camera with a `main.lua`, delete that file, because a plugin can't have both.
+
+## Getting started
+
+1. Stand where the camera should be, look where it should look, and run `bxt_camera_place`.
+2. Walk away. The camera's view stays in the corner.
+3. Run `bxt_camera_record` to start a video, and again to stop.
+
+Some keys that are useful:
+
+```
+bind c "bxt_camera_place"
+bind v "bxt_camera_control"
+bind KP_PLUS "bxt_camera_zoom_in"
+bind KP_MINUS "bxt_camera_zoom_out"
+```
 
 ## Commands
+
+### Placing and viewing
 
 | Command | What it does |
 | --- | --- |
@@ -18,67 +60,90 @@ If you have the older camera with a `main.lua`, delete that file. A plugin can't
 | `bxt_camera_zoom_in`, `bxt_camera_zoom_out` | Zooms in and out by one step. |
 | `bxt_camera_save <name>` | Saves the camera's position, angles and zoom. Saving with the same name again replaces it. |
 | `bxt_camera_load <name>` | Puts the camera where it was saved. Without a name, it lists the saved cameras of the map. |
-| `bxt_camera_demo_pause` | Pauses a demo while it plays, or continues it. |
-| `bxt_camera_demo_forward [seconds]`, `bxt_camera_demo_back [seconds]` | Goes forward or back in a demo, by 5 seconds without a number. |
+| `bxt_camera_status` | Prints what the camera did in the last frame. It helps to find out why something doesn't work. |
+
+### Videos and demos
+
+| Command | What it does |
+| --- | --- |
 | `bxt_camera_record [name]` | Records the camera's view to a video. Use it again to stop. |
+| `bxt_camera_demo_pause` | Pauses a demo while it plays, or continues it. |
+| `bxt_camera_demo_forward [seconds]` | Goes forward in a demo, by 5 seconds without a number. |
+| `bxt_camera_demo_back [seconds]` | Goes back in a demo, by 5 seconds without a number. |
+
+## Settings
+
+### The picture
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `bxt_camera` | `1` | `0` hides the picture but keeps the camera. |
+| `bxt_camera_size` | `0.3` | Size of the picture, as a part of the screen from `0.05` to `1`. |
+| `bxt_camera_position` | `topleft` | `topleft`, `topright`, `bottomleft` or `bottomright`. |
+| `bxt_camera_fov` | `90` | Field of view of the camera, from `10` to `150`. |
+| `bxt_camera_fov_step` | `5` | How much one step of zooming changes `bxt_camera_fov`. |
+| `bxt_camera_player` | `1` | Whether the camera shows you. |
+| `bxt_camera_far_entities` | `1` | Whether the camera shows entities, such as monsters and doors, outside the area you could see from your position. |
+| `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
+
+### Recording
+
+These are read when a recording starts. [The video encoder](ENCODER.md) explains the last five in detail.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `bxt_camera_record_sound` | `1` | `0` records videos without sound. |
+| `bxt_camera_record_fps` | `60` | Frames in a second of the video, from `10` to `240`. |
+| `bxt_camera_record_height` | `0` | Makes the video smaller than the game's window, such as `1080` or `720`. `0` is the size of the window, and the video never gets bigger than that. |
+| `bxt_camera_record_encoder` | `auto` | What makes the video: `auto`, `nvenc`, `gpu` or `cpu`. `auto` tries an NVIDIA graphics card, then another one, and then the processor. |
+| `bxt_camera_record_codec` | `h264` | `h264` plays everywhere. `h265` looks better at the same size, but doesn't play in every program. |
+| `bxt_camera_record_bitrate` | `20` | Size of the video in megabits in a second, from `1` to `200`. More looks better. |
+| `bxt_camera_record_quality` | `0` | `1` to `100` keeps the same quality all the time, instead of using the bitrate. |
+
+### Demos
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `bxt_camera_demo_everything` | `0` | `1` puts everything in the level into the demos you record, not only what is near you. |
+
+## Using the camera
 
 Every map has its own camera. It stays when you load a save or come back to the map, until you close the game or reload the plugin. Save it to keep it for longer.
 
 ### Controlling the camera
 
-Use your normal keys and mouse: the movement keys fly where the camera looks, jump goes up, duck goes down, and the walk key slows down. The camera goes through walls. The player stands still in the meantime, and keeps ducking if they were ducking before, but monsters can still attack them. It also stops when you load a save, change the map, or hide or remove the camera.
+With `bxt_camera_control`, you use your normal keys and mouse: the movement keys fly where the camera looks, jump goes up, duck goes down, and the walk key slows down. The camera goes through walls. A bigger picture makes it easier, for example `bxt_camera_size 1` or `bxt_camera_switch`.
 
-A bigger picture makes it easier, for example `bxt_camera_size 1`.
-
-### Zooming
-
-One press of a key is one step:
-
-```
-bind KP_PLUS "bxt_camera_zoom_in"
-bind KP_MINUS "bxt_camera_zoom_out"
-```
+The player stands still in the meantime, and keeps ducking if they were ducking before, but monsters can still attack them. You control the player again when you load a save, change the map, or hide or remove the camera.
 
 ### Saved cameras
 
-The cameras are in `cameras.txt` in the plugin's folder, which is made when you save the first one, one on each line, so you can also edit, delete and share them. Keep the file when you update the plugin. Every map has its own names, so you can use the same name on many maps.
+The saved cameras are in `cameras.txt` in the plugin's folder, one on each line, so you can also edit, delete and share them. The plugin makes the file when you save the first one. Every map has its own names, so you can use the same name on many maps.
 
-### Recording
+## Recording videos
 
 The videos are MP4 files in the `videos` folder of the plugin. Without a name, they get the map and the time. They only have the camera's view, in the full size of the game's window, however small the picture in the corner is. With `bxt_camera 0` you can record without the picture on your screen.
 
-- The sound is what the camera would hear: sounds near it are loud, and sounds near you are quiet if you are far away. What you hear yourself doesn't change. The videos don't have music, the voice of your suit, the sounds of menus, or effects such as echo. `bxt_camera_record_sound 0` records without sound.
-- The video follows the time in the game. It waits in the menu, while the game loads, and on maps without a camera.
-- While recording, the picture in the corner changes as often as the video, so `bxt_camera_record_fps 30` is easier for a slow computer.
-- Changing the size of the game's window stops the recording. If the game closes or crashes, the video has everything until then.
-- It also works while you play a demo. For a perfectly smooth video, set `host_framerate` to the length of a frame, such as `0.016667` for 60 frames in a second, and set it back to `0` after. See below for what a demo has.
-- `video-encoder.exe` in the folder of the plugin makes the videos, because the game doesn't have enough memory for big ones. It only runs while you record.
-- The graphics card makes the video if it can, and otherwise the processor. The console shows which one was used, and why if it wasn't the graphics card. See below for choosing one.
-- Recording needs Windows with Media Foundation. The N versions of Windows need the Media Feature Pack for it.
-
-#### Choosing how the video is made
-
-| Variable | Values |
-| --- | --- |
-| `bxt_camera_record_encoder` | `auto` uses the graphics card, with an NVIDIA one first, and otherwise the processor.<br>`nvenc` only uses an NVIDIA graphics card (NVENC), and `gpu` any graphics card. If that isn't possible, there's no video and the console tells why.<br>`cpu` only uses the processor. |
-| `bxt_camera_record_codec` | `h264` plays everywhere. `h265` looks better at the same size, but not every program plays it, and Windows may need the HEVC Video Extensions from its store. |
-| `bxt_camera_record_quality` | From `1` to `100`, the video always has this quality, and the file gets as big as it needs to. With `0`, the size comes from `bxt_camera_record_bitrate`. |
-| `bxt_camera_record_height` | Makes the video smaller than the game's window, such as `1080` or `720`. `0` is the size of the window, and the video never gets bigger than that. |
-
-For example, this is good for editing the video later:
+When a recording starts, the console shows the size, the codec and what makes the video, for example:
 
 ```
-bxt_camera_record_encoder nvenc
-bxt_camera_record_quality 80
+The video is 2560x1440, H.264, made by NVIDIA H.264 Encoder MFT.
 ```
 
-The settings are read when a recording starts. NVENC is used through the encoder that NVIDIA's driver adds to Windows, so there's nothing else to install.
+- **Sound:** The video has what the camera would hear. Sounds near it are loud, and sounds near you are quiet if you are far away. What you hear yourself doesn't change. The videos don't have music, the voice of your suit, the sounds of menus, or effects such as echo.
+- **Time:** The video follows the time in the game. It waits in the menu, while the game loads, and on maps without a camera.
+- **Speed:** While recording, the picture in the corner changes as often as the video, so `bxt_camera_record_fps 30` is easier for a slow computer.
+- **Window:** Changing the size of the game's window stops the recording.
+- **Crashes:** If the game closes or crashes, the video has everything until then.
+- **Smooth videos of demos:** Set `host_framerate` to the length of a frame, such as `0.016667` for 60 frames in a second, and set it back to `0` after.
 
-### Demos
+## Demos
 
-A demo only has what the game sent to you while you recorded it, and nothing can add the rest later. Turn on `bxt_camera_demo_everything 1` before you record a demo, and it has the monsters, objects, effects and sounds of the whole level. When you play the demo, you can place the camera anywhere. You don't need a camera while you record.
+A demo only has what the game sent to you while you recorded it, and nothing can add the rest later. Run `bxt_camera_demo_everything 1` before you record a demo, and it has the monsters, objects, effects and sounds of the whole level. When you play the demo, you can place the camera anywhere. You don't need a camera while you record.
 
-While a demo plays, you can also fly the camera with `bxt_camera_control`, and move in the demo:
+### Playing demos
+
+You can place, control and record the camera while a demo plays, and move in the demo:
 
 ```
 bind p "bxt_camera_demo_pause"
@@ -91,45 +156,38 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 - A video that you record waits while the demo is paused or moves to another place.
 - Your keys work while a demo plays, instead of opening the menu.
 
-About recording demos:
+### Recording demos
 
 - `bxt_camera_demo_everything` only does something while a demo is recorded. Your own view doesn't change, but the demos are bigger.
 - The game can only send 256 entities at once. What's near you comes first, then what's near the camera, and then the rest. In levels with more, some far ones are missing.
 - At the start of the demo and after loading, it takes a moment until all of them are there.
 - You only hear the far sounds in the videos you record from the demo, not while you play it.
-- On Linux, some far effects and sounds are missing.
 - Without it, a demo has what's near you, and near the camera if it was placed.
 
-## Settings
+## Problems
 
-| Variable | Default | What it does |
-| --- | --- | --- |
-| `bxt_camera` | `1` | `0` hides the picture but keeps the camera. |
-| `bxt_camera_size` | `0.3` | Size of the picture, as a part of the screen from `0.05` to `1`. |
-| `bxt_camera_position` | `topleft` | `topleft`, `topright`, `bottomleft` or `bottomright`. |
-| `bxt_camera_fov` | `90` | Field of view of the camera, from `10` to `150`. |
-| `bxt_camera_fov_step` | `5` | How much one step of zooming changes `bxt_camera_fov`. |
-| `bxt_camera_player` | `1` | Whether the camera shows you. |
-| `bxt_camera_far_entities` | `1` | Whether the camera shows entities outside the area you could see from your position. |
-| `bxt_camera_demo_everything` | `0` | `1` puts everything in the level into the demos you record, not only what is near you. See below. |
-| `bxt_camera_record_fps` | `60` | Frames in a second of the video, from `10` to `240`. |
-| `bxt_camera_record_bitrate` | `20` | Size of the video in megabits in a second, from `1` to `200`. More looks better. |
-| `bxt_camera_record_quality` | `0` | `1` to `100` for the same quality all the time, instead of the bitrate. |
-| `bxt_camera_record_height` | `0` | Height of the video, if it should be smaller than the game's window. |
-| `bxt_camera_record_encoder` | `auto` | `auto`, `gpu`, `nvenc` or `cpu`. |
-| `bxt_camera_record_codec` | `h264` | `h264` or `h265`. |
-| `bxt_camera_record_sound` | `1` | `0` records videos without sound. |
-| `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
+| Problem | What to do |
+| --- | --- |
+| There's no picture | Check that `bxt_camera` is `1` and that you placed a camera on this map. If it's still missing, `bxt_camera_status` tells more. |
+| The console says that something wasn't found or couldn't be hooked | This version of the game doesn't have what the camera needs for that feature. The other features still work. |
+| Far monsters are missing in a demo | It was recorded without `bxt_camera_demo_everything 1`. |
+| The mouse doesn't turn the camera in a demo | Press a movement key after you close the console or the menu. |
+| "There's already a video with this name" | Videos are never replaced. Use another name, or delete the old one. |
+| A recording stops, or the processor makes the video | See [the messages of the video encoder](ENCODER.md#messages). |
 
-## Good to know
+## Limits
 
 - The game draws the level twice, so the FPS is lower while the picture is shown. A smaller picture helps a little.
-- Your own view doesn't get the far entities, and the server's monsters don't notice the camera. The game can only send 256 entities at once. Yours come first, so in places with very many the camera may miss some.
-- Demos recorded with the camera also have the far entities in them, so they are bigger. While you play a demo, the camera can only show what's in it.
-- On a multiplayer server, far effects may still be missing, because the server only sends them to players nearby.
+- The server's monsters don't notice the camera. The game can only send 256 entities at once, and yours come first, so in places with very many the camera may miss some.
+- On a multiplayer server, far effects may be missing, because the server only sends them to players nearby.
 - Particles can move faster while the picture is shown, because the game moves them each time it draws them. This only affects how they look.
 - The camera doesn't show what Bunnymod XT and other plugins draw in the world, such as triggers.
 - Drawing twice can use more of the game's random numbers, so don't use the camera while making or playing a TAS.
-- `bxt_camera_status` prints what the camera did in the last frame. It helps to find out why there's no picture.
-- If this version of the game doesn't have something that the camera needs, `bxt_camera_place` says in the console what won't work.
-- Far effects and `bxt_camera_control` don't work on Linux yet, because Bunnymod XT can't hook other functions of the game there.
+- On Linux, recording videos, far effects and `bxt_camera_control` don't work, and demos miss some far effects and sounds.
+
+## What the plugin does on your computer
+
+- It changes how the game draws, plays sounds and records demos, but only in memory. It doesn't change the game's files.
+- It only makes these files, all in its own folder: `cameras.txt` when you save a camera, and the videos in `videos`.
+- It starts one program, `video-encoder.exe`, and only when you record. [Its page](ENCODER.md) tells everything it does.
+- It doesn't use the internet, and it sends nothing to anyone.
