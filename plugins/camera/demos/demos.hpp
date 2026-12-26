@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ctime>
 #include <filesystem>
 #include <set>
 #include <string>
@@ -14,7 +15,11 @@ namespace camera
 		std::string map;
 		double seconds = 0;
 		std::filesystem::file_time_type time;
+		std::time_t Time() const;
 	};
+
+	// Such as "today" or "24 Dec". The times are in seconds.
+	std::string DayText(std::time_t day, std::time_t now);
 
 	// The demos in a folder and the folders inside of it, with the newest first.
 	std::vector<DemoFile> FindDemos(const std::filesystem::path& folder);

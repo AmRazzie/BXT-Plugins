@@ -43,6 +43,7 @@ namespace camera
 		bxt_cvar* far_entities;
 		bxt_cvar* far_effects;
 		bxt_cvar* demo_everything;
+		bxt_cvar* demo_seconds;
 		bxt_cvar* speed;
 		bxt_cvar* select_time;
 		bxt_cvar* follow_distance;

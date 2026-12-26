@@ -1,7 +1,6 @@
 #include "keys.hpp"
 
 #include <cctype>
-#include <cstring>
 #include <map>
 
 #include "game_menu.hpp"
@@ -73,7 +72,7 @@ namespace camera
 			game_got_key = ever_got_key = true;
 			// Only if Key_Event() wasn't found, or if this version of the game is wrong about the console.
 			if (down && MenuOpen()) {
-				menu_keys::Give(key, binding && std::strcmp(binding, "bxt_camera_menu") == 0);
+				menu_keys::Give(key, binding && ClosesMenu(binding));
 				return 0;
 			}
 			if (down && binding && *binding)

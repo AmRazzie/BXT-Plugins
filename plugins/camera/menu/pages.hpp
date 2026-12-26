@@ -1,0 +1,43 @@
+// What the pages of the menu need from the game.
+#pragma once
+
+#include <functional>
+
+#include "menu.hpp"
+#include "plugin.hpp"
+
+namespace camera
+{
+	// A setting or something else in the menu.
+	struct Row
+	{
+		std::string name;
+		bxt_cvar* cvar;
+		float min, max, step;
+		// Otherwise there are these to choose from.
+		std::vector<std::string> values;
+		int value = 0;
+		std::function<std::string(int)> choose;
+		// Only for the list of demos.
+		std::vector<std::string> columns = {};
+		Setting::Folder folder = Setting::Folder::NO;
+	};
+
+	// Returns what the command prints.
+	std::string RunCommand(bxt_command_fn command, std::vector<const char*> args = {});
+	Row Switch(const char* name, bxt_cvar* cvar, const char* off = "Off", const char* on = "On");
+	Row MenuPositionRow();
+
+	// The part of the menu in one tab. The functions are the same as in MenuActions.
+	struct MenuPart
+	{
+		virtual ~MenuPart() = default;
+		virtual std::vector<Row> Main() = 0;
+		virtual std::vector<Row> Options() = 0;
+		virtual bool Enabled(MenuAction action) = 0;
+		virtual std::string Text(MenuAction action) = 0;
+		virtual std::string Run(MenuAction action) = 0;
+	};
+	MenuPart& CameraPart();
+	MenuPart& DemoPart();
+}

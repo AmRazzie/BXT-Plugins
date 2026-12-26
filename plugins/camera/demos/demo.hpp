@@ -12,6 +12,7 @@ namespace camera
 		bool HasClock();
 		bool Paused();
 		bool Moving(); // To another place in the demo.
+		float Seconds(); // How far to go back or forward.
 		// In every new level.
 		void NewLevel();
 

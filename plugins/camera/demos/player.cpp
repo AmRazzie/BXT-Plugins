@@ -65,7 +65,6 @@ namespace camera
 			};
 
 			Playback playback;
-			constexpr float DEFAULT_SECONDS = 5;
 
 			double* clock = nullptr; // The engine's time, see ClockFinder.
 			// The engine's time is behind the real one by this, only while it draws a frame.
@@ -204,7 +203,7 @@ namespace camera
 
 			void MoveDemo(int argc, const char* const* argv, float direction, const char* usage)
 			{
-				float seconds = DEFAULT_SECONDS;
+				float seconds = Seconds();
 				if (argc > 0) {
 					char* end;
 					seconds = std::strtof(argv[0], &end);
@@ -222,6 +221,11 @@ namespace camera
 				if (playback.Move(seconds * direction, State()))
 					api->run(plugin, ("playdemo \"" + name + "\"").c_str());
 			}
+		}
+
+		float Seconds()
+		{
+			return Number(cvars.demo_seconds, 0.1f, 100000);
 		}
 
 		bool HasClock()

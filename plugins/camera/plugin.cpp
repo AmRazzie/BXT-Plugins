@@ -156,6 +156,7 @@ namespace camera
 		{
 			std::vector<Command> all = {
 				{ "bxt_camera_menu", MenuCommand },
+				{ "bxt_camera_demo_menu", DemoMenuCommand },
 				{ "bxt_camera_record", RecordCommand },
 				{ "bxt_camera_status", StatusCommand },
 			};
@@ -179,6 +180,7 @@ namespace camera
 				&& cvar(cvars.far_entities, "bxt_camera_far_entities", "1")
 				&& cvar(cvars.far_effects, "bxt_camera_far_effects", "1")
 				&& cvar(cvars.demo_everything, "bxt_camera_demo_everything", "0")
+				&& cvar(cvars.demo_seconds, "bxt_camera_demo_seconds", "5")
 				&& cvar(cvars.speed, "bxt_camera_speed", "1")
 				&& cvar(cvars.select_time, "bxt_camera_select_time", "0")
 				&& cvar(cvars.follow_distance, "bxt_camera_follow_distance", "150")

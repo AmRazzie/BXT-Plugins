@@ -46,7 +46,7 @@ The program isn't signed with a certificate, so Windows or an antivirus program 
 
 ### Checking it yourself
 
-- The code of the program is in [`encoder_main.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/encoder_main.cpp) and [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/mp4.cpp), which are about 550 lines.
+- The code of the program is in [`encoder_main.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/encoder_main.cpp) and [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp), which are about 550 lines.
 - GitHub builds the downloads from the code. Every run on the [Actions](https://github.com/AmRazzie/BXT-Plugins/actions) page shows which version of the code it used, and everything that happened.
 - You can [build it](#for-developers) and use your own.
 
@@ -160,10 +160,10 @@ Other messages have a number such as `0x80070003`, which is an error of Windows,
 
 | File | What's in it |
 | --- | --- |
-| [`encoder_main.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/encoder_main.cpp) | The program. It reads the messages from the game and gives them to the encoder. |
-| [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/mp4.cpp) | Chooses the encoder and writes the MP4 file, with the sink writer of Media Foundation. |
-| [`encoder_pipe.hpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/encoder_pipe.hpp) | The messages between the plugin and the program. |
-| [`encoder_process.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/encoder_process.cpp) | The plugin's side, which starts the program and sends the messages. |
+| [`encoder_main.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/encoder_main.cpp) | The program. It reads the messages from the game and gives them to the encoder. |
+| [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp) | Chooses the encoder and writes the MP4 file, with the sink writer of Media Foundation. |
+| [`encoder_pipe.hpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/encoder_pipe.hpp) | The messages between the plugin and the program. |
+| [`encoder_process.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/encoder_process.cpp) | The plugin's side, which starts the program and sends the messages. |
 | [`encoder/CMakeLists.txt`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/encoder/CMakeLists.txt) | Builds the program, because it's 64-bit and the plugin is 32-bit. |
 
 The plugin starts the program like this, where the encoder is `0` for `auto`, `1` for `gpu`, `2` for `nvenc` and `3` for `cpu`:

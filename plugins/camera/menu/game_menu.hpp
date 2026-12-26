@@ -9,6 +9,9 @@ namespace camera
 	bool MenuOpen();
 	void CloseMenu();
 	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*);
+	// Whether a key with this command closes the menu that is open now.
+	bool ClosesMenu(const std::string& command);
 	// The game turned something that looked straight ahead, and the pointer moves by as much as the mouse did for that.
 	void MoveMenuPointer(cl_enginefunc_t& client, const Vec3& turned);
 	// It stays away from the camera's picture, which can be empty.

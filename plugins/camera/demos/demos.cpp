@@ -1,6 +1,7 @@
 #include "demos.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -104,6 +105,33 @@ namespace camera
 			}
 			rows.insert(rows.end(), files.begin(), files.end());
 		}
+	}
+
+	std::time_t DemoFile::Time() const
+	{
+		// The clock of files is a different one.
+		using namespace std::chrono;
+		return system_clock::to_time_t(system_clock::now() + duration_cast<system_clock::duration>(time - std::filesystem::file_time_type::clock::now()));
+	}
+
+	std::string DayText(std::time_t day, std::time_t now)
+	{
+		const char* const months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+		const auto local = [](std::time_t time) {
+			const auto result = std::localtime(&time);
+			return result ? *result : std::tm{};
+		};
+		const auto date = local(day), today = local(now);
+		const auto same = [&](const std::tm& other) { return date.tm_year == other.tm_year && date.tm_yday == other.tm_yday; };
+		if (same(today))
+			return "today";
+		// Noon is always yesterday's, also when the clocks change.
+		auto yesterday = today;
+		yesterday.tm_hour = 12;
+		if (same(local(std::mktime(&yesterday) - 24 * 60 * 60)))
+			return "yesterday";
+		const std::string month = months[date.tm_mon];
+		return date.tm_year == today.tm_year ? std::to_string(date.tm_mday) + " " + month : month + " " + std::to_string(date.tm_year + 1900);
 	}
 
 	std::vector<DemoFile> FindDemos(const std::filesystem::path& folder)

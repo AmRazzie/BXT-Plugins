@@ -26,23 +26,51 @@ The plugin doesn't have a renderer. The engine can already draw more than one vi
 
 ## The files
 
+The plugin has two parts, the cameras and the demos, each in its own folder. They know little about each other: drawing the camera asks whether a demo is moving to another place, and recording a demo asks `camera.cpp` which entities belong into it. The other folders are for both.
+
 | File | What's in it |
 | --- | --- |
-| [`plugin.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/plugin.cpp) | Commands, variables, and all functions of the game that are hooked. |
-| [`camera.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/camera.cpp) | The state of the views in a frame, and which entities the camera needs. It doesn't call the game directly, so it can be tested without it. |
-| [`cameras.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras.cpp) | The list of cameras on a map, and moving smoothly between them. |
-| [`follow.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/follow.cpp) | Turns and moves a camera with a target. |
-| [`game.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game.cpp) | What `camera.cpp` and `sound.cpp` need from the game. |
-| [`capture.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/capture.cpp) | Copies pictures from the graphics card, with OpenGL. |
-| [`recording.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/recording.cpp) | Puts pictures, sound and time together for a video. |
-| [`video.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video.cpp) | The thread that converts the pictures and gives them to the encoder. |
-| [`sound.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/sound.cpp) | Mixes the game's sounds again, as heard from the camera. |
-| [`playback.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/playback.cpp) | Finds the engine's clock, and pauses and moves demos with it. |
-| [`mouse.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/mouse.cpp), [`pointer.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/pointer.cpp) | The mouse in demos, for engines that don't use it there. |
-| [`demos.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos.cpp) | Finds demos, also in folders, and reads their map and length from the start of the file. |
-| [`saved.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/saved.cpp) | Reads and writes `cameras.txt`. |
-| [`menu.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu.cpp), [`draw.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/draw.cpp) | The menu, which doesn't know the game either, and drawing its rectangles. |
-| [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/mp4.cpp), `encoder_*` | See [the video encoder](ENCODER.md#for-developers). |
+| [`plugin.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/plugin.cpp) | Connects the parts: all functions of the game that are hooked, the variables, and the order of things in a frame. |
+| [`plugin.hpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/plugin.hpp), [`shared.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/shared.cpp) | What all parts use, such as the variables, and helpers for commands and hooks. |
+
+### `cameras`
+
+| File | What's in it |
+| --- | --- |
+| [`camera.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/camera.cpp) | The state of the views in a frame, and which entities the camera needs. It doesn't call the game directly, so it can be tested without it. |
+| [`cameras.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/cameras.cpp) | The list of cameras on a map, and moving smoothly between them. |
+| [`follow.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/follow.cpp) | Turns and moves a camera with a target. |
+| [`view.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/view.cpp) | Draws the camera's view in the game. |
+| [`moving.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/moving.cpp) | Moves the cameras that follow something. |
+| [`control.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/control.cpp) | Flying the camera with the player's keys and mouse. |
+| [`commands.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/commands.cpp), [`camera_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/camera_page.cpp) | The commands for cameras, and their tab in the menu. |
+| [`saved.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/saved.cpp) | Reads and writes `cameras.txt`. |
+
+### `demos`
+
+| File | What's in it |
+| --- | --- |
+| [`demos.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/demos.cpp) | Finds demos, also in folders, and reads their map and length from the start of the file. |
+| [`playback.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/playback.cpp) | Finds the engine's clock, and pauses and moves demos with it. |
+| [`player.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/player.cpp) | The commands for that. |
+| [`recorder.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/recorder.cpp) | Records demos, also with what the game wouldn't put there. |
+| [`demo_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/demo_page.cpp) | The tab for demos in the menu. |
+
+### `menu`, `video` and `game`
+
+| File | What's in it |
+| --- | --- |
+| [`menu.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/menu.cpp), [`draw.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/draw.cpp) | The menu, which doesn't know the game either, and drawing its rectangles. |
+| [`game_menu.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/game_menu.cpp) | Connects the menu with the game and with the tabs of the two parts. |
+| [`record.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/record.cpp) | The command for recording videos, and when a picture is needed. |
+| [`capture.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/capture.cpp) | Copies pictures from the graphics card, with OpenGL. |
+| [`recording.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/recording.cpp) | Puts pictures, sound and time together for a video. |
+| [`video.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/video.cpp) | The thread that converts the pictures and gives them to the encoder. |
+| [`sound.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sound.cpp), [`sounds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sounds.cpp) | Mixes the game's sounds again, as heard from the camera, and finds out about them. |
+| [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp), `encoder_*` | See [the video encoder](ENCODER.md#for-developers). |
+| [`game.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/game.cpp) | What the other files need from the game. |
+| [`keys.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/keys.cpp) | Gets the keys before the game does, for the menu and while a demo plays. |
+| [`mouse.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/mouse.cpp), [`pointer.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/pointer.cpp) | The mouse in demos, for engines that don't use it there. |
 
 ## How it gets into the game
 
