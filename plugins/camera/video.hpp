@@ -33,13 +33,16 @@ namespace camera
 		// Without this, the file can't be played.
 		virtual bool Finish() = 0;
 		// What went wrong, after one of these returned false.
-		virtual std::string Error() const { return "maybe the disk is full"; }
+		virtual std::string Error() const { return "the video couldn't be written"; }
 	};
 
 	using MakeEncoder = std::function<std::unique_ptr<Encoder>(const std::filesystem::path&, const VideoFormat&, std::string& error)>;
 
 	// Makes MP4 files with the encoder of Windows. Returns nullptr if it's not possible.
 	std::unique_ptr<Encoder> MakeMp4Encoder(const std::filesystem::path& path, const VideoFormat& format, std::string& error);
+	// The same, but in another program, video-encoder.exe. If the game closes, it still finishes the file.
+	std::unique_ptr<Encoder> MakeProcessEncoder(const std::filesystem::path& program, const std::filesystem::path& path,
+		const VideoFormat& format, std::string& error);
 
 	// From BGRA with the bottom row first, to the format that encoders use. The source can be a pixel bigger.
 	void ToNv12(const std::vector<uint8_t>& from, int from_width, const VideoFormat& format, std::vector<uint8_t>& to);

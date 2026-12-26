@@ -50,8 +50,9 @@ The videos are MP4 files in the `videos` folder of the plugin. Without a name, t
 - The sound is what the camera would hear: sounds near it are loud, and sounds near you are quiet if you are far away. What you hear yourself doesn't change. The videos don't have music, the voice of your suit, the sounds of menus, or effects such as echo. `bxt_camera_record_sound 0` records without sound.
 - The video follows the time in the game. It waits in the menu, while the game loads, and on maps without a camera.
 - While recording, the picture in the corner changes as often as the video, so `bxt_camera_record_fps 30` is easier for a slow computer.
-- Changing the size of the game's window stops the recording. If the game crashes, the video can't be played.
+- Changing the size of the game's window stops the recording. If the game closes or crashes, the video has everything until then.
 - It also works while you play a demo. For a perfectly smooth video, set `host_framerate` to the length of a frame, such as `0.016667` for 60 frames in a second, and set it back to `0` after. See below for what a demo has.
+- `video-encoder.exe` in the folder of the plugin makes the videos, because the game doesn't have enough memory for big ones. It only runs while you record.
 - Recording needs Windows with Media Foundation. The N versions of Windows need the Media Feature Pack for it.
 
 ### Demos

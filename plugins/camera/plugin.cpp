@@ -1511,7 +1511,9 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		return 0;
 	}
 
-	recording = std::make_unique<Recording>(MakeMp4Encoder);
+	recording = std::make_unique<Recording>([](const std::filesystem::path& path, const VideoFormat& format, std::string& error) {
+		return MakeProcessEncoder(folder / "video-encoder.exe", path, format, error);
+	});
 	game = std::make_unique<BxtGame>(api, plugin, *recording);
 	view = std::make_unique<Camera>(*game);
 	mixer = std::make_unique<Mixer>(*game);

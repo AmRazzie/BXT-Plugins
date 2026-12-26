@@ -36,7 +36,7 @@ static void PrintMemory(const char* when)
 }
 
 // The size of a big window.
-static bool BigVideo(const std::filesystem::path& path, int width, int height, int fps)
+static bool BigVideo(const MakeEncoder& make_encoder, const std::filesystem::path& path, int width, int height, int fps)
 {
 	VideoFormat format;
 	format.width = width;
@@ -46,7 +46,7 @@ static bool BigVideo(const std::filesystem::path& path, int width, int height, i
 	std::vector<uint8_t> pixels(width * height * 4);
 	for (size_t i = 0; i < pixels.size(); ++i)
 		pixels[i] = static_cast<uint8_t>((i * 7919) >> 9);
-	VideoWriter writer(MakeMp4Encoder, path, width, format);
+	VideoWriter writer(make_encoder, path, width, format);
 	for (int i = 0; i < fps; ++i) {
 		writer.AddSound(std::vector<int16_t>(44100 / fps * 2));
 		writer.Add(pixels, 1);
@@ -67,12 +67,38 @@ int main(int, char** argv)
 	std::filesystem::remove(path);
 
 	PrintMemory("Start");
-	bool big = true;
-	for (const auto& size : { std::pair<int, int>{ 1920, 1080 }, { 2560, 1440 } })
-		for (const int fps : { 30, 60 })
-			big = BigVideo(path, size.first, size.second, fps) && big;
+	const auto other_program = [](const std::filesystem::path& to, const VideoFormat& format, std::string& error) {
+		return MakeProcessEncoder(PROGRAM, to, format, error);
+	};
+	REQUIRE(BigVideo(other_program, path, 2560, 1440, 60));
 	PrintMemory("End");
-	REQUIRE(big);
+	REQUIRE(BigVideo(MakeMp4Encoder, path, 2560, 1440, 30));
+
+	// The file is also finished when the game closes, and errors come from the other program.
+	{
+		std::string error;
+		VideoFormat small_format;
+		small_format.width = small_format.height = 320;
+		{
+			const auto encoder = other_program(path, small_format, error);
+			REQUIRE(encoder);
+			REQUIRE(encoder->Write(std::vector<uint8_t>(320 * 320 * 3 / 2), 60));
+		}
+		uintmax_t size = 0;
+		for (int i = 0; i < 100 && size < 1000; ++i) {
+			Sleep(50);
+			std::error_code ignored;
+			size = std::filesystem::file_size(path, ignored);
+			if (ignored)
+				size = 0;
+		}
+		std::cout << "Closed early: " << size << " bytes" << std::endl;
+		REQUIRE(size >= 1000);
+		Sleep(500); // Until it's closed.
+		REQUIRE(!other_program(path.parent_path() / "no such folder" / "test.mp4", small_format, error));
+		std::cout << error << std::endl;
+		REQUIRE(error.find("making the file") != std::string::npos);
+	}
 
 	// White on the top, and black on the bottom. The source is a pixel bigger than the video.
 	const int width = 641, height = 361;
@@ -85,7 +111,7 @@ int main(int, char** argv)
 	format.width = 640;
 	format.height = 360;
 	format.sound_rate = 44100;
-	VideoWriter writer(MakeMp4Encoder, path, width, format);
+	VideoWriter writer(other_program, path, width, format);
 	// Ten seconds, with a tone that starts after half of them.
 	int written = 0;
 	for (int i = 0; i < 400; ++i) {
