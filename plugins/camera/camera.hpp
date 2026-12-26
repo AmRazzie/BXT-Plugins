@@ -23,7 +23,6 @@ namespace camera
 	{
 		Vec3 origin, angles;
 		bool corner = true; // Show the picture in the corner. Without it, the view is only for videos.
-		bool whole_screen = false; // Show it instead of the player's view, when there's no video.
 		int x = 0, y = 0, width = 0, height = 0; // On the player's screen, from the top left corner.
 		float fov = 90;
 		bool player = true; // Show the player.
@@ -39,7 +38,6 @@ namespace camera
 	// 2. The camera's view, in its rectangle.
 	// 3. The player's view again with nothing drawn, so that what comes after it (the HUD, sounds) is calculated
 	//    from the player's position and not from the camera's.
-	// If the camera has the whole screen, there's only one view, and it's the camera's.
 	class Camera
 	{
 	public:
@@ -92,6 +90,9 @@ namespace camera
 		bool BeginView(ref_params_s& params, bool third_person);
 		// Called when the player's view is ready.
 		void EndPlayerView(ref_params_s& params);
+		// Called while the engine draws the player's view, if it still uses the same parameters. In a demo, the engine puts the
+		// ones from the demo there after EndPlayerView(), which don't ask for another view.
+		void KeepRequest(ref_params_s& params);
 		// Called after the last thing that is drawn in the world.
 		void EndTriangles();
 		// Called when all views are drawn, and can be called more than once.
@@ -100,10 +101,6 @@ namespace camera
 		void NewFrame() { first_view = true; }
 		// Whether the engine ignored that the camera wanted a view after the player's one.
 		bool WasIgnored() const { return last_frame.requested && !last_frame.camera_view; }
-		bool Active() const { return active; }
-		// Whether the views after the player's one are done.
-		bool Finished() const { return last_frame.restored; }
-		bool WasDrawn() const { return last_frame.camera_view; }
 		// What happened in the last frame, for finding problems.
 		std::string Status() const;
 
@@ -150,12 +147,11 @@ namespace camera
 			RESTORE,
 		};
 
-		void BeginCamera(ref_params_s& params);
+		void BeginCamera(ref_params_s& params, bool third_person);
 		void BeginCorner(ref_params_s& params);
-		void SetView(ref_params_s& params);
-		void ChangeEntities();
 		void BeginRestore(ref_params_s& params);
 		void RestoreFov();
+		void SavePlayer(const ref_params_s& params);
 		void BeginPacket(unsigned char* player_set);
 
 		static constexpr int MAX_ENTITIES = 4096;
@@ -170,11 +166,11 @@ namespace camera
 		bool for_video = false; // This frame has a picture for the video.
 		int window[4] = {};
 		bool scissor = false;
-		bool first_view = true, third_person = false;
+		bool first_view = true;
 		struct
 		{
 			int player_views, viewport[4];
-			bool old_next_view, old_only_client, game_has_views, requested, camera_view, restored;
+			bool old_next_view, old_only_client, game_has_views, requested, replaced, camera_view, restored;
 		} last_frame = {};
 		CameraView drawn; // Doesn't change in the middle of a frame.
 		struct

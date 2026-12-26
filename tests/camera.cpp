@@ -279,7 +279,7 @@ static void TestCameraViews()
 	CHECK(!camera.BeginView(params, false) && !params.onlyClientDraw && !params.nextView);
 	camera.EndPlayerView(params);
 	CHECK(params.nextView && camera.BeginView(params, false) && camera.DrawingCamera());
-	CHECK(camera.Status().find("drawn: yes, finished: no\nLeft over: yes, yes") != std::string::npos);
+	CHECK(camera.Status().find("drawn: yes, finished: no, replaced by the demo: no\nLeft over: yes, yes") != std::string::npos);
 	camera.BeginView(params, false);
 	camera.EndFrame();
 	params.nextView = params.onlyClientDraw = 0;
@@ -369,7 +369,6 @@ struct Fake
 	model_t model{};
 	std::map<void*, void*> hooks;
 	int hook_count = 0;
-	bool refuse_hooks = false;
 	std::string drawn;
 	float angles[3] = { 10, 20, 0 };
 };
@@ -399,8 +398,7 @@ static int weapons, particles, triangles, frustums, seen_effects;
 static float seen_fov;
 static unsigned char player_pvs[4];
 
-static float seen_origin;
-static void __cdecl GameCalcRefdef(ref_params_t* params) { seen_origin = params->simorg[0]; params->vieworg[0] = 11; params->viewangles[1] = 22; params->viewangles[2] = 3; }
+static void __cdecl GameCalcRefdef(ref_params_t* params) { params->vieworg[0] = 11; params->viewangles[1] = 22; params->viewangles[2] = 3; }
 static int __cdecl GameZero() { return 0; }
 static void __cdecl GameNothing() {}
 static void __cdecl GameRedraw(float, int) {}
@@ -426,7 +424,6 @@ static struct
 {
 	ref_params_t params;
 	double other_time, time;
-	unsigned char screen_code[256], render_code[16];
 } engine;
 static auto& params = engine.params;
 static double frame_time;
@@ -464,8 +461,6 @@ namespace camera
 		return true;
 	}
 }
-static void __cdecl GameRenderView();
-static void (__cdecl* const render_view)() = GameRenderView;
 static std::vector<uint8_t> FilterCode()
 {
 	std::vector<uint8_t> code(700, 0x90);
@@ -567,9 +562,7 @@ static bxt_api MakeApi()
 	};
 	api.hook = [](bxt_plugin*, void* target, void* detour, void** original) {
 		++fake.hook_count;
-		if (fake.refuse_hooks)
-			return 0;
-		*original = target == engine.render_code ? reinterpret_cast<void*>(render_view) : target;
+		*original = target;
 		fake.hooks[target] = detour;
 		return 1;
 	};
@@ -583,41 +576,48 @@ static bxt_api MakeApi()
 	api.run = [](bxt_plugin*, const char* command) { fake.ran = command; };
 	api.game_function = [](bxt_plugin*, const char* name) -> void* {
 		static auto code = FilterCode();
-		if (std::string(name) == "engine:SCR_UpdateScreen")
-			return engine.screen_code;
 		return std::string(name) == "engine:Host_FilterTime" ? code.data() : fake.functions[name];
 	};
 	return api;
 }
 
-// Some engines only draw one view while a demo plays, and decide that after the first one or at the start.
-static enum { ALL_VIEWS, ONE_IN_DEMOS_LATE, ONE_IN_DEMOS, ALWAYS_ONE } engine_views;
+static enum { ALL_VIEWS, ALWAYS_ONE } engine_views;
+static float demo_origin; // The player's view in the demo.
 static int views;
 static bool draw_hud;
 
 // Some engines don't keep the parameters after the views.
 static bool params_on_stack;
+static int triangle_calls = 1;
+static std::vector<float> drawn_origins;
+static int camera_viewport[4];
 
-static void __cdecl GameRenderView()
+static void GameRenderView()
 {
-	const bool one = engine_views == ALWAYS_ONE || (engine_views == ONE_IN_DEMOS && demo_playing);
 	ref_params_t local = params;
 	local.nextView = local.onlyClientDraw = 0;
 	auto& used = params_on_stack ? local : params;
 	do {
-		// In a demo, this only changes with its packets.
-		if (!demo_playing)
-			used.simorg[0] = params.simorg[0] = 999;
 		Detour<void __cdecl(ref_params_t*)>("client:V_CalcRefdef")(&used);
+		// The engine replaces the first view with the one in the demo.
+		if (views == 0 && demo_playing) {
+			used.vieworg[0] = demo_origin;
+			used.nextView = 0;
+		}
+		drawn_origins.push_back(used.vieworg[0]);
+		if (views == 1)
+			std::copy(used.viewport, used.viewport + 4, camera_viewport);
 		if (!used.onlyClientDraw) {
 			Detour<void __cdecl()>("engine:R_SetFrustum")();
 			Detour<void __cdecl()>("engine:R_DrawViewModel")();
 			Detour<void __cdecl()>("engine:R_DrawParticles")();
 		}
-		Detour<void __cdecl()>("client:HUD_DrawTransparentTriangles")();
+		// Empty functions can be the same one, so this is also called earlier.
+		for (int i = 0; i < triangle_calls; ++i)
+			Detour<void __cdecl()>("client:HUD_DrawTransparentTriangles")();
 		Detour<int __cdecl()>("engine:V_FadeAlpha")();
 		++views;
-	} while (used.nextView && views < 10 && !one && !(engine_views == ONE_IN_DEMOS_LATE && demo_playing));
+	} while (used.nextView && views < 10 && engine_views != ALWAYS_ONE);
 }
 
 static void __cdecl GameUpdateScreen()
@@ -627,14 +627,8 @@ static void __cdecl GameUpdateScreen()
 	params.viewport[2] = 640;
 	params.viewport[3] = 480;
 	views = 0;
-	// Like the address after a call on the stack.
-	engine.screen_code[100] = 0xE8;
-	const auto distance = static_cast<int32_t>(engine.render_code - &engine.screen_code[105]);
-	std::memcpy(&engine.screen_code[101], &distance, 4);
-	volatile uintptr_t after_call[2] = { reinterpret_cast<uintptr_t>(&engine.screen_code[105]), 0 };
-	const auto hook = fake.hooks.find(engine.render_code);
-	(hook != fake.hooks.end() ? reinterpret_cast<void (__cdecl*)()>(hook->second) : GameRenderView)();
-	after_call[1] = after_call[0];
+	drawn_origins.clear();
+	GameRenderView();
 	if (draw_hud) {
 		Detour<void __cdecl(float, int)>("client:HUD_Redraw")(0, 0);
 		fake.events[BXT_EVENT_HUD](nullptr, "", nullptr);
@@ -645,8 +639,10 @@ static void __cdecl GameUpdateScreen()
 static int DrawFrame(bool hud = true)
 {
 	Detour<void __cdecl(double)>("client:HUD_Frame")(0);
+	if (triangle_calls > 1)
+		Detour<void __cdecl()>("client:HUD_DrawTransparentTriangles")();
 	draw_hud = hud;
-	Detour<void __cdecl()>("engine:SCR_UpdateScreen")();
+	GameUpdateScreen();
 	fake.events[BXT_EVENT_FRAME](nullptr, "", nullptr);
 	return views;
 }
@@ -708,7 +704,6 @@ static void TestPlugin()
 	add("engine:Cbuf_AddText", GameAddText);
 	add("engine:Key_Event", GameKey);
 	add("client:HUD_Key_Event", GameClientKey);
-	add("engine:SCR_UpdateScreen", GameUpdateScreen);
 	fake.client.pDemoAPI = &fake.demo;
 	fake.globals.maxEntities = 20;
 	fake.server.pfnSetFatPVS = [](float*) { std::fill(player_pvs, player_pvs + 4, static_cast<unsigned char>(0xff)); return player_pvs; };
@@ -719,7 +714,7 @@ static void TestPlugin()
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
 	static const auto api = MakeApi();
 	CHECK(bxt_plugin_main(&api, nullptr));
-	CHECK(fake.detours.size() == 21);
+	CHECK(fake.detours.size() == 20);
 
 	// Nothing changes without a camera.
 	CHECK(DrawFrame() == 1 && weapons == 1 && particles == 1 && triangles == 1 && seen_fov == 90);
@@ -750,21 +745,16 @@ static void TestPlugin()
 	CHECK(params.vieworg[0] == 11);
 	CHECK(!gl_scissor);
 
-	// Only the camera's view.
+	// The camera's view on the whole screen.
 	fake.console.clear();
 	Command("bxt_camera_switch");
 	CHECK(Printed("bxt_camera_switch again"));
 	DrawFrame();
-	weapons = particles = triangles = 0;
-	Command("bxt_camera_set", { "5", "6", "7", "0", "180" });
-	DrawFrame();
-	CHECK(DrawFrame() == 1 && weapons == 0 && particles == 2 && triangles == 2);
-	CHECK(params.vieworg[0] == 5 && params.viewangles[1] == 180 && seen_fov == 45 && fake.fov == 90);
-	CHECK(fake.visible.size() == 1 && fake.visible[0] == &fake.entities[1]);
-	CHECK(fake.entities[2].model == &fake.model && !gl_scissor && !params.nextView && !params.onlyClientDraw);
+	CHECK(DrawFrame() == 3 && camera_viewport[0] == 0 && camera_viewport[1] == 0 && camera_viewport[2] == 640 && camera_viewport[3] == 480);
+	CHECK(params.vieworg[0] == 11 && !gl_scissor);
 	Command("bxt_camera_switch");
 	DrawFrame();
-	CHECK(DrawFrame() == 3 && params.vieworg[0] == 11);
+	CHECK(DrawFrame() == 3 && camera_viewport[2] < 640);
 
 	// Entity 7 is only for the camera, and the player's set doesn't change.
 	const auto send = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");
@@ -1090,55 +1080,54 @@ static void TestPlayback()
 		DemoFrame();
 	CHECK(client_time > 101.9 && client_time < 102.4);
 
-	// Engines that draw fewer views in demos.
-	// The player moves in every packet, but not all frames have one.
-	const auto draws_after = [&](int frames) {
-		static float position = 0;
-		int drawn = 0;
-		for (int i = 0; i <= frames; ++i) {
-			if (i % 2 == 0)
-				params.simorg[0] = ++position;
-			drawn = DrawFrame();
-			CHECK(seen_origin == position);
-		}
-		CHECK(demo_playing == 1);
-		return drawn;
-	};
-	CHECK(draws_after(10) == 3);
-	// The file for finding out how an engine draws views.
-	Command("bxt_camera_debug");
-	for (int i = 0; i < 45; ++i)
-		DrawFrame();
-	CHECK(Printed("Wrote ") && Printed("debug.txt"));
-
-	// Without V_RenderView().
-	fake.refuse_hooks = true;
-	engine_views = ONE_IN_DEMOS_LATE;
-	CHECK(draws_after(2) == 1);
-	CHECK(draws_after(20) == 3);
-	Command("bxt_camera_status");
-	CHECK(Printed("Method in demos: 2, V_RenderView: found, parameters: kept") && Printed("drawn: yes, finished: yes"));
-	engine_views = ONE_IN_DEMOS;
-	CHECK(draws_after(10) == 1 && Printed("This game doesn't draw the camera"));
-	fake.refuse_hooks = false;
-	demo_playing = 0;
+	// The player's view is the one in the demo, and the camera's view comes after it.
+	Command("bxt_camera_set", { "5", "6", "7", "0", "180" });
 	DrawFrame();
-	demo_playing = 1;
-
 	for (const bool on_stack : { false, true }) {
-		for (const auto engine_type : { ONE_IN_DEMOS_LATE, ONE_IN_DEMOS }) {
-			fake.events[BXT_EVENT_UNLOAD](nullptr, "", nullptr);
-			fake.console.clear();
-			params_on_stack = on_stack;
-			engine_views = engine_type;
-			CHECK(draws_after(2) == 1);
-			CHECK(draws_after(5) == 3);
-			CHECK(draws_after(5) == 3 && !Printed("This game doesn't draw the camera"));
-			Command("bxt_camera_status");
-			CHECK(Printed("Method in demos: 1, V_RenderView: yes") && Printed("drawn: yes, finished: yes"));
+		params_on_stack = on_stack;
+		triangle_calls = on_stack ? 2 : 1;
+		for (int i = 0; i < 20; ++i) {
+			demo_origin = 100.0f + i;
+			CHECK(DrawFrame() == 3 && drawn_origins == (std::vector<float>{ demo_origin, 5, demo_origin }));
 		}
+		Command("bxt_camera_status");
+		CHECK(Printed("drawn: yes, finished: yes, replaced by the demo: yes"));
 	}
+	CHECK(demo_playing == 1 && !Printed("This game doesn't draw the camera") && !gl_scissor);
+	// The camera is placed at the player in the demo.
+	fake.console.clear();
+	Command("bxt_camera_place");
+	CHECK(Printed("bxt_camera_set 119.00"));
+	engine_views = ALWAYS_ONE;
+	for (int i = 0; i < 20; ++i)
+		CHECK(DrawFrame() == 1);
+	CHECK(Printed("This game doesn't draw the camera"));
+	engine_views = ALL_VIEWS;
 	params_on_stack = false;
+	triangle_calls = 1;
+
+	// The engine can ask for the keys in demos too. Only the camera turns, and the pointer is the game's.
+	{
+		usercmd_t cmd = {};
+		const auto create = reinterpret_cast<void (__cdecl*)(float, usercmd_t*, int)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)]);
+		Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+		Command("bxt_camera_control");
+		press('w', 1);
+		press('w', 0);
+		const float before = fake.angles[1];
+		fake.console.clear();
+		for (int i = 0; i < 3; ++i) {
+			create(0.01f, &cmd, 1);
+			mouse_x = 50;
+			DrawFrame();
+		}
+		CHECK(mouse_x == 50 && fake.angles[1] == before);
+		Command("bxt_camera_status");
+		CHECK(Printed("keys in demos: yes"));
+		Command("bxt_camera_control");
+		CHECK(Printed("bxt_camera_set 0.00 0.00 0.00") && !Printed("bxt_camera_set 0.00 0.00 0.00 0.00 0.00"));
+		mouse_x = 0;
+	}
 
 	// The mouse, without help from the game.
 	game_turns = false;
@@ -1197,9 +1186,6 @@ static void TestPlayback()
 	}
 	CHECK(moved >= 70 && moved <= 80 + 50);
 
-	engine_views = ALWAYS_ONE;
-	CHECK(draws_after(10) == 3 && !Printed("This game doesn't draw the camera"));
-
 	// An engine that doesn't tell the game about keys.
 	fake.events[BXT_EVENT_UNLOAD](nullptr, "", nullptr);
 	tells_game = false;
@@ -1213,7 +1199,8 @@ static void TestPlayback()
 	CHECK(place().find("bxt_camera_set 0.00") == std::string::npos);
 	tells_game = true;
 	engine_views = ALL_VIEWS;
-	CHECK(draws_after(5) == 3);
+	DrawFrame();
+	CHECK(DrawFrame() == 3);
 
 	// Another demo isn't paused, and after it the engine's time never goes back.
 	Command("bxt_camera_demo_pause");

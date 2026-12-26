@@ -89,16 +89,33 @@ namespace camera
 				params.onlyClientDraw = 0;
 			}
 			first_view = false;
-			this->third_person = third_person;
 			++last_frame.player_views;
 			return false;
 		}
 
 		if (pass == Pass::PLAYER)
-			BeginCamera(params);
+			BeginCamera(params, third_person);
 		else
 			BeginRestore(params);
 		return true;
+	}
+
+	void Camera::SavePlayer(const ref_params_t& params)
+	{
+		Copy(params.vieworg, player.origin);
+		Copy(params.viewangles, player.angles);
+		Copy(params.forward, player.forward);
+		Copy(params.right, player.right);
+		Copy(params.up, player.up);
+	}
+
+	void Camera::KeepRequest(ref_params_t& params)
+	{
+		if (pass != Pass::PLAYER || !requested || params.nextView)
+			return;
+		SavePlayer(params);
+		params.nextView = 1;
+		last_frame.replaced = true;
 	}
 
 	void Camera::EndPlayerView(ref_params_t& params)
@@ -108,11 +125,7 @@ namespace camera
 		if (!active || params.nextView)
 			return;
 
-		Copy(params.vieworg, player.origin);
-		Copy(params.viewangles, player.angles);
-		Copy(params.forward, player.forward);
-		Copy(params.right, player.right);
-		Copy(params.up, player.up);
+		SavePlayer(params);
 		Copy(params.viewport, player.viewport);
 		std::copy(player.viewport, player.viewport + 4, last_frame.viewport);
 		if (player.viewport[2] <= 0 || player.viewport[3] <= 0)
@@ -121,30 +134,30 @@ namespace camera
 		const auto picture = game.NextPicture(params.paused ? 0 : params.frametime);
 		for_video = picture == Game::Picture::VIDEO;
 		if (picture == Game::Picture::KEEP
-			|| (!for_video && !view.whole_screen && (!view.corner || view.width < MIN_SIZE || view.height < MIN_SIZE))) {
+			|| (!for_video && (!view.corner || view.width < MIN_SIZE || view.height < MIN_SIZE))) {
 			// These are only for this frame.
 			kept.clear();
 			return;
 		}
 
 		drawn = view;
-		if (view.whole_screen && !for_video) {
-			pass = Pass::CAMERA;
-			SetView(params);
-			ChangeEntities();
-			return;
-		}
 		requested = last_frame.requested = true;
 		fade_in_views = false;
 		params.nextView = 1;
 	}
 
-	void Camera::BeginCamera(ref_params_t& params)
+	void Camera::BeginCamera(ref_params_t& params, bool third_person)
 	{
 		pass = Pass::CAMERA;
 		last_frame.camera_view = true;
 
-		SetView(params);
+		params.vieworg[0] = drawn.origin.x;
+		params.vieworg[1] = drawn.origin.y;
+		params.vieworg[2] = drawn.origin.z;
+		params.viewangles[0] = drawn.angles.x;
+		params.viewangles[1] = drawn.angles.y;
+		params.viewangles[2] = drawn.angles.z;
+		AngleVectors(params.viewangles, params.forward, params.right, params.up);
 		params.onlyClientDraw = 0;
 		params.nextView = 1;
 
@@ -160,22 +173,6 @@ namespace camera
 			BeginCorner(params);
 		}
 
-		ChangeEntities();
-	}
-
-	void Camera::SetView(ref_params_t& params)
-	{
-		params.vieworg[0] = drawn.origin.x;
-		params.vieworg[1] = drawn.origin.y;
-		params.vieworg[2] = drawn.origin.z;
-		params.viewangles[0] = drawn.angles.x;
-		params.viewangles[1] = drawn.angles.y;
-		params.viewangles[2] = drawn.angles.z;
-		AngleVectors(params.viewangles, params.forward, params.right, params.up);
-	}
-
-	void Camera::ChangeEntities()
-	{
 		// The weapon is only for the player's view. The engine doesn't draw it without a model.
 		viewmodel = game.ViewModel();
 		if (viewmodel) {
@@ -216,11 +213,12 @@ namespace camera
 		const auto& frame = last_frame;
 		const auto yes = [](bool value) { return value ? "yes" : "no"; };
 		return std::string("Camera is on: ") + yes(active) + ", picture is on: " + yes(view.corner)
-			+ ", on the whole screen: " + yes(view.whole_screen) + ", size: " + std::to_string(view.width) + "x" + std::to_string(view.height)
+			+ ", size: " + std::to_string(view.width) + "x" + std::to_string(view.height)
 			+ "\nPlayer's views: " + std::to_string(frame.player_views)
 			+ ", their size: " + std::to_string(frame.viewport[2]) + "x" + std::to_string(frame.viewport[3])
 			+ ", the game has its own views: " + yes(frame.game_has_views)
 			+ "\nCamera's view asked for: " + yes(frame.requested) + ", drawn: " + yes(frame.camera_view) + ", finished: " + yes(frame.restored)
+			+ ", replaced by the demo: " + yes(frame.replaced)
 			+ "\nLeft over: " + yes(frame.old_next_view) + ", " + yes(frame.old_only_client);
 	}
 

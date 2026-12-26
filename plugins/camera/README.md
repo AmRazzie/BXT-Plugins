@@ -14,7 +14,7 @@ If you have the older camera with a `main.lua`, delete that file. A plugin can't
 | `bxt_camera_set <x> <y> <z> <pitch> <yaw>` | Places the camera at an exact position. `bxt_camera_place` prints this command, so you can copy it to a config file. |
 | `bxt_camera_remove` | Removes the camera. |
 | `bxt_camera_control` | Lets you fly the camera around instead of moving the player. Use it again to stop. |
-| `bxt_camera_switch` | Shows the camera's view on the whole screen instead of the player's view. Use it again to switch back. While you record a video, both views stay. |
+| `bxt_camera_switch` | Shows the camera's view on the whole screen instead of the player's view. Use it again to switch back. |
 | `bxt_camera_zoom_in`, `bxt_camera_zoom_out` | Zooms in and out by one step. |
 | `bxt_camera_save <name>` | Saves the camera's position, angles and zoom. Saving with the same name again replaces it. |
 | `bxt_camera_load <name>` | Puts the camera where it was saved. Without a name, it lists the saved cameras of the map. |
@@ -107,6 +107,5 @@ About recording demos:
 - The camera doesn't show what Bunnymod XT and other plugins draw in the world, such as triggers.
 - Drawing twice can use more of the game's random numbers, so don't use the camera while making or playing a TAS.
 - `bxt_camera_status` prints what the camera did in the last frame. It helps to find out why there's no picture.
-- `bxt_camera_debug` writes what the game does in the next frames of a demo, and its code that draws the views, to `debug.txt` in the folder of the plugin. It's for fixing problems with a version of the game.
 - If this version of the game doesn't have something that the camera needs, `bxt_camera_place` says in the console what won't work.
 - Far effects and `bxt_camera_control` don't work on Linux yet, because Bunnymod XT can't hook other functions of the game there.

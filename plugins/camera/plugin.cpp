@@ -11,10 +11,8 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -48,7 +46,7 @@ namespace
 	std::unique_ptr<SavedCameras> saved;
 	Playback playback;
 	std::filesystem::path folder;
-	bool whole_screen = false; // The camera's view replaces the player's one.
+	bool whole_screen = false; // The camera's picture covers the player's view.
 
 	struct
 	{
@@ -89,6 +87,8 @@ namespace
 		Mouse mouse = Mouse::UNKNOWN;
 		// False while the player may use the console or the menu.
 		bool in_game = false;
+		// Whether the engine asks for the player's keys in demos, and if that turned the camera in this frame.
+		bool engine_asks = false, turned_by_engine = false;
 		std::map<int, std::string> held; // The keys and their commands.
 	}
 
@@ -116,7 +116,6 @@ namespace
 	void (__cdecl* next_Cbuf_AddText)(const char*);
 	void (__cdecl* next_Key_Event)(int, int);
 	int (__cdecl* next_HUD_Key_Event)(int, int, const char*);
-	void (__cdecl* next_SCR_UpdateScreen)();
 	void (__cdecl* next_S_StartDynamicSound)(int, int, void*, float*, float, float, int, int);
 	int (__cdecl* next_AddToFullPack)(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*);
 
@@ -169,6 +168,14 @@ namespace
 		return next_CL_IsThirdPerson();
 	}
 
+	void FindEngineParams(ref_params_t* params)
+	{
+		size_t size = 0;
+		const auto base = reinterpret_cast<uintptr_t>(api->module(plugin, "engine", &size));
+		const auto address = reinterpret_cast<uintptr_t>(params);
+		engine_params = base && address >= base && address < base + size ? params : nullptr;
+	}
+
 	// The code of a function in the engine. Bunnymod XT moves the first instructions somewhere else, with a jump to the rest.
 	struct EngineCode
 	{
@@ -212,278 +219,57 @@ namespace
 		}
 	};
 
-	// Writes what the engine does in some frames of a demo into a file, for finding out how a version of it draws views.
-	namespace debug
+	// For the first view of a frame in a demo, the engine calls V_CalcRefdef(), and then replaces everything in the parameters
+	// with what's in the demo, also nextView. It looks at nextView again only when this view is drawn, so the camera's view has to
+	// be asked for in between.
+	namespace player_params
 	{
-		constexpr int FRAMES = 40;
-		int frames = 0;
-		std::string text;
-		std::vector<uintptr_t> functions; // The start of the ones that are running.
-		std::vector<uintptr_t> calls; // Where the engine's functions continue after the ones that are running.
-
-		template <typename... T>
-		void Line(const char* format, T... values)
-		{
-			if (!frames)
-				return;
-			char line[512] = "";
-			if constexpr (sizeof...(values) > 0)
-				std::snprintf(line, sizeof(line), format, values...);
-			else
-				std::snprintf(line, sizeof(line), "%s", format);
-			const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback"));
-			float angles[3] = {};
-			if (const auto client = game->Client())
-				client->GetViewAngles(angles);
-			char state[96];
-			std::snprintf(state, sizeof(state), "  [demo %d, angles %.3f %.3f]\n", playing ? *playing : -1, angles[0], angles[1]);
-			text += line;
-			text += state;
-		}
-
-		void Params(const char* name, const ref_params_t& p)
-		{
-			Line("%s %p: next %d, only client %d, simorg %.2f %.2f, cl_viewangles %.3f %.3f, vieworg %.2f %.2f, viewangles %.3f %.3f"
-				", viewport %d %d %d %d, paused %d", name, static_cast<const void*>(&p), p.nextView, p.onlyClientDraw, p.simorg[0], p.simorg[1],
-				p.cl_viewangles[0], p.cl_viewangles[1], p.vieworg[0], p.vieworg[1], p.viewangles[0], p.viewangles[1],
-				p.viewport[0], p.viewport[1], p.viewport[2], p.viewport[3], p.paused);
-		}
-
-		// From V_CalcRefdef() up to SCR_UpdateScreen().
-		void Stack(const uintptr_t* stack, const uintptr_t* end)
-		{
-			if (!frames || !calls.empty() || !end)
-				return;
-			static const EngineCode screen("engine:SCR_UpdateScreen");
-			char line[192];
-			std::snprintf(line, sizeof(line), "Engine: %p, size: %zx, SCR_UpdateScreen: %p, demoplayback: %p\nStack:\n", reinterpret_cast<void*>(screen.engine),
-				screen.engine_size, reinterpret_cast<void*>(screen.rest), api->get_interface(plugin, "engine:demoplayback"));
-			text += line;
-			for (; stack < end; ++stack) {
-				unsigned char call[7];
-				if (!screen.Contains(*stack)
-					|| !api->read_memory(plugin, reinterpret_cast<void*>(*stack - sizeof(call)), call, sizeof(call)))
-					continue;
-				// Calls of an address, a variable, and a register.
-				if (call[2] != 0xE8 && call[1] != 0xFF && call[5] != 0xFF)
-					continue;
-				calls.push_back(*stack);
-				int32_t distance = 0;
-				std::memcpy(&distance, call + 3, sizeof(distance));
-				const auto target = call[2] == 0xE8 && screen.Contains(*stack + distance) ? *stack + distance : 0;
-				if (target)
-					functions.push_back(target);
-				std::snprintf(line, sizeof(line), "%p: %p, called %p\n", static_cast<const void*>(stack), reinterpret_cast<void*>(*stack),
-					reinterpret_cast<void*>(target));
-				text += line;
-			}
-		}
-
-		// The engine's code around the calls.
-		void Code()
-		{
-			constexpr uintptr_t PART = 0x1000;
-			static const EngineCode screen("engine:SCR_UpdateScreen");
-			std::set<uintptr_t> parts;
-			for (const auto call : calls) {
-				for (const auto address : { call - PART, call, call + PART })
-					parts.insert(address / PART * PART);
-			}
-			for (const auto function : functions) {
-				for (const auto address : { function, function + PART })
-					parts.insert(address / PART * PART);
-			}
-			for (const auto part : parts) {
-				const auto code = EngineCode::Read(part, PART);
-				if (!screen.Contains(part) || code.size() != PART)
-					continue;
-				for (size_t i = 0; i < PART; ++i) {
-					char byte[24];
-					if (i % 32 == 0) {
-						std::snprintf(byte, sizeof(byte), "\n%08x ", static_cast<unsigned>(part + i));
-						text += byte;
-					}
-					std::snprintf(byte, sizeof(byte), "%02x", code[i]);
-					text += byte;
-				}
-			}
-			text += '\n';
-		}
-
-		void EndFrame()
-		{
-			if (!frames || --frames)
-				return;
-			Code();
-			const auto path = folder / "debug.txt";
-			std::ofstream file(path);
-			file << text;
-			file.close();
-			Print(file ? "Wrote " + path.string() : "Can't write " + path.string());
-			text.clear();
-		}
-	}
-
-	// Some versions of the engine only draw one view while a demo plays, and ignore that the camera wants another one. Then
-	// this calls the engine's V_RenderView() again for every view. The engine still knows about the demo there, so the
-	// player's view stays right. If that isn't possible, this hides the demo from the engine after the player's view, so
-	// that it asks for the next views.
-	namespace demo_views
-	{
-		enum class Method { NORMAL, SECOND_CALL, AFTER_PLAYER, NONE };
-		Method method = Method::NORMAL;
-		constexpr int ENOUGH_FRAMES = 5;
-		void (__cdecl* original)() = nullptr;
-		uintptr_t render_view = 0;
-		bool in_second_call = false;
-		bool tried = false;
-		ref_params_t player_params = {};
+		ref_params_t* current = nullptr; // Until the engine is done with the player's view.
+		constexpr int ENOUGH_FRAMES = 10;
 		int ignored = 0;
-		int hidden_value = 0;
-		const uintptr_t* stack_end = nullptr;
 
-		// Without a demo, the engine makes the parameters from what the player does now. The next frame of the demo can still
-		// need the ones from the demo, so this keeps them until all views are done, if they aren't only on the stack.
-		void Hide()
+		// Only for functions that the engine calls while it draws a view. The parameters can be on the stack of the function that
+		// draws all views.
+		void KeepRequest()
 		{
-			const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback"));
-			if (game->hides_demo || !playing || !*playing)
+			uintptr_t here = 0;
+			if (!current || (current != engine_params && reinterpret_cast<uintptr_t>(current) < reinterpret_cast<uintptr_t>(&here)))
 				return;
-			debug::Line("Hide");
-			hidden_value = *playing;
-			*playing = 0;
-			game->hides_demo = true;
-			if (engine_params)
-				player_params = *engine_params;
-		}
-
-		void Show()
-		{
-			if (!game->hides_demo)
-				return;
-			game->hides_demo = false;
-			if (const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback")))
-				*playing = hidden_value;
-			debug::Line("Show");
-			if (engine_params) {
-				*engine_params = player_params;
-				engine_params->nextView = engine_params->onlyClientDraw = 0;
-			}
-		}
-
-		// The engine's parameters can be kept only if they aren't on the stack.
-		void FindParams(ref_params_t* params, const uintptr_t* stack)
-		{
-			const auto address = reinterpret_cast<uintptr_t>(params);
-			if (!engine_params && stack_end
-				&& (address < reinterpret_cast<uintptr_t>(stack) || address >= reinterpret_cast<uintptr_t>(stack_end)))
-				engine_params = params;
-		}
-
-		// Bunnymod XT doesn't know V_RenderView(), but SCR_UpdateScreen() calls it, and it calls V_CalcRefdef(). So while
-		// that runs, the stack has the place in SCR_UpdateScreen() after the call.
-		void Find(const uintptr_t* stack)
-		{
-			if (render_view || !stack_end)
-				return;
-			static const EngineCode screen("engine:SCR_UpdateScreen");
-			if (!screen.rest)
-				return;
-			constexpr size_t LONGEST = 0x800;
-			for (const auto* at = stack; at < stack_end; ++at) {
-				unsigned char call[5];
-				if (*at < screen.rest || *at >= screen.rest + LONGEST
-					|| !api->read_memory(plugin, reinterpret_cast<void*>(*at - 5), call, 5) || call[0] != 0xE8)
-					continue;
-				int32_t distance;
-				std::memcpy(&distance, call + 1, 4);
-				// The last one is the first call.
-				if (screen.Contains(*at + distance))
-					render_view = *at + distance;
-			}
-		}
-
-		void __cdecl V_RenderView()
-		{
-			debug::Line("V_RenderView");
-			original();
-			debug::Line("V_RenderView end");
-			if (method != Method::SECOND_CALL || !game->PlayingDemo() || !view->WasIgnored())
-				return;
-			// The camera's view, and after it the one that restores the player's view. Usually each one needs a call.
-			in_second_call = true;
-			for (int i = 0; i < 2 && !view->Finished(); ++i) {
-				debug::Line("Second call");
-				original();
-			}
-			in_second_call = false;
-		}
-
-		// The engine doesn't keep that there should be another view.
-		void BeginView(ref_params_t& params)
-		{
-			if (in_second_call && !view->Finished())
-				params.nextView = 1;
+			view->KeepRequest(*current);
+			player_view = {
+				{ current->vieworg[0], current->vieworg[1], current->vieworg[2] },
+				{ current->viewangles[0], current->viewangles[1], current->viewangles[2] },
+			};
+			current = nullptr;
 		}
 
 		// Between two frames.
-		void Update()
+		void Check()
 		{
-			if (method == Method::SECOND_CALL && render_view && !tried) {
-				tried = true;
-				if (!api->hook(plugin, reinterpret_cast<void*>(render_view), reinterpret_cast<void*>(V_RenderView),
-					reinterpret_cast<void**>(&original)))
-					original = nullptr;
-			}
-			if (!game->PlayingDemo() || !view->WasIgnored()) {
+			if (!game->PlayingDemo() || !view->WasIgnored())
 				ignored = 0;
-				// The next demo can try again.
-				if (method == Method::NONE && !game->PlayingDemo()) {
-					method = Method::NORMAL;
-					tried = original != nullptr;
-				}
-			} else if (method != Method::NONE && ++ignored > ENOUGH_FRAMES) {
-				ignored = 0;
-				method = static_cast<Method>(static_cast<int>(method) + 1);
-				if (method == Method::NONE)
-					Print("This game doesn't draw the camera while a demo plays. bxt_camera_status shows more about it.");
-			}
+			else if (++ignored == ENOUGH_FRAMES)
+				Print("This game doesn't draw the camera while a demo plays. bxt_camera_status shows more about it.");
 		}
-	}
-
-	void __cdecl SCR_UpdateScreen()
-	{
-		uintptr_t here = 0;
-		const auto old = std::exchange(demo_views::stack_end, &here);
-		debug::Line("SCR_UpdateScreen");
-		next_SCR_UpdateScreen();
-		debug::Line("SCR_UpdateScreen end");
-		demo_views::stack_end = old;
-		demo_views::Show();
 	}
 
 	void __cdecl V_CalcRefdef(ref_params_t* params)
 	{
-		debug::Params("V_CalcRefdef", *params);
-		demo_views::BeginView(*params);
-		if (view->BeginView(*params, ThirdPerson())) {
-			debug::Params("Camera", *params);
+		player_params::current = nullptr;
+		if (view->BeginView(*params, ThirdPerson()))
 			return;
-		}
 
-		uintptr_t here = 0;
-		demo_views::Find(&here);
-		debug::Stack(&here, demo_views::stack_end);
-		demo_views::FindParams(params, &here);
 		next_V_CalcRefdef(params);
 		player_view = {
 			{ params->vieworg[0], params->vieworg[1], params->vieworg[2] },
 			{ params->viewangles[0], params->viewangles[1], params->viewangles[2] },
 		};
 
+		if (!engine_params)
+			FindEngineParams(params);
 		// Asks the engine for the view of the camera after this one.
 		view->EndPlayerView(*params);
-		debug::Params("Player", *params);
+		player_params::current = params;
 	}
 
 	void __cdecl HUD_VidInit()
@@ -502,7 +288,7 @@ namespace
 
 	void EndViews()
 	{
-		demo_views::Show();
+		player_params::current = nullptr;
 		view->EndFrame();
 		view->NewFrame();
 		// A demo that is recorded gets this with every packet, and would play without the player's view.
@@ -512,7 +298,6 @@ namespace
 
 	void __cdecl HUD_Redraw(float time, int intermission)
 	{
-		debug::Line("HUD_Redraw");
 		// All views are drawn.
 		EndViews();
 		// While there's a video, the picture in the corner is a copy of it.
@@ -526,21 +311,15 @@ namespace
 	{
 		// Also if there was no HUD.
 		EndViews();
-		debug::EndFrame();
-		debug::Line("HUD_Frame, method %d", static_cast<int>(demo_views::method));
-		demo_views::Update();
+		player_params::Check();
 		control::Demo();
 		next_HUD_Frame(time);
 	}
 
 	void __cdecl HUD_DrawTransparentTriangles()
 	{
-		debug::Line("HUD_DrawTransparentTriangles");
 		if (view->DrawingPlayer()) {
 			next_HUD_DrawTransparentTriangles();
-			// The player's view is done after this.
-			if (demo_views::method == demo_views::Method::AFTER_PLAYER && game->PlayingDemo() && view->WasIgnored())
-				demo_views::Hide();
 			return;
 		}
 		// Without what Bunnymod XT and other plugins draw.
@@ -579,12 +358,14 @@ namespace
 
 	void __cdecl R_DrawParticles()
 	{
+		player_params::KeepRequest();
 		if (view->DrawingPlayer() || view->DrawingCamera())
 			next_R_DrawParticles();
 	}
 
 	void __cdecl R_SetFrustum()
 	{
+		player_params::KeepRequest();
 		if (view->DrawingPlayer()) {
 			next_R_SetFrustum();
 			return;
@@ -848,7 +629,7 @@ namespace
 			placed.origin.z += (forward[2] * cmd.forwardmove + right[2] * cmd.sidemove + vertical) * time;
 		}
 
-		void Fly(cl_enginefunc_t& client, Placed& placed, float frame_time, usercmd_t* cmd)
+		void Turn(cl_enginefunc_t& client, Placed& placed, float frame_time, usercmd_t* cmd)
 		{
 			// The game turns the camera as if it was the player, with the same sensitivity and limits.
 			auto& angles = placed.angles;
@@ -859,7 +640,6 @@ namespace
 			client.GetViewAngles(turned);
 			client.SetViewAngles(player);
 			angles = { turned[0], turned[1], 0 };
-			Move(placed, *cmd, frame_time);
 		}
 
 		// The movement from the keys that are held now.
@@ -882,8 +662,8 @@ namespace
 			return cmd;
 		}
 
-		// The engine doesn't ask for the player's keys while a demo plays, so this does. It uses the real time, because
-		// the demo can be paused.
+		// Not every engine asks for the player's keys while a demo plays, so this does. It uses the real time, because the
+		// demo can be paused.
 		void Demo()
 		{
 			static double last = 0;
@@ -899,12 +679,16 @@ namespace
 			// The demo also has the keys of the player who recorded it, so the game's own movement isn't used.
 			auto keys = Keys();
 			auto& angles = placed->second.angles;
-			const auto old = placed->second;
-			usercmd_t unused = {};
-			Fly(*client, placed->second, 0, &unused);
-			placed->second.origin = old.origin;
-			const bool turned = angles.x != old.angles.x || angles.y != old.angles.y;
 			Move(placed->second, keys, frame_time);
+			// Then the game has already used the mouse.
+			if (std::exchange(turned_by_engine, false)) {
+				mouse_started = false;
+				return;
+			}
+			const auto old = angles;
+			usercmd_t unused = {};
+			Turn(*client, placed->second, 0, &unused);
+			const bool turned = angles.x != old.x || angles.y != old.y;
 
 			// Some versions of the game don't use the mouse in demos.
 			int x = 0, y = 0;
@@ -932,10 +716,16 @@ namespace
 
 		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active)
 		{
-			debug::Line("CL_CreateMove %f, active %d", frame_time, active);
 			const auto client = game->Client();
 			const auto placed = enabled && active && client ? cameras.find(Map()) : cameras.end();
-			if (placed == cameras.end() || game->PlayingDemo()) {
+			const bool demo = game->PlayingDemo();
+			engine_asks = demo && active;
+			if (demo && placed != cameras.end()) {
+				turned_by_engine = true;
+				Turn(*client, placed->second, frame_time, cmd);
+				return;
+			}
+			if (placed == cameras.end()) {
 				original(frame_time, cmd, active);
 				if (!enabled)
 					player_buttons = cmd->buttons;
@@ -944,7 +734,8 @@ namespace
 
 			float player[3];
 			client->GetViewAngles(player);
-			Fly(*client, placed->second, frame_time, cmd);
+			Turn(*client, placed->second, frame_time, cmd);
+			Move(placed->second, *cmd, frame_time);
 
 			// The player stands still, and keeps ducking if they did before.
 			for (int i = 0; i < 3; ++i)
@@ -1225,7 +1016,6 @@ namespace
 		FUNCTION("engine", Cbuf_Execute, nullptr),
 		FUNCTION("engine", Cbuf_AddText, nullptr),
 		FUNCTION("engine", Key_Event, "keys open the menu while a demo plays"),
-		FUNCTION("engine", SCR_UpdateScreen, nullptr),
 		FUNCTION("engine", S_StartDynamicSound, "videos of demos only have sounds if bxt_camera_demo_everything was on"),
 		FUNCTION("server", AddToFullPack, "there are no far entities"),
 	};
@@ -1322,23 +1112,6 @@ namespace
 		Place({ { values[0], values[1], values[2] }, { values[3], values[4], 0 } });
 	}
 
-	void BXT_CALL DebugCommand(bxt_plugin*, int, const char* const*, void*)
-	{
-		if (!game->PlayingDemo() || !view->Active()) {
-			Print("Play a demo and place a camera first.");
-			return;
-		}
-		whole_screen = false;
-		// From the first method, so that all of them are in the file.
-		demo_views::method = demo_views::Method::NORMAL;
-		demo_views::ignored = 0;
-		debug::text = "Build " + std::to_string(api->build_number ? api->build_number(plugin) : 0) + ", "
-			+ (demo_views::original ? "V_RenderView is hooked" : "V_RenderView isn't hooked") + '\n';
-		debug::calls.clear();
-		debug::functions.clear();
-		debug::frames = debug::FRAMES;
-	}
-
 	void BXT_CALL StatusCommand(bxt_plugin*, int, const char* const*, void*)
 	{
 		const auto client = game->Client();
@@ -1347,9 +1120,8 @@ namespace
 			+ ", camera on this map: " + (cameras.count(map) ? "yes" : "no")
 			+ ", demo: " + (game->PlayingDemo() ? "yes" : "no") + ", spectator: " + (client && client->IsSpectateOnly() ? "yes" : "no")
 			+ ", waits: " + (game->video_waits ? "yes" : "no") + ", clock: " + (demo::clock ? "yes" : "no"));
-		Print(view->Status() + "\nMethod in demos: " + std::to_string(static_cast<int>(demo_views::method)) + ", V_RenderView: " + (demo_views::original ? "yes" : demo_views::render_view ? "found" : "not found")
-			+ ", parameters: " + (engine_params ? "kept" : "on the stack")
-			+ ", SCR_UpdateScreen: " + (HasFunction("engine:SCR_UpdateScreen") ? "yes" : "no")
+		Print(view->Status() + "\nParameters: " + (engine_params ? "kept" : "on the stack")
+			+ ", keys in demos: " + (control::engine_asks ? "yes" : "no")
 			+ ", mouse: " + std::to_string(static_cast<int>(control::mouse)) + ", in the game: " + (control::in_game ? "yes" : "no")
 			+ ", keys from the game: " + (demo::ever_got_key ? "yes" : "no"));
 	}
@@ -1614,7 +1386,6 @@ namespace
 
 		CameraView settings;
 		settings.corner = show;
-		settings.whole_screen = show && whole_screen;
 		settings.origin = placed->second.origin;
 		settings.angles = placed->second.angles;
 
@@ -1633,6 +1404,12 @@ namespace
 			settings.x = screen.width - settings.width - settings.x;
 		if (corner.find("bottom") != std::string::npos)
 			settings.y = screen.height - settings.height - settings.y;
+
+		if (whole_screen) {
+			settings.x = settings.y = 0;
+			settings.width = screen.width;
+			settings.height = screen.height;
+		}
 
 		settings.fov = Number(cvars.fov, MIN_FOV, MAX_FOV);
 		settings.player = Enabled(cvars.player);
@@ -1696,8 +1473,8 @@ namespace
 	{
 		StopRecording();
 		control::enabled = false;
-		demo_views::Show();
-		demo_views::method = demo_views::Method::NORMAL;
+		player_params::current = nullptr;
+		whole_screen = false;
 		control::mouse = control::Mouse::UNKNOWN;
 		control::held.clear();
 		demo::ever_got_key = false;
@@ -1750,7 +1527,6 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !api->command(plugin, "bxt_camera_remove", RemoveCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_status", StatusCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_switch", SwitchCommand, nullptr)
-		|| !api->command(plugin, "bxt_camera_debug", DebugCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_zoom_in", ZoomInCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_zoom_out", ZoomOutCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_control", ControlCommand, nullptr)

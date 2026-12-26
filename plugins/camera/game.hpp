@@ -22,8 +22,6 @@ namespace camera
 		bool VisibleSet(const Vec3& origin, unsigned char* player_set, std::vector<unsigned char>& out) override;
 		bool RecordingDemo() override;
 		bool PlayingDemo();
-		// While the engine shouldn't know about the demo, see demo_views.
-		bool hides_demo = false;
 		// While a demo is paused or goes somewhere else.
 		bool video_waits = false;
 		int CountVisible(unsigned char* player_set) override;
