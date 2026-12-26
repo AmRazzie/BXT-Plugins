@@ -1,5 +1,7 @@
 #include <array>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -11,6 +13,7 @@
 #include <hlsdk.hpp>
 
 #include "camera.hpp"
+#include "saved.hpp"
 
 #ifndef _WIN32
 #include <GL/gl.h>
@@ -268,9 +271,10 @@ struct Fake
 	std::array<edict_t, 20> edicts{};
 	std::array<cl_entity_t, 20> entities{};
 	model_t model{};
-	void* effects_target = nullptr;
-	void* effects_detour = nullptr;
-	int effects_hooks = 0;
+	std::map<void*, void*> hooks;
+	int hook_count = 0;
+	std::string drawn;
+	float angles[3] = { 10, 20, 0 };
 };
 static Fake fake;
 
@@ -282,8 +286,10 @@ static T* Detour(const char* name)
 
 static void Command(const char* name, std::vector<const char*> args = {})
 {
-	args.insert(args.begin(), name);
-	fake.commands[name](nullptr, static_cast<int>(args.size()), args.data(), nullptr);
+	// Like in Bunnymod XT, without the name of the command.
+	const auto count = static_cast<int>(args.size());
+	args.push_back(nullptr);
+	fake.commands.at(name)(nullptr, count, args.data(), nullptr);
 }
 
 static bool Printed(const char* text)
@@ -319,6 +325,17 @@ static void __cdecl GameEffects(double, double, double, TEMPENTITY**, TEMPENTITY
 
 static ref_params_t params;
 
+// Turns by 5 degrees each time, and the player holds the keys below.
+static usercmd_t keys;
+static void __cdecl GameCreateMove(float, usercmd_t* cmd, int active)
+{
+	if (active)
+		fake.angles[1] += 5;
+	*cmd = keys;
+	for (int i = 0; i < 3; ++i)
+		cmd->viewangles[i] = fake.angles[i];
+}
+
 static bxt_api MakeApi()
 {
 	bxt_api api{};
@@ -336,6 +353,8 @@ static bxt_api MakeApi()
 		return value.size();
 	};
 	api.cvar_float = [](bxt_plugin*, bxt_cvar* cvar) { return std::strtof(reinterpret_cast<std::string*>(cvar)->c_str(), nullptr); };
+	api.cvar_set = [](bxt_plugin*, bxt_cvar* cvar, const char* value) { *reinterpret_cast<std::string*>(cvar) = value; };
+	api.draw_text = [](bxt_plugin*, int x, int, const char* text, const float*) { fake.drawn += text; return x; };
 	api.screen = [](bxt_plugin*, bxt_screen* out) { *out = { 640, 480, 16 }; };
 	api.get_interface = [](bxt_plugin*, const char* name_) -> void* {
 		const std::string name(name_);
@@ -353,15 +372,17 @@ static bxt_api MakeApi()
 		return &params;
 	};
 	api.symbol = [](bxt_plugin*, const char*, const char* name) -> void* {
-		return std::string(name) == "HUD_TempEntUpdate" ? reinterpret_cast<void*>(GameEffects) : nullptr;
+		if (std::string(name) == "HUD_TempEntUpdate") return reinterpret_cast<void*>(GameEffects);
+		if (std::string(name) == "CL_CreateMove") return reinterpret_cast<void*>(GameCreateMove);
+		return nullptr;
 	};
 	api.hook = [](bxt_plugin*, void* target, void* detour, void** original) {
-		++fake.effects_hooks;
-		*original = fake.effects_target = target;
-		fake.effects_detour = detour;
+		++fake.hook_count;
+		*original = target;
+		fake.hooks[target] = detour;
 		return 1;
 	};
-	api.unhook = [](bxt_plugin*, void*) { fake.effects_detour = nullptr; return 1; };
+	api.unhook = [](bxt_plugin*, void* target) { return static_cast<int>(fake.hooks.erase(target)); };
 	api.hook_bxt = [](bxt_plugin*, const char* name, void* detour, void** next) {
 		fake.detours[name] = detour;
 		*next = fake.functions[name];
@@ -441,11 +462,11 @@ static void TestPlugin()
 
 	// Nothing changes without a camera.
 	CHECK(DrawFrame() == 1 && weapons == 1 && particles == 1 && triangles == 1 && seen_fov == 90);
-	CHECK(fake.effects_hooks == 1);
+	CHECK(fake.hook_count == 2);
 	Detour<void __cdecl()>("client:HUD_Init")();
-	CHECK(fake.effects_hooks == 2 && fake.effects_detour);
+	CHECK(fake.hook_count == 4 && fake.hooks.size() == 2);
 	DrawFrame();
-	CHECK(fake.effects_hooks == 2);
+	CHECK(fake.hook_count == 4);
 
 	// A game that doesn't have everything.
 	const auto frustum = std::exchange(fake.functions["engine:R_SetFrustum"], nullptr);
@@ -482,7 +503,7 @@ static void TestPlugin()
 	CHECK(add_entity(ET_NORMAL, &fake.entities[7], nullptr) == 0);
 
 	// The engine doesn't accept this effect for the player.
-	const auto update = reinterpret_cast<decltype(&GameEffects)>(fake.effects_detour);
+	const auto update = reinterpret_cast<decltype(&GameEffects)>(fake.hooks[reinterpret_cast<void*>(GameEffects)]);
 	const auto reject = [](cl_entity_t*) { return 0; };
 	update(0, 0, 0, nullptr, nullptr, reject, nullptr);
 	CHECK(seen_effects == 1);
@@ -535,10 +556,145 @@ static void TestPlugin()
 	CHECK(!params.onlyClientDraw && !params.nextView);
 }
 
-int main()
+static void TestZoom()
+{
+	auto& fov = fake.cvars["bxt_camera_fov"];
+	fov = "90";
+	Command("bxt_camera_zoom_out");
+	CHECK(fov == "95");
+	Command("bxt_camera_zoom_in");
+	CHECK(fov == "90");
+	fake.cvars["bxt_camera_fov_step"] = "1000";
+	Command("bxt_camera_zoom_out");
+	CHECK(fov == "150");
+	Command("bxt_camera_zoom_in");
+	CHECK(fov == "10");
+	fake.cvars["bxt_camera_fov_step"] = "nan";
+	Command("bxt_camera_zoom_out");
+	CHECK(fov == "10.1");
+	fake.cvars["bxt_camera_fov_step"] = "5";
+	fov = "90";
+}
+
+static void TestControl()
+{
+	fake.client.GetViewAngles = [](float* out) { std::copy(fake.angles, fake.angles + 3, out); };
+	fake.client.SetViewAngles = [](float* in) { std::copy(in, in + 3, fake.angles); };
+	const auto move = reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)]);
+	const auto camera_at = [](const char* place) {
+		fake.console.clear();
+		Command("bxt_camera_control");
+		const bool at = Printed(place);
+		Command("bxt_camera_control");
+		return at;
+	};
+	usercmd_t cmd;
+
+	Command("bxt_camera_remove");
+	fake.console.clear();
+	Command("bxt_camera_control");
+	CHECK(Printed("There's no camera on this map"));
+
+	keys = {};
+	keys.forwardmove = 100;
+	keys.sidemove = 50;
+	keys.buttons = IN_ATTACK | IN_DUCK;
+	keys.impulse = 100;
+	keys.weaponselect = 2;
+	move(0.1f, &cmd, 1);
+	CHECK(cmd.forwardmove == 100 && cmd.buttons == (IN_ATTACK | IN_DUCK) && fake.angles[1] == 25);
+
+	Command("bxt_camera_set", { "0", "0", "0", "0", "-5" });
+	DrawFrame();
+	CHECK(fake.drawn.empty());
+	Command("bxt_camera_control");
+	DrawFrame();
+	CHECK(fake.drawn == "Controlling the camera");
+
+	// The camera turns to 0 and goes forward and right, and the player only keeps ducking.
+	keys.buttons = IN_ATTACK;
+	move(0.1f, &cmd, 1);
+	CHECK(fake.angles[0] == 10 && fake.angles[1] == 25);
+	CHECK(cmd.forwardmove == 0 && cmd.sidemove == 0 && cmd.buttons == IN_DUCK && !cmd.impulse && !cmd.weaponselect);
+	CHECK(cmd.viewangles[0] == 10 && cmd.viewangles[1] == 25);
+	CHECK(camera_at("bxt_camera_set 10.00 -5.00 0.00 0.00 0.00"));
+
+	// Up, and a long frame counts as a short one.
+	keys = {};
+	keys.buttons = IN_JUMP;
+	move(5, &cmd, 1);
+	CHECK(cmd.buttons == IN_DUCK);
+	CHECK(camera_at("bxt_camera_set 10.00 -5.00 32.00 0.00 5.00"));
+	// Not in the menu.
+	move(0.1f, &cmd, 0);
+	CHECK(camera_at("bxt_camera_set 10.00 -5.00 32.00 0.00 5.00"));
+
+	// It stops together with the picture, and after loading a save.
+	fake.cvars["bxt_camera"] = "0";
+	DrawFrame();
+	move(0.1f, &cmd, 1);
+	CHECK(cmd.buttons == IN_JUMP);
+	Command("bxt_camera_control");
+	move(0.1f, &cmd, 1);
+	CHECK(cmd.buttons == IN_JUMP);
+	fake.cvars["bxt_camera"] = "1";
+	Command("bxt_camera_control");
+	move(0.1f, &cmd, 1);
+	CHECK(cmd.buttons == 0);
+	Detour<void __cdecl()>("client:HUD_VidInit")();
+	move(0.1f, &cmd, 1);
+	CHECK(cmd.buttons == IN_JUMP);
+}
+
+static void TestSaved(const std::filesystem::path& file)
+{
+	std::filesystem::remove(file);
+	Command("bxt_camera_set", { "-1.5", "2", "3", "4", "5" });
+	fake.cvars["bxt_camera_fov"] = "45";
+	Command("bxt_camera_save", { "big", "door" });
+	CHECK(Printed("Saved the camera \"big door\" for c1a0."));
+	fake.console.clear();
+	Command("bxt_camera_save");
+	Command("bxt_camera_save", { "a\"b" });
+	CHECK(Printed("Usage: bxt_camera_save"));
+
+	// Lines that the player added stay.
+	std::ofstream(file, std::ios::app) << "my notes\nc1a1 lab 1 2 3 4 5 60\nc1a0 broken 1 2\n";
+	fake.cvars["bxt_camera_fov"] = "90";
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	fake.console.clear();
+	Command("bxt_camera_load", { "Big Door" });
+	CHECK(Printed("bxt_camera_set -1.50 2.00 3.00 4.00 5.00") && fake.cvars["bxt_camera_fov"] == "45");
+
+	fake.console.clear();
+	Command("bxt_camera_load", { "lab" });
+	CHECK(Printed("is for another map: c1a1.") && Printed("Saved cameras for c1a0: big door\n"));
+	Command("bxt_camera_load", { "nope" });
+	CHECK(Printed("There's no saved camera with the name \"nope\"."));
+	Command("bxt_camera_load");
+	CHECK(Printed("Usage: bxt_camera_load"));
+
+	// The same name again replaces it.
+	Command("bxt_camera_set", { "9", "9", "9", "0", "0" });
+	Command("bxt_camera_save", { "big door" });
+	const auto all = SavedCameras(file).All();
+	CHECK(all.size() == 2 && all[0].values[0] == 9 && all[1].name == "lab" && all[1].values[5] == 60);
+	std::ifstream stream(file);
+	const std::string text((std::istreambuf_iterator<char>(stream)), {});
+	CHECK(text.find("my notes") != std::string::npos && text.find("c1a0 broken 1 2") != std::string::npos);
+	stream.close();
+	std::filesystem::remove(file);
+
+	CHECK(!SavedCameras(file.parent_path() / "no such folder" / "cameras.txt").Save(all[0]));
+}
+
+int main(int, char** argv)
 {
 	TestCameraViews();
 	TestPlugin();
+	TestZoom();
+	TestControl();
+	TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;
 }

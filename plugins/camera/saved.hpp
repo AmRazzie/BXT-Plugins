@@ -1,0 +1,38 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace camera
+{
+	struct SavedCamera
+	{
+		std::string map, name;
+		// x, y, z, pitch, yaw and field of view.
+		double values[6] = {};
+	};
+
+	// The cameras are lines in a text file, which can also be edited. It's read again every time, so changes to it work
+	// right away. Lines with something else in them stay as they are.
+	class SavedCameras
+	{
+	public:
+		explicit SavedCameras(std::filesystem::path path);
+
+		const std::filesystem::path& Path() const { return path; }
+		static bool ValidName(const std::string& name);
+
+		std::vector<SavedCamera> All() const;
+		// Replaces the camera with the same map and name. Returns false if the file couldn't be written.
+		bool Save(const SavedCamera& camera) const;
+
+	private:
+		std::vector<std::string> Lines() const;
+
+		const std::filesystem::path path;
+	};
+
+	// Without the difference between upper and lower case, like for the names of maps on Windows.
+	bool SameName(const std::string& a, const std::string& b);
+}

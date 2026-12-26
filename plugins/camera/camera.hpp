@@ -15,6 +15,9 @@ namespace camera
 		float x = 0, y = 0, z = 0;
 	};
 
+	// Same as in the engine.
+	void AngleVectors(const float angles[3], float forward[3], float right[3], float up[3]);
+
 	struct CameraView
 	{
 		Vec3 origin, angles;

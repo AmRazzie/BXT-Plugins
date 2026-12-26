@@ -1,6 +1,6 @@
 {
-	"version": "2.0",
-	"author": "BXT-Stuff",
+	"version": "2.1",
+	"author": "BunnymodXT-Plugin",
 	"description": "A camera you place in the level, with its view in a corner of the screen.",
 	"api": 3
 }

@@ -1,4 +1,4 @@
-add_plugin(camera camera.cpp game.cpp plugin.cpp)
+add_plugin(camera camera.cpp game.cpp plugin.cpp saved.cpp)
 if (WIN32)
 	target_link_libraries(camera PRIVATE opengl32)
 else()
