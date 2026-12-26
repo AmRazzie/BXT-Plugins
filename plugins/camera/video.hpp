@@ -18,6 +18,7 @@ namespace camera
 		int width = 0, height = 0; // Even numbers.
 		int fps = 60;
 		int bitrate = 20000000; // Bits in a second.
+		int sound_rate = 0; // 0 for a video without sound.
 	};
 
 	// Writes a video file. Everything is called on the same thread.
@@ -27,6 +28,8 @@ namespace camera
 		virtual ~Encoder() = default;
 		// The picture is NV12, and stays for count frames.
 		virtual bool Write(const std::vector<uint8_t>& picture, int count) = 0;
+		// For the left and the right side. Comes before the pictures that belong to it.
+		virtual bool WriteSound(const std::vector<int16_t>& samples) = 0;
 		// Without this, the file can't be played.
 		virtual bool Finish() = 0;
 	};
@@ -48,6 +51,7 @@ namespace camera
 
 		// How many frames of the video the next picture is for.
 		int Advance(double seconds);
+		long long Frames() const { return frames; }
 		double Seconds() const { return static_cast<double>(frames) / fps; }
 
 	private:
@@ -67,6 +71,7 @@ namespace camera
 		std::vector<uint8_t> Buffer();
 		// Waits if the encoder is too far behind.
 		void Add(std::vector<uint8_t> pixels, int count);
+		void AddSound(std::vector<int16_t> samples);
 		// Waits until the file is ready. Returns false if something went wrong at any time.
 		bool Finish();
 		bool Failed();
@@ -77,6 +82,7 @@ namespace camera
 		{
 			std::vector<uint8_t> pixels;
 			int count;
+			std::vector<int16_t> sound; // Instead of a picture.
 		};
 
 		void Run();

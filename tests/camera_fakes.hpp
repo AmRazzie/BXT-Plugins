@@ -12,6 +12,10 @@ struct FakeVideo
 	bool can_write = true;
 	int width = 0, height = 0, fps = 0;
 	int frames = 0;
+	int sound_rate = 0;
+	size_t sound = 0;
+	int loudest = 0;
+	bool sound_late = false;
 	bool finished = false;
 };
 extern FakeVideo fake_video;

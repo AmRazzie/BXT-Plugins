@@ -1,5 +1,8 @@
 // Versions of the parts that need a graphics card or Windows.
 
+#include <algorithm>
+#include <cstdlib>
+
 #include "camera_fakes.hpp"
 #include "capture.hpp"
 #include "video.hpp"
@@ -63,7 +66,18 @@ namespace camera
 			bool Write(const std::vector<uint8_t>& picture, int count) override
 			{
 				fake_video.frames += count;
+				// The sound of a picture has to come before it.
+				if (fake_video.sound_rate && fake_video.sound < static_cast<size_t>(fake_video.frames) * fake_video.sound_rate / fake_video.fps * 2)
+					fake_video.sound_late = true;
 				return fake_video.can_write && picture.size() == static_cast<size_t>(fake_video.width) * fake_video.height * 3 / 2;
+			}
+
+			bool WriteSound(const std::vector<int16_t>& samples) override
+			{
+				fake_video.sound += samples.size();
+				for (const int sample : samples)
+					fake_video.loudest = std::max(fake_video.loudest, std::abs(sample));
+				return true;
 			}
 
 			bool Finish() override
@@ -83,6 +97,10 @@ namespace camera
 		fake_video.width = format.width;
 		fake_video.height = format.height;
 		fake_video.fps = format.fps;
+		fake_video.sound_rate = format.sound_rate;
+		fake_video.frames = fake_video.loudest = 0;
+		fake_video.sound = 0;
+		fake_video.sound_late = false;
 		return std::make_unique<FakeEncoder>();
 	}
 }

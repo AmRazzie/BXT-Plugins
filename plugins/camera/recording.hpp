@@ -5,6 +5,7 @@
 
 #include "camera.hpp"
 #include "capture.hpp"
+#include "sound.hpp"
 #include "video.hpp"
 
 namespace camera
@@ -15,7 +16,8 @@ namespace camera
 	public:
 		explicit Recording(MakeEncoder make_encoder);
 
-		void Start(const std::filesystem::path& path, int fps, int bitrate);
+		// The mixer is for the sound, and can be nullptr.
+		void Start(const std::filesystem::path& path, int fps, int bitrate, Mixer* mixer);
 		// Waits until the video is ready. Returns false if something went wrong, or if there are no pictures.
 		bool Stop();
 
@@ -28,7 +30,7 @@ namespace camera
 		// See Camera::Game.
 		Camera::Game::Picture Next(double seconds);
 		bool Begin(const int window[4]);
-		void End();
+		void End(const CameraView& view);
 		void DrawPicture(const int rectangle[4], int border);
 
 	private:
@@ -41,6 +43,8 @@ namespace camera
 		std::string error;
 		FrameClock clock{ 60 };
 		int count = 0;
+		Mixer* mixer = nullptr;
+		long long sound_samples = 0;
 		int width = 0, height = 0;
 		bool pictures = false;
 		Capture capture;

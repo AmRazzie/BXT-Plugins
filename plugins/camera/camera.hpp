@@ -76,7 +76,7 @@ namespace camera
 			virtual Picture NextPicture(double seconds) { return Picture::CORNER; }
 			// Saves the player's view. Returns false if it can't make the picture.
 			virtual bool BeginVideoPicture(const int window[4]) { return false; }
-			virtual void EndVideoPicture() {}
+			virtual void EndVideoPicture(const CameraView& view) {}
 		};
 
 		explicit Camera(Game& game);

@@ -22,6 +22,7 @@ typedef unsigned long long steamid_t;
 #include "HLSDK/common/com_model.h"
 #include "HLSDK/common/cl_entity.h"
 #include "HLSDK/common/demo_api.h"
+#include "HLSDK/common/event_api.h"
 #include "HLSDK/common/r_efx.h"
 #include "HLSDK/engine/usermsg.h"
 #include "HLSDK/engine/cdll_int.h"

@@ -227,7 +227,7 @@ namespace camera
 
 		if (for_video) {
 			game.SetScissor(nullptr);
-			game.EndVideoPicture();
+			game.EndVideoPicture(drawn);
 			for_video = false;
 		}
 

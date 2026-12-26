@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <map>
@@ -27,12 +29,15 @@ namespace
 	constexpr int MARGIN = 10;
 	constexpr float MIN_FOV = 10, MAX_FOV = 150;
 	constexpr float DEFAULT_SPEED = 320;
+	constexpr int STOP = 1 << 5; // SND_STOP
+	constexpr int SPAWNING = 1 << 8; // SND_SPAWNING, for sounds that play from the start of the level.
 
 	const bxt_api* api;
 	bxt_plugin* plugin;
 	std::unique_ptr<Recording> recording;
 	std::unique_ptr<BxtGame> game;
 	std::unique_ptr<Camera> view;
+	std::unique_ptr<Mixer> mixer;
 	std::unique_ptr<SavedCameras> saved;
 	std::filesystem::path folder;
 
@@ -49,6 +54,7 @@ namespace
 		bxt_cvar* demo_everything;
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
+		bxt_cvar* record_sound;
 	} cvars;
 
 	struct Placed
@@ -89,6 +95,7 @@ namespace
 	void (__cdecl* next_R_PreDrawViewModel)();
 	void (__cdecl* next_R_DrawParticles)();
 	void (__cdecl* next_R_SetFrustum)();
+	void (__cdecl* next_S_StartDynamicSound)(int, int, void*, float*, float, float, int, int);
 	int (__cdecl* next_AddToFullPack)(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*);
 
 	std::string Map()
@@ -101,6 +108,22 @@ namespace
 		if (name.size() > 4 && name.compare(name.size() - 4, 4, ".bsp") == 0)
 			name.resize(name.size() - 4);
 		return name;
+	}
+
+	bool Enabled(bxt_cvar* cvar)
+	{
+		return api->cvar_float(plugin, cvar) != 0;
+	}
+
+	double Now()
+	{
+		return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	}
+
+	// The voice of the suit is only in the player's ears.
+	bool IsForPlayer(const char* name)
+	{
+		return !std::strncmp(name, "!HEV_", 5) || std::strstr(name, "fvox/");
 	}
 
 	bool HasFunction(const char* name)
@@ -152,6 +175,10 @@ namespace
 	void __cdecl HUD_VidInit()
 	{
 		view->ForgetEntities();
+		if (game->PlayingDemo())
+			mixer->Reset();
+		else
+			mixer->Restart();
 		// A new map or a loaded save, where the player has to be able to move.
 		control::enabled = false;
 		next_HUD_VidInit();
@@ -281,30 +308,168 @@ namespace
 		}
 	}
 
-	// The server only sends explosions and other effects to players nearby. This sends all of them for demos.
-	namespace messages
+	// The server only sends explosions, sounds and other effects to players nearby. These send all of them for demos, and
+	// tell the mixer about the sounds.
+	namespace server
 	{
-		using Begin = void (*)(int, int, const float*, edict_t*);
-		Begin original;
-		bool tried = false, hooked = false;
+		constexpr int SVC_SOUND = 6;
+
+		void (*original_MessageBegin)(int, int, const float*, edict_t*);
+		void (*original_EmitSound)(edict_t*, int, const char*, float, float, int, int);
+		void (*original_EmitAmbientSound)(edict_t*, float*, const char*, float, float, int, int);
+		bool tried_messages = false, tried_sounds = false;
+
+		// The versions of the game may not agree on what the volume in pfnBuildSoundMsg() is: up to 1 or up to 255. The first
+		// far sounds are sent with 1, and when it comes back, it's clear which one it is.
+		float volume_scale = 0;
+		struct
+		{
+			int entity = 0, channel = 0;
+			std::string name;
+			double time = -1;
+		} test;
+
+		// Returns true if this was the test, which isn't a new sound.
+		bool FinishTest(int entity, int channel, const char* name, float volume)
+		{
+			if (test.time < 0 || test.entity != entity || test.channel != channel || test.name != name)
+				return false;
+			test.time = -1;
+			volume_scale = volume < 0.5f ? 255.0f : 1.0f;
+			return true;
+		}
 
 		void MessageBegin(int destination, int type, const float* origin, edict_t* entity)
 		{
 			if (destination >= MSG_PVS && destination <= MSG_PAS_R && view->SendsEverything())
 				destination = destination == MSG_PVS || destination == MSG_PAS ? MSG_BROADCAST : MSG_ALL;
-			original(destination, type, origin, entity);
+			original_MessageBegin(destination, type, origin, entity);
+		}
+
+		int Index(edict_t* entity)
+		{
+			const auto edicts = static_cast<edict_t*>(api->get_interface(plugin, "edicts"));
+			return entity && edicts && entity >= edicts ? static_cast<int>(entity - edicts) : 0;
+		}
+
+		void EmitSound(edict_t* entity, int channel, const char* name, float volume, float attenuation, int flags, int pitch)
+		{
+			if (entity && name) {
+				const auto& v = entity->v;
+				float origin[3];
+				for (int i = 0; i < 3; ++i)
+					origin[i] = v.origin[i] + (v.mins[i] + v.maxs[i]) / 2;
+				if (!IsForPlayer(name))
+					mixer->ServerSound({ Index(entity), channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch }, Now());
+
+				const auto functions = static_cast<enginefuncs_t*>(api->get_interface(plugin, "enginefuncs"));
+				if (!(flags & SPAWNING) && functions && view->SendsEverything()) {
+					const auto send = [&](float value) {
+						functions->pfnBuildSoundMsg(entity, channel, name, value, attenuation, flags, pitch, MSG_BROADCAST, SVC_SOUND, origin, nullptr);
+					};
+					if (volume_scale > 0) {
+						send(std::min(std::max(volume, 0.0f), 1.0f) * volume_scale);
+						return;
+					}
+					// The real one comes after the test, and replaces it.
+					const bool simple = flags == 0 && channel > CHAN_AUTO && channel < CHAN_STATIC && name[0] != '!' && volume == 1;
+					if (simple && next_S_StartDynamicSound && (test.time < 0 || Now() - test.time > 1)) {
+						test.entity = Index(entity);
+						test.channel = channel;
+						test.name = name;
+						test.time = Now();
+						send(1);
+					}
+				}
+			}
+			original_EmitSound(entity, channel, name, volume, attenuation, flags, pitch);
+		}
+
+		// These already go to everyone.
+		void EmitAmbientSound(edict_t* entity, float* origin, const char* name, float volume, float attenuation, int flags, int pitch)
+		{
+			if (origin && name)
+				mixer->ServerSound({ Index(entity), CHAN_STATIC, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch }, Now());
+			original_EmitAmbientSound(entity, origin, name, volume, attenuation, flags, pitch);
+		}
+
+		template<typename T>
+		bool Hook(T* target, T* detour, T** original)
+		{
+			return target && api->hook(plugin, reinterpret_cast<void*>(target), reinterpret_cast<void*>(detour),
+				reinterpret_cast<void**>(original));
+		}
+
+		void HookSounds()
+		{
+			const auto functions = static_cast<enginefuncs_t*>(api->get_interface(plugin, "enginefuncs"));
+			if (tried_sounds || !functions)
+				return;
+			tried_sounds = true;
+			const bool sounds = Hook(functions->pfnEmitSound, EmitSound, &original_EmitSound);
+			const bool ambient = Hook(functions->pfnEmitAmbientSound, EmitAmbientSound, &original_EmitAmbientSound);
+			if (!sounds || !ambient)
+				Print("pfnEmitSound or pfnEmitAmbientSound couldn't be hooked in this game, so videos don't have all sounds.");
+		}
+
+		void HookMessages()
+		{
+			const auto functions = static_cast<enginefuncs_t*>(api->get_interface(plugin, "enginefuncs"));
+			if (tried_messages || !functions)
+				return;
+			tried_messages = true;
+			if (!Hook(functions->pfnMessageBegin, MessageBegin, &original_MessageBegin))
+				Print("pfnMessageBegin couldn't be hooked in this game, so demos don't have all far effects.");
+		}
+	}
+
+	// The sounds that the player's game starts, for example from their own weapon or from a demo.
+	void __cdecl S_StartDynamicSound(int entity, int channel, void* sound, float* origin, float volume, float attenuation,
+		int flags, int pitch)
+	{
+		next_S_StartDynamicSound(entity, channel, sound, origin, volume, attenuation, flags, pitch);
+
+		// The first thing in there is the name. Negative channels are for the sounds of menus.
+		char name[65] = {};
+		if (channel < 0 || channel >= CHAN_NETWORKVOICE_BASE || !origin
+			|| !api->read_memory(plugin, sound, name, 64) || !name[0] || IsForPlayer(name))
+			return;
+		if (server::FinishTest(entity, channel, name, volume))
+			return;
+		mixer->ClientSound({ entity, channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch }, Now());
+	}
+
+	// What the weapons do on the player's side.
+	namespace events
+	{
+		void (*original_PlaySound)(int, float*, int, const char*, float, float, int, int);
+		void (*original_StopSound)(int, int, const char*);
+		bool tried = false;
+
+		void PlaySound(int entity, float* origin, int channel, const char* name, float volume, float attenuation, int flags, int pitch)
+		{
+			original_PlaySound(entity, origin, channel, name, volume, attenuation, flags, pitch);
+			if (origin && name && !IsForPlayer(name))
+				mixer->ClientSound({ entity, channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch }, Now());
+		}
+
+		void StopSound(int entity, int channel, const char* name)
+		{
+			original_StopSound(entity, channel, name);
+			if (name)
+				mixer->ClientSound({ entity, channel, name, {}, 0, 0, STOP, 100 }, Now());
 		}
 
 		void Hook()
 		{
-			const auto server = static_cast<enginefuncs_t*>(api->get_interface(plugin, "enginefuncs"));
-			if (tried || !server || !server->pfnMessageBegin)
+			const auto client = static_cast<cl_enginefunc_t*>(api->get_interface(plugin, "cl_enginefuncs"));
+			if (tried || !client || !client->pEventAPI)
 				return;
 			tried = true;
-			hooked = api->hook(plugin, reinterpret_cast<void*>(server->pfnMessageBegin),
-				reinterpret_cast<void*>(MessageBegin), reinterpret_cast<void**>(&original)) != 0;
-			if (!hooked)
-				Print("pfnMessageBegin couldn't be hooked in this game, so demos don't have all far effects.");
+			server::Hook(client->pEventAPI->EV_StopSound, StopSound, &original_StopSound);
+			// Otherwise all of these are already in there.
+			if (!next_S_StartDynamicSound)
+				server::Hook(client->pEventAPI->EV_PlaySound, PlaySound, &original_PlaySound);
 		}
 	}
 
@@ -440,6 +605,7 @@ namespace
 		FUNCTION("engine", R_PreDrawViewModel, nullptr),
 		FUNCTION("engine", R_DrawParticles, nullptr),
 		FUNCTION("engine", R_SetFrustum, "bxt_camera_fov doesn't work"),
+		FUNCTION("engine", S_StartDynamicSound, "demos don't have far sounds, and videos of demos have none"),
 		FUNCTION("server", AddToFullPack, "there are no far entities"),
 	};
 
@@ -457,11 +623,6 @@ namespace
 			Print("scr_fov_value wasn't found in this game, so bxt_camera_fov doesn't work.");
 		if (!effects_hook.target)
 			Print("HUD_TempEntUpdate couldn't be hooked in this game, so there are no far effects.");
-	}
-
-	bool Enabled(bxt_cvar* cvar)
-	{
-		return api->cvar_float(plugin, cvar) != 0;
 	}
 
 	// Also replaces values that aren't numbers.
@@ -708,7 +869,8 @@ namespace
 			return;
 		}
 		const int fps = static_cast<int>(Number(cvars.record_fps, 10, 240));
-		recording->Start(path, fps, static_cast<int>(Number(cvars.record_bitrate, 1, 200) * 1000000));
+		recording->Start(path, fps, static_cast<int>(Number(cvars.record_bitrate, 1, 200) * 1000000),
+			Enabled(cvars.record_sound) ? mixer.get() : nullptr);
 		Print("Recording the camera's view. Run bxt_camera_record again to stop.");
 	}
 
@@ -787,9 +949,21 @@ namespace
 		const bool demo_everything = Enabled(cvars.demo_everything);
 		view->SetDemoEverything(demo_everything);
 		if (demo_everything)
-			messages::Hook();
+			server::HookMessages();
+		if (demo_everything || Enabled(cvars.record_sound))
+			server::HookSounds();
+		if (Enabled(cvars.record_sound))
+			events::Hook();
 		if (recording->Failed())
 			StopRecording();
+	}
+
+	// Before the entities of the new map start their sounds.
+	void BXT_CALL MapLoaded(bxt_plugin*, const char*, void*)
+	{
+		mixer->Reset();
+		if (Enabled(cvars.record_sound))
+			server::HookSounds();
 	}
 
 	void BXT_CALL Unload(bxt_plugin*, const char*, void*)
@@ -816,6 +990,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	recording = std::make_unique<Recording>(MakeMp4Encoder);
 	game = std::make_unique<BxtGame>(api, plugin, *recording);
 	view = std::make_unique<Camera>(*game);
+	mixer = std::make_unique<Mixer>(*game);
 	folder = Folder();
 	saved = std::make_unique<SavedCameras>(folder / "cameras.txt");
 
@@ -834,6 +1009,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !cvar(cvars.demo_everything, "bxt_camera_demo_everything", "0")
 		|| !cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 		|| !cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
+		|| !cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
 		|| !api->command(plugin, "bxt_camera_place", PlaceCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_set", SetCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_remove", RemoveCommand, nullptr)
@@ -852,6 +1028,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		}
 
 	api->on(plugin, BXT_EVENT_HUD, Hud, nullptr);
+	api->on(plugin, BXT_EVENT_MAP, MapLoaded, nullptr);
 	api->on(plugin, BXT_EVENT_FRAME, Frame, nullptr);
 	api->on(plugin, BXT_EVENT_UNLOAD, Unload, nullptr);
 	return 1;

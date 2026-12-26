@@ -8,7 +8,7 @@ namespace camera
 	namespace
 	{
 		// The game is a 32-bit program, so there isn't much room.
-		constexpr size_t MAX_WAITING_BYTES = 96 * 1024 * 1024;
+		constexpr size_t MAX_WAITING_BYTES = 48 * 1024 * 1024;
 
 		uint8_t Limit(int value)
 		{
@@ -83,10 +83,19 @@ namespace camera
 	{
 		std::unique_lock<std::mutex> lock(mutex);
 		const size_t most = std::max<size_t>(MAX_WAITING_BYTES / std::max<size_t>(pixels.size(), 1), 2);
-		changed.wait(lock, [&] { return failed || pictures.size() < most; });
+		changed.wait(lock, [&] { return failed || pictures.size() < 2 * most; });
 		if (failed)
 			return;
-		pictures.push_back({ std::move(pixels), count });
+		pictures.push_back({ std::move(pixels), count, {} });
+		changed.notify_all();
+	}
+
+	void VideoWriter::AddSound(std::vector<int16_t> samples)
+	{
+		const std::lock_guard<std::mutex> lock(mutex);
+		if (failed || samples.empty())
+			return;
+		pictures.push_back({ {}, 0, std::move(samples) });
 		changed.notify_all();
 	}
 
@@ -142,6 +151,12 @@ namespace camera
 				picture = std::move(pictures.front());
 				pictures.pop_front();
 				changed.notify_all();
+			}
+			if (!picture.sound.empty()) {
+				if (encoder->WriteSound(picture.sound))
+					continue;
+				fail("the sound couldn't be written, maybe the disk is full");
+				return;
 			}
 			ToNv12(picture.pixels, source_width, format, converted);
 			if (!encoder->Write(converted, picture.count)) {

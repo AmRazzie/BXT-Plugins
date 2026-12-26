@@ -44,7 +44,7 @@ The cameras are in `cameras.txt` in the plugin's folder, which is made when you 
 
 The videos are MP4 files in the `videos` folder of the plugin. Without a name, they get the map and the time. They only have the camera's view, in the full size of the game's window, however small the picture in the corner is. With `bxt_camera 0` you can record without the picture on your screen.
 
-- The videos have no sound.
+- The sound is what the camera would hear: sounds near it are loud, and sounds near you are quiet if you are far away. What you hear yourself doesn't change. The videos don't have music, the voice of your suit, the sounds of menus, or effects such as echo. `bxt_camera_record_sound 0` records without sound.
 - The video follows the time in the game. It waits in the menu, while the game loads, and on maps without a camera.
 - While recording, the picture in the corner changes as often as the video, so `bxt_camera_record_fps 30` is easier for a slow computer.
 - Changing the size of the game's window stops the recording. If the game crashes, the video can't be played.
@@ -53,13 +53,13 @@ The videos are MP4 files in the `videos` folder of the plugin. Without a name, t
 
 ### Demos
 
-A demo only has what the game sent to you while you recorded it, and nothing can add the rest later. Turn on `bxt_camera_demo_everything 1` before you record a demo, and it has the monsters, objects and effects of the whole level. When you play the demo, you can place the camera anywhere. You don't need a camera while you record.
+A demo only has what the game sent to you while you recorded it, and nothing can add the rest later. Turn on `bxt_camera_demo_everything 1` before you record a demo, and it has the monsters, objects, effects and sounds of the whole level. When you play the demo, you can place the camera anywhere. You don't need a camera while you record.
 
 - It only does something while a demo is recorded. Your own view doesn't change, but the demos are bigger.
 - The game can only send 256 entities at once. What's near you comes first, then what's near the camera, and then the rest. In levels with more, some far ones are missing.
 - At the start of the demo and after loading, it takes a moment until all of them are there.
-- Sounds far from you still aren't in the demo.
-- On Linux, some far effects are missing.
+- Sounds that play all the time, such as machines in the background, aren't in the videos you record from a demo.
+- On Linux, some far effects and sounds are missing.
 - Without it, a demo has what's near you, and near the camera if it was placed.
 
 ## Settings
@@ -76,6 +76,7 @@ A demo only has what the game sent to you while you recorded it, and nothing can
 | `bxt_camera_demo_everything` | `0` | `1` puts everything in the level into the demos you record, not only what is near you. See below. |
 | `bxt_camera_record_fps` | `60` | Frames in a second of the video, from `10` to `240`. |
 | `bxt_camera_record_bitrate` | `20` | Quality of the video in megabits in a second, from `1` to `200`. |
+| `bxt_camera_record_sound` | `1` | `0` records videos without sound. |
 | `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
 
 ## Good to know

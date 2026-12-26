@@ -1,5 +1,6 @@
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -16,6 +17,7 @@
 #include "camera_fakes.hpp"
 #include "recording.hpp"
 #include "saved.hpp"
+#include "sound.hpp"
 
 #include <GL/gl.h>
 
@@ -410,6 +412,35 @@ static void __cdecl GameCreateMove(float, usercmd_t* cmd, int active)
 
 static void GameMessageBegin(int destination, int, const float*, edict_t*) { fake.destination = destination; }
 
+static std::vector<std::string> heard;
+static void GameEmitSound(edict_t*, int, const char* name, float, float, int, int) { heard.push_back(std::string("near ") + name); }
+static void GameEmitAmbient(edict_t*, float*, const char* name, float, float, int, int) { heard.push_back(std::string("ambient ") + name); }
+static void GameBuildSound(edict_t*, int, const char* name, float volume, float, int, int, int to, int type, const float*, edict_t*)
+{
+	heard.push_back("message " + std::string(name) + " " + std::to_string(static_cast<int>(volume)));
+	CHECK(to == MSG_BROADCAST && type == 6);
+}
+static void __cdecl GameStartSound(int, int, void*, float*, float, float, int, int) {}
+static void GamePlayEvent(int, float*, int, const char*, float, float, int, int) {}
+static void GameStopEvent(int, int, const char*) {}
+
+static std::vector<uint8_t> MakeWave(int rate, int channels, int bits, const std::vector<int>& samples, int loop = -1)
+{
+	std::vector<uint8_t> out;
+	const auto text = [&](const char* value) { out.insert(out.end(), value, value + 4); };
+	const auto number = [&](int value, int size) { for (int i = 0; i < size; ++i) out.push_back(static_cast<uint8_t>(value >> (8 * i))); };
+	text("RIFF"); number(0, 4); text("WAVE");
+	text("fmt "); number(16, 4); number(1, 2); number(channels, 2); number(rate, 4);
+	number(rate * channels * bits / 8, 4); number(channels * bits / 8, 2); number(bits, 2);
+	if (loop >= 0) {
+		text("cue "); number(28, 4); number(1, 4); number(1, 4); number(0, 4); text("data"); number(0, 4); number(0, 4); number(loop, 4);
+	}
+	text("data"); number(static_cast<int>(samples.size()) * bits / 8, 4);
+	for (const auto sample : samples)
+		number(sample, bits / 8);
+	return out;
+}
+
 static bxt_api MakeApi()
 {
 	bxt_api api{};
@@ -457,6 +488,7 @@ static bxt_api MakeApi()
 		return 1;
 	};
 	api.unhook = [](bxt_plugin*, void* target) { return static_cast<int>(fake.hooks.erase(target)); };
+	api.read_memory = [](bxt_plugin*, const void* address, void* out, size_t size) { std::memcpy(out, address, size); return 1; };
 	api.hook_bxt = [](bxt_plugin*, const char* name, void* detour, void** next) {
 		fake.detours[name] = detour;
 		*next = fake.functions[name];
@@ -524,6 +556,24 @@ static void TestPlugin()
 	fake.demo.IsPlayingback = [] { return 0; };
 	fake.demo.IsRecording = [] { return static_cast<int>(fake.recording_demo); };
 	fake.server.pfnMessageBegin = GameMessageBegin;
+	fake.server.pfnEmitSound = GameEmitSound;
+	fake.server.pfnEmitAmbientSound = GameEmitAmbient;
+	fake.server.pfnBuildSoundMsg = GameBuildSound;
+	static event_api_t event_api{};
+	event_api.EV_PlaySound = GamePlayEvent;
+	event_api.EV_StopSound = GameStopEvent;
+	fake.client.pEventAPI = &event_api;
+	fake.client.COM_LoadFile = [](char* path, int, int* size) -> byte* {
+		if (std::string(path) != "sound/test/beep.wav")
+			return nullptr;
+		const auto wave = MakeWave(22050, 1, 16, std::vector<int>(5000, 10000));
+		*size = static_cast<int>(wave.size());
+		const auto data = new byte[wave.size()];
+		std::copy(wave.begin(), wave.end(), data);
+		return data;
+	};
+	fake.client.COM_FreeFile = [](void* data) { delete[] static_cast<byte*>(data); };
+	add("engine:S_StartDynamicSound", GameStartSound);
 	fake.client.pDemoAPI = &fake.demo;
 	fake.globals.maxEntities = 20;
 	fake.server.pfnSetFatPVS = [](float*) { std::fill(player_pvs, player_pvs + 4, static_cast<unsigned char>(0xff)); return player_pvs; };
@@ -534,15 +584,15 @@ static void TestPlugin()
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
 	static const auto api = MakeApi();
 	CHECK(bxt_plugin_main(&api, nullptr));
-	CHECK(fake.detours.size() == 14);
+	CHECK(fake.detours.size() == 15);
 
 	// Nothing changes without a camera.
 	CHECK(DrawFrame() == 1 && weapons == 1 && particles == 1 && triangles == 1 && seen_fov == 90);
-	CHECK(fake.hook_count == 2);
+	CHECK(fake.hook_count == 5);
 	Detour<void __cdecl()>("client:HUD_Init")();
-	CHECK(fake.hook_count == 4 && fake.hooks.size() == 2);
+	CHECK(fake.hook_count == 7 && fake.hooks.size() == 5);
 	DrawFrame();
-	CHECK(fake.hook_count == 4);
+	CHECK(fake.hook_count == 7);
 
 	// A game that doesn't have everything.
 	const auto frustum = std::exchange(fake.functions["engine:R_SetFrustum"], nullptr);
@@ -904,6 +954,192 @@ static void TestRecording(const std::filesystem::path& folder)
 	std::filesystem::remove(videos);
 }
 
+struct FakeSounds : Mixer::Game
+{
+	std::map<std::string, std::vector<uint8_t>> files;
+	std::map<int, Vec3> origins;
+
+	bool LoadFile(const std::string& path, std::vector<uint8_t>& file) override
+	{
+		if (!files.count(path))
+			return false;
+		file = files[path];
+		return true;
+	}
+	bool EntityOrigin(int entity, Vec3& origin) override
+	{
+		if (!origins.count(entity))
+			return false;
+		origin = origins[entity];
+		return true;
+	}
+};
+
+static void TestSound()
+{
+	Wave wave;
+	CHECK(ParseWave(MakeWave(11025, 1, 8, { 128, 255, 0 }, 1), wave));
+	CHECK(wave.rate == 11025 && wave.loop == 1 && (wave.samples == std::vector<int16_t>{ 0, 32512, -32768 }));
+	CHECK(ParseWave(MakeWave(44100, 2, 16, { 100, 300, -100, -300 }), wave));
+	CHECK(wave.loop == -1 && (wave.samples == std::vector<int16_t>{ 200, -200 }));
+	auto file = MakeWave(44100, 1, 16, { 1, 2, 3 });
+	for (size_t size = 0; size < file.size(); ++size)
+		ParseWave(std::vector<uint8_t>(file.begin(), file.begin() + size), wave);
+	CHECK(!ParseWave({}, wave));
+
+	Sentences sentences;
+	sentences.Load("// comment\r\nHG_ONE hgrunt/clik(p120) squad, go(v50 t30)! \r\n\nC1A0 (p90) one two(p80 e50).\n");
+	auto words = sentences.Find("!hg_one");
+	CHECK(words.size() >= 4 && words[0].file == "hgrunt/clik.wav" && words[0].pitch == 120 && words[1].pitch == 100);
+	CHECK(words[2].file == "hgrunt/_comma.wav" && words[3].file == "hgrunt/go.wav" && words[3].volume == 50);
+	words = sentences.Find("!1");
+	CHECK(words.size() == 3 && words[0].file == "vox/one.wav" && words[0].pitch == 90 && words[1].pitch == 80 && words[1].end == 50);
+	CHECK(sentences.Find("!2").empty() && sentences.Find("!nothing").empty());
+
+	FakeSounds game;
+	game.files["sound/a.wav"] = MakeWave(44100, 1, 16, std::vector<int>(1000, 10000));
+	game.files["sound/loop.wav"] = MakeWave(44100, 1, 16, std::vector<int>(50, 10000), 10);
+	game.files["sound/vox/one.wav"] = game.files["sound/a.wav"];
+	game.files["sound/sentences.txt"] = { 'S', ' ', 'o', 'n', 'e', ' ', 'o', 'n', 'e' };
+	Mixer mixer(game);
+	std::vector<int16_t> out;
+	const Vec3 here{ 0, 0, 0 };
+	const auto mix = [&](int count, double now = 0) {
+		out.clear();
+		mixer.Mix(here, here, count, now, out);
+		CHECK(out.size() == static_cast<size_t>(count) * 2);
+	};
+	const auto sound = [](int entity, int channel, const char* name, Vec3 origin, float attenuation = 0.8f, int flags = 0) {
+		SoundStart start;
+		start.entity = entity; start.channel = channel; start.name = name; start.origin = origin;
+		start.attenuation = attenuation; start.flags = flags;
+		return start;
+	};
+	const auto is = [](int value, int wanted) { return std::abs(value - wanted) <= 2; };
+
+	// Nothing plays before the start.
+	mixer.ServerSound(sound(3, 1, "a.wav", here), 0);
+	mixer.Begin();
+	mix(10);
+	CHECK(out[0] == 0);
+	// In front, then too far away, then on the left side, which is +y.
+	mixer.ServerSound(sound(3, 1, "A.wav", { 625, 0, 0 }), 0);
+	mix(10);
+	CHECK(is(out[0], 3500) && is(out[1], 3500));
+	mixer.ServerSound(sound(3, 1, "a.wav", { 1300, 0, 0 }), 0);
+	mix(10);
+	CHECK(out[0] == 0 && out[1] == 0);
+	mixer.ServerSound(sound(3, 1, "a.wav", { 0, 625, 0 }), 0);
+	mix(10);
+	CHECK(is(out[0], 7000) && out[1] == 0);
+	// The same one again from the client isn't new, but the next is, and replaces it.
+	for (int i = 0; i < 3; ++i)
+		mixer.ClientSound(sound(3, 1, "a.wav", { 0, -625, 0 }), 0.1);
+	mixer.ClientSound(sound(3, 1, "a.wav", { 0, -625, 0 }), 0.1);
+	mix(1000);
+	CHECK(out[0] == 0 && is(out[1], 7000) && is(out[1999], 7000));
+	mix(10);
+	CHECK(out[1] == 0);
+	// It follows the entity without a jump.
+	game.origins[4] = { 0, 625, 0 };
+	mixer.ServerSound(sound(4, 1, "a.wav", here), 0);
+	mix(10);
+	game.origins[4] = { 625, 0, 0 };
+	mix(100);
+	CHECK(out[0] > 6900 && is(out[198], 3500) && is(out[199], 3500));
+	mixer.ServerSound(sound(4, 1, "a.wav", here, 0.8f, 1 << 5), 0);
+	mix(10);
+	CHECK(out[0] == 0);
+	// Many loud sounds don't overflow.
+	for (int i = 0; i < 300; ++i)
+		mixer.ServerSound(sound(5, 0, "a.wav", here, 0), 0);
+	mix(1000);
+	CHECK(out[0] == 32767);
+	// Speech is one word after the other.
+	mixer.ServerSound(sound(5, 2, "!S", here, 0), 0);
+	mix(2010);
+	CHECK(is(out[0], 7000) && is(out[3990], 7000) && out[4018] == 0);
+	// Sounds in the background repeat, start with the recording, and stop with the map.
+	mixer.End();
+	mixer.ServerSound(sound(6, 6, "loop.wav", here, 0, 1 << 8), 0);
+	mixer.ServerSound(sound(6, 6, "a.wav", here, 0), 0);
+	mixer.Begin();
+	mix(5000, 100);
+	CHECK(is(out[0], 7000) && is(out[9999], 7000));
+	mixer.Restart();
+	mix(10, 100);
+	CHECK(is(out[0], 7000));
+	mixer.ServerSound(sound(7, 1, "a.wav", here, 0), 100);
+	mixer.Reset();
+	mix(10, 100);
+	CHECK(out[0] == 0);
+	// Old short sounds from while the video waited.
+	mixer.ServerSound(sound(7, 1, "a.wav", here, 0), 100);
+	mix(10, 105);
+	CHECK(out[0] == 0);
+}
+
+template<typename T>
+static T* Hooked(T* target)
+{
+	const auto it = fake.hooks.find(reinterpret_cast<void*>(target));
+	return it == fake.hooks.end() ? target : reinterpret_cast<T*>(it->second);
+}
+
+static void TestGameSounds()
+{
+	const auto start = Detour<void __cdecl(int, int, void*, float*, float, float, int, int)>("engine:S_StartDynamicSound");
+	const auto emit = Hooked(GameEmitSound);
+	CHECK(emit != GameEmitSound && Hooked(GameEmitAmbient) != GameEmitAmbient && Hooked(GameStopEvent) != GameStopEvent);
+	CHECK(Hooked(GamePlayEvent) == GamePlayEvent);
+	auto* monster = &fake.edicts[7];
+
+	heard.clear();
+	emit(monster, 1, "test/beep.wav", 0.5f, 0.8f, 0, 100);
+	CHECK((heard == std::vector<std::string>{ "near test/beep.wav" }));
+
+	// Far sounds for demos, after it knows how this game sends the volume.
+	fake.cvars["bxt_camera_demo_everything"] = "1";
+	fake.recording_demo = true;
+	DrawFrame();
+	heard.clear();
+	emit(monster, 1, "test/beep.wav", 1, 0.8f, 0, 100);
+	CHECK((heard == std::vector<std::string>{ "message test/beep.wav 1", "near test/beep.wav" }));
+	char name[64] = "test/beep.wav";
+	float origin[3] = {};
+	start(7, 1, name, origin, 1 / 255.0f, 0.8f, 0, 100);
+	heard.clear();
+	emit(monster, 1, "test/beep.wav", 1, 0.8f, 0, 100);
+	emit(monster, 1, "test/beep.wav", 1, 0.8f, 1 << 8, 100);
+	CHECK((heard == std::vector<std::string>{ "message test/beep.wav 255", "near test/beep.wav" }));
+	fake.recording_demo = false;
+	fake.cvars["bxt_camera_demo_everything"] = "0";
+
+	// In a video.
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	DrawFrame();
+	const auto record = [&](bool with_sound) {
+		params.frametime = 1.0f / 60;
+		Command("bxt_camera_record", { "sound" });
+		if (with_sound)
+			start(7, 1, name, origin, 1, 0, 0, 100);
+		for (int i = 0; i < 10; ++i)
+			DrawFrame();
+		Command("bxt_camera_record");
+	};
+	record(true);
+	CHECK(fake_video.sound_rate == 44100 && !fake_video.sound_late && fake_video.loudest > 5000);
+	CHECK(fake_video.sound == static_cast<size_t>(fake_video.frames) * 735 * 2);
+	record(false);
+	CHECK(fake_video.loudest == 0 && fake_video.sound > 0);
+	fake.cvars["bxt_camera_record_sound"] = "0";
+	record(true);
+	CHECK(fake_video.sound_rate == 0 && fake_video.sound == 0);
+	fake.cvars["bxt_camera_record_sound"] = "1";
+	fake.events[BXT_EVENT_MAP](nullptr, "c1a0", nullptr);
+	fake_video = {};
+}
+
 static void TestDemo()
 {
 	const auto send = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");
@@ -940,6 +1176,8 @@ int main(int, char** argv)
 	TestControl();
 	TestDemo();
 	TestVideo();
+	TestSound();
+	TestGameSounds();
 	TestRecording(std::filesystem::absolute(argv[0]).parent_path());
 	TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
 	std::cout << checks - failures << " of " << checks << " checks passed\n";

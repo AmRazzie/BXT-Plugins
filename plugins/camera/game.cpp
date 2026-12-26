@@ -53,6 +53,12 @@ namespace camera
 		return client && PlayerEdict() && client->pDemoAPI->IsRecording();
 	}
 
+	bool BxtGame::PlayingDemo()
+	{
+		const auto client = Client();
+		return client && client->pDemoAPI->IsPlayingback();
+	}
+
 	bool BxtGame::VisibleSet(const Vec3& origin, unsigned char* player_set, std::vector<unsigned char>& out)
 	{
 		const auto client = Client();
@@ -90,6 +96,38 @@ namespace camera
 				++visible;
 		}
 		return visible;
+	}
+
+	bool BxtGame::LoadFile(const std::string& path, std::vector<uint8_t>& file)
+	{
+		const auto client = Client();
+		std::string name = path;
+		int size = 0;
+		// 5 is a normal allocation, which COM_FreeFile() frees.
+		const auto data = client ? client->COM_LoadFile(&name[0], 5, &size) : nullptr;
+		if (!data)
+			return false;
+		file.assign(data, data + size);
+		client->COM_FreeFile(data);
+		return true;
+	}
+
+	bool BxtGame::EntityOrigin(int index, Vec3& origin)
+	{
+		const auto client = Client();
+		const auto player = client ? client->GetLocalPlayer() : nullptr;
+		const auto entity = client ? client->GetEntityByIndex(index) : nullptr;
+		// Otherwise it wasn't in the last packet, and it can be somewhere else by now.
+		if (!player || !entity || !entity->model || entity->curstate.messagenum != player->curstate.messagenum)
+			return false;
+		origin = { entity->origin[0], entity->origin[1], entity->origin[2] };
+		// Doors and other parts of the level have their origin somewhere else.
+		if (entity->model->type == mod_brush) {
+			origin.x += (entity->model->mins[0] + entity->model->maxs[0]) / 2;
+			origin.y += (entity->model->mins[1] + entity->model->maxs[1]) / 2;
+			origin.z += (entity->model->mins[2] + entity->model->maxs[2]) / 2;
+		}
+		return true;
 	}
 
 	void BxtGame::GetViewport(int viewport[4])

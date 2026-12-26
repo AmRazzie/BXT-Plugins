@@ -11,6 +11,7 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -77,6 +78,18 @@ namespace camera
 					|| FAILED(result = input->SetUINT32(MF_MT_DEFAULT_STRIDE, format.width))
 					|| FAILED(result = writer->SetInputMediaType(stream, input.Get(), nullptr)))
 					return "the input format";
+				if (format.sound_rate) {
+					Com<IMFMediaType> sound_output, sound_input;
+					if (FAILED(result = SetSoundType(sound_output, MFAudioFormat_AAC))
+						|| FAILED(result = sound_output->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24000))
+						|| FAILED(result = writer->AddStream(sound_output.Get(), &sound_stream)))
+						return "the output format of the sound";
+					if (FAILED(result = SetSoundType(sound_input, MFAudioFormat_PCM))
+						|| FAILED(result = sound_input->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, 4))
+						|| FAILED(result = sound_input->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, format.sound_rate * 4))
+						|| FAILED(result = writer->SetInputMediaType(sound_stream, sound_input.Get(), nullptr)))
+						return "the input format of the sound";
+				}
 				if (FAILED(result = writer->BeginWriting()))
 					return "BeginWriting";
 				return nullptr;
@@ -85,33 +98,78 @@ namespace camera
 			bool Write(const std::vector<uint8_t>& picture, int count) override
 			{
 				Com<IMFMediaBuffer> buffer;
-				BYTE* data;
-				const auto size = static_cast<DWORD>(picture.size());
-				if (FAILED(MFCreateMemoryBuffer(size, &buffer)) || FAILED(buffer->Lock(&data, nullptr, nullptr)))
-					return false;
-				std::memcpy(data, picture.data(), size);
-				if (FAILED(buffer->Unlock()) || FAILED(buffer->SetCurrentLength(size)))
+				if (!MakeBuffer(picture.data(), picture.size(), buffer))
 					return false;
 
 				for (int i = 0; i < count; ++i, ++frame) {
-					Com<IMFSample> sample;
-					const LONGLONG start = frame * SECOND / format.fps;
-					if (FAILED(MFCreateSample(&sample))
-						|| FAILED(sample->AddBuffer(buffer.Get()))
-						|| FAILED(sample->SetSampleTime(start))
-						|| FAILED(sample->SetSampleDuration((frame + 1) * SECOND / format.fps - start))
-						|| FAILED(writer->WriteSample(stream, sample.Get())))
+					// The encoder waits when one of them is far ahead of the other, so they take turns.
+					if (!SendSound((frame + 1) * format.sound_rate / format.fps))
+						return false;
+					if (!WriteSample(stream, buffer, frame * SECOND / format.fps, (frame + 1) * SECOND / format.fps))
 						return false;
 				}
 				return true;
 			}
 
+			bool WriteSound(const std::vector<int16_t>& samples) override
+			{
+				if (format.sound_rate)
+					sound.insert(sound.end(), samples.begin(), samples.end());
+				return true;
+			}
+
 			bool Finish() override
 			{
-				return SUCCEEDED(writer->Finalize());
+				return SendSound(sound_samples + static_cast<LONGLONG>(sound.size() / 2)) && SUCCEEDED(writer->Finalize());
 			}
 
 		private:
+			bool SendSound(LONGLONG end)
+			{
+				const auto count = static_cast<size_t>(std::min(std::max(end - sound_samples, 0LL), static_cast<LONGLONG>(sound.size() / 2)));
+				if (count == 0)
+					return true;
+				Com<IMFMediaBuffer> buffer;
+				const LONGLONG start = sound_samples;
+				sound_samples += count;
+				if (!MakeBuffer(sound.data(), count * 2 * sizeof(int16_t), buffer))
+					return false;
+				sound.erase(sound.begin(), sound.begin() + count * 2);
+				return WriteSample(sound_stream, buffer, start * SECOND / format.sound_rate, sound_samples * SECOND / format.sound_rate);
+			}
+
+			static bool MakeBuffer(const void* from, size_t bytes, Com<IMFMediaBuffer>& buffer)
+			{
+				BYTE* data;
+				const auto size = static_cast<DWORD>(bytes);
+				if (FAILED(MFCreateMemoryBuffer(size, &buffer)) || FAILED(buffer->Lock(&data, nullptr, nullptr)))
+					return false;
+				std::memcpy(data, from, size);
+				return SUCCEEDED(buffer->Unlock()) && SUCCEEDED(buffer->SetCurrentLength(size));
+			}
+
+			bool WriteSample(DWORD to, Com<IMFMediaBuffer>& buffer, LONGLONG start, LONGLONG end)
+			{
+				Com<IMFSample> sample;
+				return SUCCEEDED(MFCreateSample(&sample))
+					&& SUCCEEDED(sample->AddBuffer(buffer.Get()))
+					&& SUCCEEDED(sample->SetSampleTime(start))
+					&& SUCCEEDED(sample->SetSampleDuration(end - start))
+					&& SUCCEEDED(writer->WriteSample(to, sample.Get()));
+			}
+
+			HRESULT SetSoundType(Com<IMFMediaType>& type, const GUID& subtype)
+			{
+				HRESULT result;
+				if (FAILED(result = MFCreateMediaType(&type))
+					|| FAILED(result = type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio))
+					|| FAILED(result = type->SetGUID(MF_MT_SUBTYPE, subtype))
+					|| FAILED(result = type->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16))
+					|| FAILED(result = type->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, format.sound_rate)))
+					return result;
+				return type->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, 2);
+			}
+
 			HRESULT SetType(Com<IMFMediaType>& type, const GUID& subtype)
 			{
 				HRESULT result;
@@ -132,8 +190,9 @@ namespace camera
 			VideoFormat format;
 			bool com = false, started = false;
 			Com<IMFSinkWriter> writer;
-			DWORD stream = 0;
-			LONGLONG frame = 0;
+			DWORD stream = 0, sound_stream = 0;
+			LONGLONG frame = 0, sound_samples = 0;
+			std::vector<int16_t> sound; // Waits for its picture.
 		};
 	}
 

@@ -1,5 +1,6 @@
 #include "recording.hpp"
 
+#include <chrono>
 #include <utility>
 
 namespace camera
@@ -9,7 +10,7 @@ namespace camera
 	{
 	}
 
-	void Recording::Start(const std::filesystem::path& new_path, int fps, int bitrate)
+	void Recording::Start(const std::filesystem::path& new_path, int fps, int bitrate, Mixer* new_mixer)
 	{
 		Stop();
 		path = new_path;
@@ -18,6 +19,12 @@ namespace camera
 		format.bitrate = bitrate;
 		clock = FrameClock(fps);
 		count = width = height = 0;
+		sound_samples = 0;
+		mixer = new_mixer;
+		if (mixer) {
+			format.sound_rate = SOUND_RATE;
+			mixer->Begin();
+		}
 		pictures = false;
 		error.clear();
 		active = true;
@@ -28,6 +35,8 @@ namespace camera
 		if (!active)
 			return false;
 		active = false;
+		if (mixer)
+			mixer->End();
 		Send(true);
 		if (writer && !writer->Finish() && error.empty())
 			error = writer->Error();
@@ -76,9 +85,17 @@ namespace camera
 		return true;
 	}
 
-	void Recording::End()
+	void Recording::End(const CameraView& view)
 	{
 		Send(false);
+		if (mixer && writer) {
+			std::vector<int16_t> samples;
+			const auto wanted = clock.Frames() * SOUND_RATE / format.fps;
+			mixer->Mix(view.origin, view.angles, static_cast<int>(wanted - sound_samples),
+				std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), samples);
+			sound_samples = wanted;
+			writer->AddSound(std::move(samples));
+		}
 		if (capture.TakePicture(count))
 			pictures = true;
 		else if (error.empty())
