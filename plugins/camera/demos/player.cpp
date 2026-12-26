@@ -1,0 +1,290 @@
+// Pausing demos and moving in them.
+
+#include "demo.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <utility>
+
+#include "playback.hpp"
+
+namespace camera
+{
+	namespace demo
+	{
+		std::string name;
+
+		namespace
+		{
+			int (__cdecl* next_Host_FilterTime)(float);
+			void (__cdecl* next_Cbuf_Execute)();
+			void (__cdecl* next_Cbuf_AddText)(const char*);
+
+			// The code of a function in the engine. Bunnymod XT moves the first instructions somewhere else, with a jump to the rest.
+			struct EngineCode
+			{
+				uintptr_t engine = 0;
+				size_t engine_size = 0;
+				uintptr_t rest = 0; // Where the function continues in the engine.
+				std::vector<uint8_t> moved; // The instructions from the start that aren't there.
+
+				explicit EngineCode(const char* name)
+				{
+					engine = reinterpret_cast<uintptr_t>(api->module(plugin, "engine", &engine_size));
+					const auto function = reinterpret_cast<uintptr_t>(api->game_function(plugin, name));
+					if (!engine || !function)
+						return;
+					rest = function;
+					const auto start = Read(function, 32);
+					for (size_t i = 5; i + 5 <= start.size(); ++i) {
+						int32_t distance;
+						std::memcpy(&distance, &start[i + 1], 4);
+						const uintptr_t target = function + i + 5 + distance;
+						if (start[i] == 0xE9 && Contains(target)) {
+							moved.assign(start.begin(), start.begin() + i);
+							rest = target;
+							return;
+						}
+					}
+				}
+
+				bool Contains(uintptr_t address) const { return engine && address >= engine && address < engine + engine_size; }
+
+				static std::vector<uint8_t> Read(uintptr_t address, size_t size)
+				{
+					std::vector<uint8_t> code;
+					uint8_t bytes[16];
+					for (size_t i = 0; i < size; i += sizeof(bytes)) {
+						if (!api->read_memory(plugin, reinterpret_cast<void*>(address + i), bytes, sizeof(bytes)))
+							break;
+						code.insert(code.end(), bytes, bytes + sizeof(bytes));
+					}
+					return code;
+				}
+			};
+
+			Playback playback;
+			constexpr float DEFAULT_SECONDS = 5;
+
+			double* clock = nullptr; // The engine's time, see ClockFinder.
+			// The engine's time is behind the real one by this, only while it draws a frame.
+			double behind = 0;
+			bool changed = false;
+			double last_time = 0;
+
+			Playback::State State()
+			{
+				Playback::State state;
+				const auto client = game->Client();
+				state.playing = game->PlayingDemo();
+				if (!state.playing)
+					return state;
+				const auto player = client->GetLocalPlayer();
+				state.time = client->GetClientTime();
+				state.ready = player && player->curstate.messagenum > 0 && state.time > 0;
+				return state;
+			}
+
+			void FindClock(float passed, int& result)
+			{
+				static ClockFinder finder([](uintptr_t address, void* out, size_t size) {
+					return api->read_memory(plugin, reinterpret_cast<void*>(address), out, size) != 0;
+				});
+				if (!finder.Started()) {
+					const EngineCode function("engine:Host_FilterTime");
+					if (function.rest) {
+						auto code = function.moved;
+						const auto rest = EngineCode::Read(function.rest, 640);
+						code.insert(code.end(), rest.begin(), rest.end());
+						finder.Start(code, function.engine, function.engine_size);
+					}
+				}
+				finder.Before();
+				result = next_Host_FilterTime(passed);
+				clock = reinterpret_cast<double*>(finder.After(passed));
+				if (clock)
+					last_time = *clock;
+			}
+
+			// How far a demo is depends on the engine's time. So for a pause that time stands still in every frame, and the
+			// real one continues when the engine checks if it's time for the next frame.
+			int __cdecl Host_FilterTime(float passed)
+			{
+				int run = 0;
+				if (!clock) {
+					FindClock(passed, run);
+					return run;
+				}
+				if (changed)
+					*clock += behind;
+				changed = false;
+				run = next_Host_FilterTime(passed);
+				if (!run)
+					return run;
+
+				const double time = *clock;
+				const double real = std::min(std::max(time - last_time, 0.0), 1.0);
+				last_time = time;
+				const auto state = State();
+				const bool moving = playback.Moving();
+				const double wanted = playback.Step(real, state);
+				if (moving && !playback.Moving())
+					mixer->Restart();
+				game->video_waits = playback.Paused() || playback.Moving();
+				if (!state.playing && !playback.Moving()) {
+					// The time shouldn't go back for the engine after a demo.
+					if (behind < 0) {
+						*clock -= behind;
+						last_time = *clock;
+					}
+					behind = 0;
+					return run;
+				}
+				behind += real - wanted;
+				*clock = time - behind;
+				changed = true;
+				if (wanted != real)
+					if (const auto frame_time = static_cast<double*>(api->get_interface(plugin, "engine:host_frametime")))
+						*frame_time = std::max(wanted, 0.00001); // The engine may divide by it.
+				return run;
+			}
+
+			void Started(const std::string& new_name)
+			{
+				name = new_name;
+				playback.NewDemo();
+			}
+
+			void __cdecl Cbuf_AddText(const char* text)
+			{
+				const std::string command = text ? text : "";
+				if (command.compare(0, 9, "playdemo ") == 0) {
+					const auto start = command.find_first_not_of(" \t\"", 9);
+					const bool quoted = start != std::string::npos && command[start - 1] == '"';
+					const auto end = command.find_first_of(quoted ? "\"\r\n" : " \t\";\r\n", start);
+					if (start != std::string::npos)
+						Started(command.substr(start, end == std::string::npos ? end : end - start));
+				}
+				next_Cbuf_AddText(text);
+			}
+
+			// The name of the demo, if that was the last command.
+			std::string LastCommand()
+			{
+				const auto client = game->Client();
+				if (!client || !client->Cmd_Argc || client->Cmd_Argc() < 2)
+					return "";
+				const std::string command = client->Cmd_Argv(0);
+				return command == "playdemo" ? client->Cmd_Argv(1) : "";
+			}
+
+			void __cdecl Cbuf_Execute()
+			{
+				next_Cbuf_Execute();
+				// For the ways that don't use Cbuf_AddText().
+				const auto last = LastCommand();
+				if (!last.empty())
+					name = last;
+			}
+
+			// Returns false and says why if there's no demo that can be controlled.
+			bool HasDemo()
+			{
+				if (!game->PlayingDemo()) {
+					Print("This only works while a demo plays.");
+					return false;
+				}
+				if (!clock) {
+					Print("The time of this game wasn't found, so demos can't be paused and moved.");
+					return false;
+				}
+				return true;
+			}
+
+			void MoveDemo(int argc, const char* const* argv, float direction, const char* usage)
+			{
+				float seconds = DEFAULT_SECONDS;
+				if (argc > 0) {
+					char* end;
+					seconds = std::strtof(argv[0], &end);
+					if (argc > 1 || end == argv[0] || *end || !(seconds > 0) || seconds > 100000) {
+						Print(usage);
+						return;
+					}
+				}
+				if (!HasDemo())
+					return;
+				if (direction < 0 && name.empty()) {
+					Print("To go back, start the demo with playdemo <name>.");
+					return;
+				}
+				if (playback.Move(seconds * direction, State()))
+					api->run(plugin, ("playdemo \"" + name + "\"").c_str());
+			}
+		}
+
+		bool HasClock()
+		{
+			return clock != nullptr;
+		}
+
+		bool Paused()
+		{
+			return playback.Paused();
+		}
+
+		bool Moving()
+		{
+			return playback.Moving();
+		}
+
+		void NewLevel()
+		{
+			playback.NewLevel();
+		}
+
+		void ResetPlayback()
+		{
+			if (changed && behind > 0)
+				*clock += behind;
+			changed = false;
+			behind = 0;
+		}
+
+		void BXT_CALL PauseCommand(bxt_plugin*, int, const char* const*, void*)
+		{
+			if (HasDemo())
+				playback.Pause();
+		}
+
+		void BXT_CALL ForwardCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+		{
+			MoveDemo(argc, argv, 1, "Usage: bxt_camera_demo_forward [seconds]");
+		}
+
+		void BXT_CALL BackCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+		{
+			MoveDemo(argc, argv, -1, "Usage: bxt_camera_demo_back [seconds]");
+		}
+
+		std::vector<Function> PlaybackFunctions()
+		{
+			return {
+				FUNCTION("engine", Host_FilterTime, "demos can't be paused and moved"),
+				FUNCTION("engine", Cbuf_Execute, nullptr),
+				FUNCTION("engine", Cbuf_AddText, nullptr),
+			};
+		}
+
+		std::vector<Command> Commands()
+		{
+			return {
+				{ "bxt_camera_demo_pause", PauseCommand },
+				{ "bxt_camera_demo_record", RecordCommand },
+				{ "bxt_camera_demo_forward", ForwardCommand },
+				{ "bxt_camera_demo_back", BackCommand },
+			};
+		}
+	}
+}

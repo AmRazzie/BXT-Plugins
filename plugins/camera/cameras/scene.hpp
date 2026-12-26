@@ -1,0 +1,145 @@
+// The cameras in the game.
+#pragma once
+
+#include <map>
+#include <optional>
+#include <set>
+
+#include "cameras.hpp"
+#include "follow.hpp"
+#include "plugin.hpp"
+#include "saved.hpp"
+
+namespace camera
+{
+	// For each map, so the cameras are still there after loading a save or coming back to the map.
+	extern std::map<std::string, CameraList> cameras;
+	extern std::unique_ptr<SavedCameras> saved;
+	// The selected camera of this map, or nullptr.
+	PlacedCamera* Selected();
+	// The same, but it tells the player if there's none.
+	PlacedCamera* FindCamera();
+
+	extern bool whole_screen; // The camera's picture covers the player's view.
+	extern double selected_at; // For showing the name of the camera.
+
+	// The player's view in the last frame.
+	extern Place player_view;
+	extern Vec3 player_head; // The same, but it's also right in third person.
+	extern float player_feet;
+	extern bool player_in_water;
+
+	// Whether the player is on the ground. Depending on the engine, it's -1 or 0 in the air, and 0 can also be the entity that
+	// the player stands on.
+	extern struct PlayerGround
+	{
+		int value = 0, least = 1, most = 0;
+
+		void Set(int new_value)
+		{
+			value = new_value;
+			least = std::min(least, value);
+			most = std::max(most, value);
+		}
+
+		// The value was always the same until now.
+		bool Unknown() const { return least >= 0 && (least > 0 || most == 0); }
+		bool OnGround() const { return least < 0 ? value >= 0 : value != 0; }
+	} player_ground;
+
+	// The engine's variable, if the parameters of V_CalcRefdef() are one and not on the stack.
+	extern ref_params_t* engine_params;
+
+	extern double view_seconds; // How long the game went on since the camera was moved.
+
+	// What the camera showed in the last frame, if it showed something.
+	extern std::optional<Glide::View> shown;
+	extern Follower follower;
+	extern int follower_camera; // The camera that it was used for.
+	extern std::set<int> visible, last_visible; // The entities that the game gave to the engine in this frame and in the last one.
+	extern Glide glide;
+
+	constexpr float START_SECONDS = 0.5f; // For turning to a target that the camera waited for.
+
+	// Every camera has its own of these. The first variable is for the selected camera, and the second one for new cameras.
+	struct FollowSetting
+	{
+		const char* name; // In the file.
+		bxt_cvar*& cvar;
+		bxt_cvar*& standard;
+		float FollowSettings::*value;
+		float min, max;
+	};
+	extern const std::vector<FollowSetting> follow_settings;
+
+	// Every camera has its own settings, and variables such as bxt_camera_fov are the ones of the selected camera. This is called before
+	// another one gets selected, and in every frame because the map can also change.
+	void UpdateSettings();
+	FollowSettings DefaultSettings();
+	// The same as UpdateSettings(), but the camera's own ones are right and not the variables.
+	void ShowSettings();
+
+	// Moves the selected camera right before it's drawn, when everything else is already where it should be.
+	void MoveCamera();
+	// What is in the middle of this view, or 0. Parts of the level only count if there's nothing else.
+	int FindAimed(const Place& from);
+	// What the player sees on the screen.
+	Place Aim(const PlacedCamera& camera);
+
+	// After all views of a frame.
+	void EndViews();
+	// Between two frames.
+	void CheckViews();
+	void ForgetView();
+	// Tells the view what to draw in the next frame. Returns where the picture is, which can be empty.
+	CameraView DrawView(const bxt_screen& screen);
+
+	namespace effects
+	{
+		using AddEntity = int (*)(cl_entity_t*);
+		using PlaySound = void (*)(TEMPENTITY*, float);
+
+		extern void (__cdecl* original)(double, double, double, TEMPENTITY**, TEMPENTITY**, AddEntity, PlaySound);
+		void __cdecl HUD_TempEntUpdate(double frame_time, double client_time, double gravity, TEMPENTITY** free_list,
+			TEMPENTITY** active_list, AddEntity add_entity, PlaySound play_sound);
+	}
+
+	namespace control
+	{
+		// The player's keys and mouse move the camera.
+		extern bool enabled;
+		// Tells the player that they aren't flying anymore, if they were.
+		void Stop();
+		// In every frame, for demos.
+		void Demo();
+		void Reset();
+
+		extern void (__cdecl* original)(float, usercmd_t*, int);
+		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active);
+
+		// Who turns the camera in demos.
+		enum class Mouse { UNKNOWN, GAME, OWN };
+		extern Mouse mouse;
+		extern bool mouse_started;
+		// False while the player may use the console or the menu.
+		extern bool in_game;
+		// Whether the engine asks for the player's keys in demos, and if that turned the camera in this frame.
+		extern bool engine_asks, turned_by_engine;
+		extern std::map<int, std::string> held; // The keys and their commands.
+	}
+
+	void BXT_CALL PlaceCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL AddCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	void BXT_CALL SelectCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	void BXT_CALL RenameCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL LockCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL ControlCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL FollowCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	void BXT_CALL SaveAllCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL LoadAllCommand(bxt_plugin*, int, const char* const*, void*);
+
+	std::vector<Command> CameraCommands();
+	std::vector<Function> ViewFunctions();
+}

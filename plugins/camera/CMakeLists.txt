@@ -1,4 +1,8 @@
-add_plugin(camera camera.cpp cameras.cpp capture.cpp demos.cpp draw.cpp encoder_process.cpp follow.cpp game.cpp menu.cpp mouse.cpp mp4.cpp plugin.cpp playback.cpp pointer.cpp recording.cpp saved.cpp sound.cpp video.cpp)
+# The plugin's parts, see plugin.hpp. The program for encoding videos is built on its own.
+file(GLOB sources CONFIGURE_DEPENDS *.cpp cameras/*.cpp demos/*.cpp game/*.cpp menu/*.cpp video/*.cpp)
+list(FILTER sources EXCLUDE REGEX "encoder_main.cpp")
+add_plugin(camera ${sources})
+target_include_directories(camera PRIVATE . cameras demos game menu video)
 foreach(page ENCODER.md TECHNICAL.md)
 	configure_file(${page} "${CMAKE_BINARY_DIR}/bxt_plugins/camera/${page}" COPYONLY)
 endforeach()
@@ -9,7 +13,7 @@ if (WIN32)
 
 	include(ExternalProject)
 	ExternalProject_Add(video-encoder
-		SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/encoder"
+		SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/video/encoder"
 		BINARY_DIR "${CMAKE_BINARY_DIR}/video-encoder"
 		CMAKE_GENERATOR "${CMAKE_GENERATOR}"
 		CMAKE_GENERATOR_PLATFORM x64

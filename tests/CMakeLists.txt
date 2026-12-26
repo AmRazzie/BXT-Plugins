@@ -1,8 +1,11 @@
 # The tests have their own OpenGL functions, so they work without a screen.
 set(camera "${CMAKE_SOURCE_DIR}/plugins/camera")
-add_executable(camera-tests camera.cpp camera_fakes.cpp ${camera}/camera.cpp ${camera}/cameras.cpp ${camera}/demos.cpp ${camera}/follow.cpp ${camera}/encoder_process.cpp ${camera}/game.cpp ${camera}/menu.cpp ${camera}/plugin.cpp
-	${camera}/saved.cpp ${camera}/mouse.cpp ${camera}/playback.cpp ${camera}/recording.cpp ${camera}/sound.cpp ${camera}/video.cpp)
-target_include_directories(camera-tests PRIVATE ${camera})
+file(GLOB sources CONFIGURE_DEPENDS ${camera}/*.cpp ${camera}/cameras/*.cpp ${camera}/demos/*.cpp ${camera}/game/*.cpp
+	${camera}/menu/*.cpp ${camera}/video/*.cpp)
+# camera_fakes.cpp has these instead.
+list(FILTER sources EXCLUDE REGEX "(capture|draw|encoder_main|mp4|pointer).cpp")
+add_executable(camera-tests camera.cpp camera_fakes.cpp ${sources})
+target_include_directories(camera-tests PRIVATE ${camera} ${camera}/cameras ${camera}/demos ${camera}/game ${camera}/menu ${camera}/video)
 find_package(Threads REQUIRED)
 target_link_libraries(camera-tests PRIVATE sdk Threads::Threads)
 if (WIN32)
@@ -13,8 +16,8 @@ add_test(NAME camera COMMAND camera-tests)
 
 if (WIN32)
 	# Makes a real video and reads it back.
-	add_executable(camera-video-tests camera_video.cpp ${camera}/encoder_process.cpp ${camera}/mp4.cpp ${camera}/video.cpp)
-	target_include_directories(camera-video-tests PRIVATE ${camera})
+	add_executable(camera-video-tests camera_video.cpp ${camera}/video/encoder_process.cpp ${camera}/video/mp4.cpp ${camera}/video/video.cpp)
+	target_include_directories(camera-video-tests PRIVATE ${camera}/video)
 	target_link_libraries(camera-video-tests PRIVATE mfplat mfreadwrite mfuuid ole32 psapi)
 	target_compile_definitions(camera-video-tests PRIVATE _CRT_SECURE_NO_WARNINGS
 		"PROGRAM=L\"${CMAKE_BINARY_DIR}/bxt_plugins/camera/video-encoder.exe\"")

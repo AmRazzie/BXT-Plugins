@@ -1,0 +1,202 @@
+// Flying the camera with the player's keys and mouse.
+
+#include "scene.hpp"
+
+#include <cmath>
+#include <utility>
+
+#include "game_menu.hpp"
+#include "mouse.hpp"
+
+namespace camera
+{
+	// Moving the camera instead of the player.
+	namespace control
+	{
+		bool enabled = false;
+		Mouse mouse = Mouse::UNKNOWN;
+		bool in_game = false;
+		bool engine_asks = false, turned_by_engine = false;
+		std::map<int, std::string> held;
+		void (__cdecl* original)(float, usercmd_t*, int);
+		bool mouse_started = false;
+
+		namespace
+		{
+			constexpr float DEFAULT_SPEED = 320;
+			unsigned short player_buttons = 0;
+			StillPointer still;
+
+			void Move(Place& placed, const usercmd_t& cmd, float frame_time)
+			{
+				const float angles[] = { placed.angles.x, placed.angles.y, placed.angles.z };
+				float forward[3], right[3], up[3];
+				AngleVectors(angles, forward, right, up);
+				// Up and down are the same as in water, but they always go straight up and down.
+				float vertical = cmd.upmove;
+				const float speed = std::max({ std::abs(cmd.forwardmove), std::abs(cmd.sidemove), DEFAULT_SPEED });
+				if (cmd.buttons & IN_JUMP)
+					vertical += speed;
+				if (cmd.buttons & IN_DUCK)
+					vertical -= speed;
+				// Loading can take long, and the camera shouldn't jump after it.
+				const float time = std::min(std::max(frame_time, 0.0f), 0.1f) * Number(cvars.speed, MIN_SPEED, MAX_SPEED);
+				placed.origin.x += (forward[0] * cmd.forwardmove + right[0] * cmd.sidemove) * time;
+				placed.origin.y += (forward[1] * cmd.forwardmove + right[1] * cmd.sidemove) * time;
+				placed.origin.z += (forward[2] * cmd.forwardmove + right[2] * cmd.sidemove + vertical) * time;
+			}
+
+			void Turn(cl_enginefunc_t& client, Place& placed, float frame_time, usercmd_t* cmd)
+			{
+				// The game turns the camera as if it was the player, with the same sensitivity and limits.
+				auto& angles = placed.angles;
+				float player[3], turned[] = { angles.x, angles.y, 0 };
+				client.GetViewAngles(player);
+				client.SetViewAngles(turned);
+				original(frame_time, cmd, 1);
+				client.GetViewAngles(turned);
+				client.SetViewAngles(player);
+				angles = { turned[0], turned[1], 0 };
+			}
+
+			// The movement from the keys that are held now.
+			usercmd_t Keys()
+			{
+				const auto pressed = [](const char* command) {
+					return std::any_of(held.begin(), held.end(), [&](const auto& key) { return key.second == command; });
+				};
+				usercmd_t cmd = {};
+				float forward = static_cast<float>(pressed("+forward") - pressed("+back"));
+				float side = static_cast<float>(pressed("+moveright") - pressed("+moveleft"));
+				// The same speed in all directions.
+				const float speed = DEFAULT_SPEED * (pressed("+speed") ? 0.3f : 1) / (forward != 0 && side != 0 ? std::sqrt(2.0f) : 1);
+				cmd.forwardmove = forward * speed;
+				cmd.sidemove = side * speed;
+				if (pressed("+jump"))
+					cmd.buttons |= IN_JUMP;
+				if (pressed("+duck"))
+					cmd.buttons |= IN_DUCK;
+				return cmd;
+			}
+
+			// With the mouse, while a demo plays.
+			void TurnInDemo(cl_enginefunc_t& client, Place& placed, double now)
+			{
+				// Then the game has already used the mouse.
+				if (std::exchange(turned_by_engine, false)) {
+					mouse_started = false;
+					return;
+				}
+				auto& angles = placed.angles;
+				const auto old = angles;
+				usercmd_t unused = {};
+				Turn(client, placed, 0, &unused);
+				const bool turned = angles.x != old.x || angles.y != old.y;
+
+				// Some versions of the game don't use the mouse in demos.
+				int x = 0, y = 0;
+				if (turned && mouse == Mouse::UNKNOWN)
+					mouse = Mouse::GAME;
+				if (mouse == Mouse::GAME || !in_game || !MovePointer(client.GetWindowCenterX(), client.GetWindowCenterY(), x, y)) {
+					mouse_started = false;
+					return;
+				}
+				// The first time only puts the pointer in the middle.
+				if (!std::exchange(mouse_started, true)) {
+					still = {};
+					return;
+				}
+				if (!still.Correct(x, y, now))
+					return;
+				mouse = Mouse::OWN;
+				const auto setting = [&](const char* name) { return client.pfnGetCvarFloat(const_cast<char*>(name)); };
+				const float speed = setting("sensitivity");
+				angles.y -= setting("m_yaw") * speed * x;
+				angles.y -= 360 * std::floor((angles.y + 180) / 360);
+				angles.x = std::min(std::max(angles.x + setting("m_pitch") * speed * y, -89.0f), 89.0f);
+			}
+
+			// The player stands still, and keeps ducking if they did before.
+			void StopPlayer(usercmd_t& cmd)
+			{
+				cmd.forwardmove = cmd.sidemove = cmd.upmove = 0;
+				cmd.buttons = player_buttons & IN_DUCK;
+				cmd.impulse = 0;
+				cmd.weaponselect = 0;
+			}
+		}
+
+		void Reset()
+		{
+			enabled = false;
+			mouse = Mouse::UNKNOWN;
+			held.clear();
+		}
+
+		// Not every engine asks for the player's keys while a demo plays, so this does. It uses the real time, because the
+		// demo can be paused.
+		void Demo()
+		{
+			static double last = 0;
+			const double now = Now();
+			const auto frame_time = static_cast<float>(std::min(now - last, 0.1));
+			last = now;
+			const auto client = game->Client();
+			if (!original || !client || !game->PlayingDemo())
+				return;
+			if (MenuOpen()) {
+				Place pointer = {};
+				TurnInDemo(*client, pointer, now);
+				MoveMenuPointer(*client, pointer.angles);
+				return;
+			}
+			const auto placed = enabled ? Selected() : nullptr;
+			if (!placed)
+				return;
+			// The demo also has the keys of the player who recorded it, so the game's own movement isn't used.
+			Move(placed->place, Keys(), frame_time);
+			TurnInDemo(*client, placed->place, now);
+		}
+
+		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active)
+		{
+			const auto client = game->Client();
+			const auto placed = enabled && active && client ? Selected() : nullptr;
+			const bool demo = game->PlayingDemo();
+			engine_asks = demo && active;
+			if (active && client && MenuOpen()) {
+				float player[3];
+				client->GetViewAngles(player);
+				Place pointer = {};
+				Turn(*client, pointer, frame_time, cmd);
+				MoveMenuPointer(*client, pointer.angles);
+				turned_by_engine = demo;
+				if (enabled)
+					StopPlayer(*cmd);
+				for (int i = 0; i < 3; ++i)
+					cmd->viewangles[i] = player[i];
+				return;
+			}
+			if (demo && placed) {
+				turned_by_engine = true;
+				Turn(*client, placed->place, frame_time, cmd);
+				return;
+			}
+			if (!placed) {
+				original(frame_time, cmd, active);
+				if (!enabled)
+					player_buttons = cmd->buttons;
+				return;
+			}
+
+			float player[3];
+			client->GetViewAngles(player);
+			Turn(*client, placed->place, frame_time, cmd);
+			Move(placed->place, *cmd, frame_time);
+
+			StopPlayer(*cmd);
+			for (int i = 0; i < 3; ++i)
+				cmd->viewangles[i] = player[i];
+		}
+	}
+}
