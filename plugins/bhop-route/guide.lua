@@ -3,6 +3,7 @@
 -- The game moves the player once per frame. After each move this script reads the player from the server, and
 -- compares the speed that the move could gain with the speed that the best angle would have gained.
 
+local route = require("route")
 local stats = require("stats")
 
 local strafe_enabled = bxt.cvar("bxt_hud_strafe_guide", "1")
@@ -463,12 +464,10 @@ local function draw_centered(hud, x, y, text, color)
 	end
 end
 
--- The bhop-route plugin tells which way to strafe next. The arrows point there, and there are fewer of them when it's
--- almost time to strafe to the other side.
+-- The arrows point to the side where the route strafes next. There are fewer of them when it's almost time to strafe to
+-- the other side.
 local function draw_route(hud, x, y, width)
-	local text = route_enabled:bool() and bxt.shared and bxt.shared("bhop-route")
-	local side, left = string.match(text or "", "^(%S+) (%S+)$")
-	side, left = tonumber(side or ""), tonumber(left or "")
+	local side, left = route.next_strafe()
 	if not side or not left then
 		return
 	end
@@ -517,7 +516,9 @@ bxt.on("hud", function(hud)
 	local width = hud.width // 12
 	if strafe_enabled:bool() then
 		local x, y = hud:place(0, hud.line_height * 3, strafe_offset:string(), strafe_anchor:string())
-		draw_route(hud, x, y + hud.line_height, width)
+		if route_enabled:bool() then
+			draw_route(hud, x, y + hud.line_height, width)
+		end
 	end
 	if strafe_enabled:bool() and visible(strafe_result, time, STRAFE_SHOW_TIME) then
 		local x, y = hud:place(0, hud.line_height * 3, strafe_offset:string(), strafe_anchor:string())
