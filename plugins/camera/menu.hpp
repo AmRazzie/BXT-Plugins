@@ -35,7 +35,7 @@ namespace camera
 		bool slider = true; // Otherwise a click goes to the next value.
 	};
 
-	enum class MenuPage { CAMERA, OPTIONS };
+	enum class MenuPage { CAMERA, OPTIONS, KEYS };
 	enum class MenuAction { ADD, PLACE, CONTROL, RENAME, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, REMOVE, PAGE, CLOSE };
 
 	// What the menu does. The functions with a text return what to tell the player.
@@ -45,7 +45,7 @@ namespace camera
 		virtual std::vector<std::string> Cameras() = 0;
 		virtual int Selected() = 0;
 		virtual void Select(int camera) = 0;
-		// For the page of the camera, there are none without a camera.
+		// For the page of the camera, there are none without a camera. The menu has its own ones for the keys.
 		virtual std::vector<Setting> Settings(MenuPage page) = 0;
 		virtual std::string Set(MenuPage page, int setting, float value) = 0;
 		virtual bool Recording() = 0;
@@ -53,7 +53,16 @@ namespace camera
 		virtual std::string Run(MenuAction action) = 0;
 		virtual std::string Rename(const std::string& name) = 0;
 		virtual size_t LongestName() = 0;
+		// The changed keys of the menu, such as "add=A place=F3".
+		virtual std::string Keys() = 0;
+		virtual void SetKeys(const std::string& keys) = 0;
+		// The key that opens the menu, or an empty text.
+		virtual std::string OpenKey() = 0;
+		virtual void SetOpenKey(const std::string& key) = 0;
 	};
+
+	// The name of a key in the console, or an empty text if it can't be bound.
+	std::string KeyName(int key);
 
 	// The menu without the game. Keys are the engine's key numbers.
 	class Menu
@@ -64,8 +73,8 @@ namespace camera
 		void Open();
 		void Close();
 		bool IsOpen() const { return open; }
-		// Letters are for the name now.
-		bool Typing() const { return typing; }
+		// All keys are for a name now, or for choosing a key.
+		bool Typing() const { return typing || changed_key >= 0; }
 
 		void KeyDown(int key, bool shift);
 		void KeyUp(int key);
@@ -89,6 +98,8 @@ namespace camera
 		bool Enabled(MenuAction action);
 		void Run(MenuAction action);
 		void Refresh();
+		void ReadKeys();
+		void ChangeKey(int key);
 		void Confirm();
 		void SelectCamera(int camera);
 		void SelectSetting(int setting);
@@ -109,6 +120,9 @@ namespace camera
 		std::vector<Setting> settings;
 		int camera = 0, setting = 0;
 		int first_camera = 0, first_setting = 0;
+		static constexpr int ACTION_COUNT = 12;
+		int keys[ACTION_COUNT] = {}; // For each action.
+		int changed_key = -1; // The row of the key that gets chosen now. The last one is for opening the menu.
 		int dragged = -1; // The setting whose slider moves with the pointer.
 		std::string typed, message;
 

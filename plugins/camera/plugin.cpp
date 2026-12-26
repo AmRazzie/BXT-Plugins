@@ -77,6 +77,7 @@ namespace
 		bxt_cvar* default_smooth;
 		bxt_cvar* default_steady;
 		bxt_cvar* menu_speed;
+		bxt_cvar* menu_keys;
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
 		bxt_cvar* record_sound;
@@ -109,7 +110,25 @@ namespace
 	double view_seconds = 0; // How long the game went on since the camera was moved.
 	Vec3 player_head; // The same, but it's also right in third person.
 	float player_feet = 0;
-	bool player_on_ground = true;
+	bool player_in_water = false;
+
+	// Whether the player is on the ground. Depending on the engine, it's -1 or 0 in the air, and 0 can also be the entity that
+	// the player stands on.
+	struct
+	{
+		int value = 0, least = 1, most = 0;
+
+		void Set(int new_value)
+		{
+			value = new_value;
+			least = std::min(least, value);
+			most = std::max(most, value);
+		}
+
+		// The value was always the same until now.
+		bool Unknown() const { return least >= 0 && (least > 0 || most == 0); }
+		bool OnGround() const { return least < 0 ? value >= 0 : value != 0; }
+	} player_ground;
 	// The engine's variable, if the parameters of V_CalcRefdef() are one and not on the stack.
 	ref_params_t* engine_params;
 	bool told_missing = false;
@@ -250,7 +269,8 @@ namespace
 		// The middle of the player is lower while ducking. The view is at exactly this height only then.
 		const bool ducks = std::abs(params.viewheight[2] - 12) < 0.1f;
 		player_feet = params.simorg[2] - (ducks ? 18 : 36);
-		player_on_ground = params.onground != -1 || params.waterlevel >= 2;
+		player_ground.Set(params.onground);
+		player_in_water = params.waterlevel >= 2;
 	}
 
 	// Moves the selected camera right before it's drawn, when everything else is already where it should be.
@@ -889,6 +909,7 @@ namespace
 		int last = 0; // The last key before the menu was open, which may have opened it.
 		double last_time = 0;
 		int opened_with = 0;
+		std::string new_open_key; // Chosen in the menu.
 		bool shift = false;
 		// The game shouldn't see that these are released.
 		std::set<int> taken;
@@ -918,7 +939,7 @@ namespace
 			taken.insert(key);
 			// There's no console now, so the mouse is for the menu.
 			control::in_game = true;
-			Give(key, key == opened_with);
+			Give(key, key == opened_with || (!new_open_key.empty() && KeyName(key) == new_open_key));
 			return true;
 		}
 	}
@@ -1305,12 +1326,23 @@ namespace
 		UpdateSettings();
 	}
 
-	void PlaceSelected(const Place& place)
+	// Also tells it.
+	bool IsLocked(const PlacedCamera* camera)
+	{
+		if (!camera || !camera->locked)
+			return false;
+		Print("The camera \"" + camera->name + "\" is locked. bxt_camera_lock unlocks it.");
+		return true;
+	}
+
+	bool PlaceSelected(const Place& place)
 	{
 		const auto map = LoadedMap();
 		if (map.empty())
-			return;
+			return false;
 		auto& list = cameras[map];
+		if (IsLocked(list.Selected()))
+			return false;
 		if (const auto placed = list.Selected())
 			placed->Put(place);
 		else
@@ -1320,6 +1352,7 @@ namespace
 		if (!Enabled(cvars.show))
 			Print("Its view is hidden, bxt_camera 1 shows it.");
 		TellMissing();
+		return true;
 	}
 
 	void BXT_CALL PlaceCommand(bxt_plugin*, int, const char* const*, void*)
@@ -1357,7 +1390,9 @@ namespace
 		Print(view->Status() + "\nParameters: " + (engine_params ? "kept" : "on the stack")
 			+ ", keys in demos: " + (control::engine_asks ? "yes" : "no")
 			+ ", mouse: " + std::to_string(static_cast<int>(control::mouse)) + ", in the game: " + (control::in_game ? "yes" : "no")
-			+ ", keys from the game: " + (demo::ever_got_key ? "yes" : "no"));
+			+ ", keys from the game: " + (demo::ever_got_key ? "yes" : "no")
+			+ ", ground: " + std::to_string(player_ground.value) + " of " + std::to_string(player_ground.least) + " to "
+			+ std::to_string(player_ground.most) + ", feet: " + NumberText(player_feet));
 	}
 
 	void Zoom(float direction)
@@ -1453,7 +1488,7 @@ namespace
 			StopControl();
 			return;
 		}
-		if (!FindCamera())
+		if (!FindCamera() || IsLocked(Selected()))
 			return;
 		if (Selected()->follow.mode == Follow::Mode::BEHIND) {
 			Print("This camera " + FollowText(Selected()->follow) + ", so you can't control it. bxt_camera_follow off stops that.");
@@ -1545,7 +1580,7 @@ namespace
 				camera.place.origin.z, camera.fov);
 			text += "\n" + std::to_string(++number) + ". " + camera.name + place + (&camera == list.Selected() ? " (selected)" : "");
 			const auto follow = FollowText(camera.follow);
-			text += follow.empty() ? "" : ", " + follow;
+			text += (follow.empty() ? "" : ", " + follow) + (camera.locked ? ", locked" : "");
 		}
 		Print(text);
 	}
@@ -1613,9 +1648,28 @@ namespace
 			Print("There's already a camera with the name \"" + name + "\" on this map.");
 	}
 
+	void BXT_CALL LockCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		const auto placed = FindCamera();
+		if (!placed)
+			return;
+		if (placed->locked) {
+			placed->locked = false;
+			Print("The camera \"" + placed->name + "\" isn't locked anymore.");
+			return;
+		}
+		if (placed->follow.mode == Follow::Mode::BEHIND) {
+			Print("This camera " + FollowText(placed->follow) + ", so it can't be locked. bxt_camera_follow off stops that.");
+			return;
+		}
+		StopControl();
+		placed->Lock();
+		Print("Locked the camera \"" + placed->name + "\". It can't be moved or removed until you unlock it.");
+	}
+
 	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*)
 	{
-		if (!FindCamera())
+		if (!FindCamera() || IsLocked(Selected()))
 			return;
 		StopControl();
 		cameras[Map()].RemoveSelected();
@@ -1643,10 +1697,12 @@ namespace
 
 	SavedCamera ToSaved(const std::string& name, const PlacedCamera& camera)
 	{
-		const auto& place = camera.place;
+		const auto& place = camera.locked ? camera.home : camera.place;
 		SavedCamera result{ Map(), name, { place.origin.x, place.origin.y, place.origin.z, place.angles.x, place.angles.y, camera.fov } };
 		for (const auto& setting : follow_settings)
 			result.settings[setting.name] = camera.settings.*setting.value;
+		if (camera.locked)
+			result.settings["locked"] = 1;
 		result.follow = camera.follow;
 		return result;
 	}
@@ -1669,6 +1725,9 @@ namespace
 		}
 		if (from.follow)
 			camera.follow = *from.follow;
+		const auto locked = from.settings.find("locked");
+		if (locked != from.settings.end() && locked->second != 0 && camera.follow.mode != Follow::Mode::BEHIND)
+			camera.Lock();
 		follower.Reset();
 	}
 
@@ -1723,14 +1782,24 @@ namespace
 		StopControl();
 		UpdateSettings();
 		auto& list = cameras[map];
+		bool any_locked = false;
 		for (const auto& camera : all) {
 			const auto loaded = FromSaved(camera);
+			const auto same = std::find_if(list.All().begin(), list.All().end(), [&](const PlacedCamera& old) {
+				return old.locked && SameName(old.name, camera.name);
+			});
+			if (same != list.All().end()) {
+				any_locked = true;
+				continue;
+			}
 			ApplySettings(camera, list.Set(camera.name, loaded.place, loaded.fov, DefaultSettings()));
 		}
 		ShowSettings();
 		glide.Stop();
 		selected_at = Now();
 		Print("Loaded all cameras of " + map + ": " + Names(all));
+		if (any_locked)
+			Print("The locked ones stayed as they were.");
 		TellMissing();
 	}
 
@@ -1751,7 +1820,8 @@ namespace
 			}
 			if (same_name) {
 				const auto loaded = FromSaved(camera);
-				PlaceSelected(loaded.place);
+				if (!PlaceSelected(loaded.place))
+					return;
 				const auto placed = Selected();
 				placed->fov = loaded.fov;
 				ApplySettings(camera, *placed);
@@ -1885,6 +1955,13 @@ namespace
 		Print("Recording the camera's view. Run bxt_camera_record again to stop.");
 	}
 
+	bool StandsOnLevel()
+	{
+		auto above = player_head, below = player_head;
+		below.z = player_feet - 2;
+		return game->Trace(above, below) < 1;
+	}
+
 	bool FindTarget(int entity, Target& target)
 	{
 		if (entity != 0)
@@ -1893,7 +1970,7 @@ namespace
 		target.center = player_head;
 		target.yaw = player_view.angles.y;
 		target.feet = player_feet;
-		target.on_ground = player_on_ground;
+		target.on_ground = player_in_water || (player_ground.Unknown() ? StandsOnLevel() : player_ground.OnGround());
 		return true;
 	}
 
@@ -1953,6 +2030,12 @@ namespace
 		return best;
 	}
 
+	// What the player sees on the screen.
+	Place Aim(const PlacedCamera& camera)
+	{
+		return control::enabled || whole_screen ? camera.place : player_view;
+	}
+
 	void BXT_CALL FollowCommand(bxt_plugin*, int argc, const char* const* argv, void*)
 	{
 		const auto placed = FindCamera();
@@ -1965,7 +2048,7 @@ namespace
 		};
 		const std::string what = argc > 0 ? argv[0] : "", how = argc > 1 ? argv[1] : "look";
 		if (argc == 1 && what == "off") {
-			placed->follow = {};
+			placed->StopFollowing();
 			Print("The camera doesn't follow anything now.");
 			return;
 		}
@@ -1977,10 +2060,13 @@ namespace
 			return;
 		}
 
+		if (how == "behind" && IsLocked(placed))
+			return;
+
 		Follow follow;
 		follow.mode = how == "look" ? Follow::Mode::LOOK : Follow::Mode::BEHIND;
 		if (what != "player") {
-			follow.entity = is_number ? static_cast<int>(number) : FindAimed(control::enabled ? placed->place : player_view);
+			follow.entity = is_number ? static_cast<int>(number) : FindAimed(Aim(*placed));
 			Target target;
 			if (follow.entity == 0) {
 				Print("There's nothing where you are looking.");
@@ -2105,6 +2191,35 @@ namespace
 			return placed && placed->name == name ? "" : text;
 		}
 
+		std::string Keys() override
+		{
+			std::string text(256, '\0');
+			text.resize(std::min(api->cvar_string(plugin, cvars.menu_keys, &text[0], text.size()), text.size() - 1));
+			return text;
+		}
+
+		void SetKeys(const std::string& keys) override
+		{
+			api->cvar_set(plugin, cvars.menu_keys, keys.c_str());
+		}
+
+		std::string OpenKey() override
+		{
+			const auto client = game->Client();
+			const auto key = client ? client->Key_LookupBinding("bxt_camera_menu") : nullptr;
+			return key ? key : "";
+		}
+
+		void SetOpenKey(const std::string& key) override
+		{
+			const auto old = OpenKey();
+			if (!old.empty() && !SameName(old, key))
+				api->run(plugin, ("unbind \"" + old + "\"").c_str());
+			menu_keys::opened_with = 0;
+			menu_keys::new_open_key = key;
+			api->run(plugin, ("bind \"" + key + "\" \"bxt_camera_menu\"").c_str());
+		}
+
 		size_t LongestName() override
 		{
 			return 32;
@@ -2151,18 +2266,15 @@ namespace
 				return RunCommand(FollowCommand, { "off" });
 			if (target == 1)
 				return RunCommand(FollowCommand, { "player", how });
-			const auto text = RunCommand(FollowCommand, { "aim", how });
-			// Otherwise the next click would only try the same again.
-			const auto placed = ::Selected();
-			if (placed && placed->follow.entity == 0)
-				placed->follow = {};
-			return text;
+			return RunCommand(FollowCommand, { "aim", how });
 		}
 
 		static std::string SetFollowMode(int value)
 		{
-			follow_mode = value ? Follow::Mode::BEHIND : Follow::Mode::LOOK;
 			const auto placed = ::Selected();
+			if (value && placed && placed->locked)
+				return "This camera is locked, so it can only look at something.";
+			follow_mode = value ? Follow::Mode::BEHIND : Follow::Mode::LOOK;
 			if (placed && placed->follow.mode != Follow::Mode::OFF) {
 				placed->follow.mode = follow_mode;
 				follower.Reset();
@@ -2205,13 +2317,22 @@ namespace
 				return {};
 			const auto& follow = placed->follow;
 			const bool follows = follow.mode != Follow::Mode::OFF;
-			if (follows)
-				follow_mode = follow.mode;
+			// A camera shouldn't move away only because another one did.
+			if (follows || std::exchange(follow_camera, placed->id) != placed->id)
+				follow_mode = follows ? follow.mode : Follow::Mode::LOOK;
+			follow_camera = placed->id;
+
+			std::vector<std::string> targets = { "Nothing", "You" };
+			Target target;
+			const int entity = follow.entity ? follow.entity : FindAimed(Aim(*placed));
+			if (follow.entity)
+				targets.push_back("Entity " + std::to_string(entity) + ", " + ModelText(follow.model));
+			else if (entity && game->FindTarget(entity, target))
+				targets.push_back("Entity " + std::to_string(entity) + ", " + ModelText(target.model));
 			return {
 				{ "Field of view", cvars.fov, MIN_FOV, MAX_FOV, 1 },
-				{ "Follows", nullptr, 0, 0, 1,
-					{ "Nothing", "You", "Entity " + std::to_string(follow.entity) + ", " + ModelText(follow.model) },
-					!follows ? 0 : follow.entity ? 2 : 1, SetFollow },
+				{ "Position", nullptr, 0, 0, 1, { "Free", "Locked" }, placed->locked, [](int) { return RunCommand(LockCommand); } },
+				{ "Follows", nullptr, 0, 0, 1, targets, !follows ? 0 : follow.entity ? 2 : 1, SetFollow },
 				{ "How", nullptr, 0, 0, 1, { "Looks at it", "Moves behind it" }, follow_mode == Follow::Mode::BEHIND, SetFollowMode },
 				{ "Distance", cvars.follow_distance, 0, 1000, 5 },
 				{ "Height", cvars.follow_height, -200, 400, 5 },
@@ -2220,9 +2341,12 @@ namespace
 			};
 		}
 
-		static Follow::Mode follow_mode; // Also chosen while it doesn't follow anything.
+		// Also chosen while the camera doesn't follow anything.
+		static Follow::Mode follow_mode;
+		static int follow_camera;
 	};
 	Follow::Mode GameMenuActions::follow_mode = Follow::Mode::LOOK;
+	int GameMenuActions::follow_camera = 0;
 
 	GameMenuActions menu_actions;
 	Menu menu(menu_actions);
@@ -2515,6 +2639,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !cvar(cvars.default_smooth, "bxt_camera_default_smooth", "0.2")
 		|| !cvar(cvars.default_steady, "bxt_camera_default_steady", "0")
 		|| !cvar(cvars.menu_speed, "bxt_camera_menu_speed", "1")
+		|| !cvar(cvars.menu_keys, "bxt_camera_menu_keys", "")
 		|| !cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 		|| !cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 		|| !cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
@@ -2529,6 +2654,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !api->command(plugin, "bxt_camera_select", SelectCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_next", NextCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_previous", PreviousCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_lock", LockCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_rename", RenameCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_menu", MenuCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_list", ListCommand, nullptr)

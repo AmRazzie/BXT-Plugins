@@ -64,9 +64,11 @@ Use the mouse, or the keys that are written on the buttons. The same key or Esc 
 
 - **On the left** are the cameras of the map. Click one to select it, or use Page Up and Page Down.
 - **On the right** are the settings of the selected camera. Drag the sliders, turn the mouse wheel over them, or use the arrow keys. The camera's picture shows the change right away.
-- **Follows** goes from nothing to you, and then to the monster or object in the middle of your screen. So look at it before you open the menu.
+- **Position** locks the camera, so that it can't be moved by accident.
+- **Follows** goes from nothing to you, and then to the monster or object in the middle of your screen, if there is one. So look at it before you open the menu.
 - **Use defaults** gives the camera the default settings for following, and **Make default** uses the ones of this camera for all new cameras.
-- **Options** has the settings for all cameras, and the defaults themselves.
+- **Options** has the settings for all cameras, and the defaults themselves. Click it again for the keys.
+- **Keys** changes the keys of the buttons, and the key that opens the menu. Click a row and press the new key. If another button has that key, the two are swapped. **Use defaults** on this page brings back the normal keys.
 
 While you fly a camera, opening the menu stops it until you close the menu.
 
@@ -97,6 +99,7 @@ While you fly a camera, opening the menu stops it until you close the menu.
 | `bxt_camera_add [name]` | Adds another camera where you are, or where the camera is while you control it, and selects it. Without a name, it gets a number. |
 | `bxt_camera_select <name>` | Selects a camera, by its name or its number in the list. |
 | `bxt_camera_next`, `bxt_camera_previous` | Selects the next camera, or the one before. |
+| `bxt_camera_lock` | Locks the selected camera in its place. Use it again to unlock it. |
 | `bxt_camera_rename <name>` | Gives the selected camera another name. |
 | `bxt_camera_list` | Lists the cameras of the map. |
 
@@ -161,6 +164,7 @@ New cameras start with the values of these variables. Changing them doesn't chan
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera_menu_speed` | `1` | Speed of the mouse pointer in the menu. |
+| `bxt_camera_menu_keys` | | The buttons whose keys were changed in the menu, such as `add=A place=F3`. |
 
 ### Recording
 
@@ -193,6 +197,10 @@ One camera is always the selected one. The picture and the videos show that one,
 When you select another camera, its name is shown in the picture for a moment. The view jumps there, or moves there smoothly with `bxt_camera_select_time`. It goes in a straight line, so it can go through walls.
 
 If you only use `bxt_camera_place`, there's just one camera, and you don't need any of this.
+
+### Locking a camera
+
+A locked camera can't be placed somewhere else, flown, moved behind something, replaced by a saved one, or removed, until you unlock it with `bxt_camera_lock` or in the menu. It can still turn to look at something, and when that stops, it looks where it did when you locked it. You can still change its settings. Locked cameras are saved as locked.
 
 ### Following
 

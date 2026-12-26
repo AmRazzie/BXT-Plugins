@@ -1,7 +1,9 @@
 #include "menu.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <sstream>
 
 #include <hlsdk.hpp>
 #include "HLSDK/public/keydefs.h"
@@ -23,30 +25,56 @@ namespace camera
 
 		constexpr int GAP = 8;
 		constexpr int COLUMNS = 4, BUTTON_ROWS = 3;
-		constexpr int MOST_ROWS = 10;
+		constexpr int MOST_ROWS = 12;
 
 		struct ActionInfo
 		{
 			MenuAction action;
 			const char* text;
-			const char* key;
-			int number;
+			const char* name; // In the variable with the keys.
+			int key;
 		};
 
 		const ActionInfo ACTIONS[COLUMNS * BUTTON_ROWS] = {
-			{ MenuAction::ADD, "New camera", "N", 'n' },
-			{ MenuAction::PLACE, "Move it here", "P", 'p' },
-			{ MenuAction::CONTROL, "Fly it", "F", 'f' },
-			{ MenuAction::RECORD, "Record", "V", 'v' },
-			{ MenuAction::RENAME, "Rename", "R", 'r' },
-			{ MenuAction::REMOVE, "Remove", "Del", K_DEL },
-			{ MenuAction::SAVE_ALL, "Save all", "S", 's' },
-			{ MenuAction::LOAD_ALL, "Load all", "L", 'l' },
-			{ MenuAction::DEFAULTS, "Use defaults", "D", 'd' },
-			{ MenuAction::MAKE_DEFAULT, "Make default", "M", 'm' },
-			{ MenuAction::PAGE, "Options", "O", 'o' },
-			{ MenuAction::CLOSE, "Close", "Esc", K_ESCAPE },
+			{ MenuAction::ADD, "New camera", "add", 'n' },
+			{ MenuAction::PLACE, "Move it here", "place", 'p' },
+			{ MenuAction::CONTROL, "Fly it", "fly", 'f' },
+			{ MenuAction::RECORD, "Record", "record", 'v' },
+			{ MenuAction::RENAME, "Rename", "rename", 'r' },
+			{ MenuAction::REMOVE, "Remove", "remove", K_DEL },
+			{ MenuAction::SAVE_ALL, "Save all", "save", 's' },
+			{ MenuAction::LOAD_ALL, "Load all", "load", 'l' },
+			{ MenuAction::DEFAULTS, "Use defaults", "defaults", 'd' },
+			{ MenuAction::MAKE_DEFAULT, "Make default", "make_default", 'm' },
+			{ MenuAction::PAGE, "Options", "options", 'o' },
+			{ MenuAction::CLOSE, "Close", "close", K_ESCAPE },
 		};
+
+		const struct { int key; const char* name; } KEY_NAMES[] = {
+			{ K_TAB, "TAB" }, { K_ENTER, "ENTER" }, { K_ESCAPE, "ESCAPE" }, { K_SPACE, "SPACE" },
+			{ K_BACKSPACE, "BACKSPACE" }, { K_UPARROW, "UPARROW" }, { K_DOWNARROW, "DOWNARROW" },
+			{ K_LEFTARROW, "LEFTARROW" }, { K_RIGHTARROW, "RIGHTARROW" }, { K_ALT, "ALT" }, { K_CTRL, "CTRL" },
+			{ K_SHIFT, "SHIFT" }, { K_INS, "INS" }, { K_DEL, "DEL" }, { K_PGDN, "PGDN" }, { K_PGUP, "PGUP" },
+			{ K_HOME, "HOME" }, { K_END, "END" }, { K_KP_HOME, "KP_HOME" }, { K_KP_UPARROW, "KP_UPARROW" },
+			{ K_KP_PGUP, "KP_PGUP" }, { K_KP_LEFTARROW, "KP_LEFTARROW" }, { K_KP_5, "KP_5" },
+			{ K_KP_RIGHTARROW, "KP_RIGHTARROW" }, { K_KP_END, "KP_END" }, { K_KP_DOWNARROW, "KP_DOWNARROW" },
+			{ K_KP_PGDN, "KP_PGDN" }, { K_KP_ENTER, "KP_ENTER" }, { K_KP_INS, "KP_INS" }, { K_KP_DEL, "KP_DEL" },
+			{ K_KP_SLASH, "KP_SLASH" }, { K_KP_MINUS, "KP_MINUS" }, { K_KP_PLUS, "KP_PLUS" }, { K_KP_MUL, "KP_MUL" },
+			{ K_CAPSLOCK, "CAPSLOCK" }, { K_MWHEELDOWN, "MWHEELDOWN" }, { K_MWHEELUP, "MWHEELUP" }, { K_PAUSE, "PAUSE" },
+			{ ';', "SEMICOLON" },
+		};
+		// The names that have a number at the end.
+		const struct { int first, count; const char* name; } NUMBERED_KEYS[] = {
+			{ K_F1, 12, "F" }, { K_MOUSE1, 5, "MOUSE" }, { K_JOY1, 4, "JOY" }, { K_AUX1, 32, "AUX" },
+		};
+
+		// These always do the same in the menu.
+		bool IsFixed(int key)
+		{
+			const int fixed[] = { K_ESCAPE, K_ENTER, K_KP_ENTER, K_MOUSE1, K_MWHEELUP, K_MWHEELDOWN, K_UPARROW, K_DOWNARROW, K_LEFTARROW,
+				K_RIGHTARROW, K_KP_UPARROW, K_KP_DOWNARROW, K_KP_LEFTARROW, K_KP_RIGHTARROW, K_PGUP, K_PGDN, K_KP_PGUP, K_KP_PGDN };
+			return std::find(std::begin(fixed), std::end(fixed), key) != std::end(fixed);
+		}
 
 		// Cuts what doesn't fit.
 		std::string Fit(Canvas& canvas, std::string text, int width)
@@ -90,6 +118,20 @@ namespace camera
 		return px >= x && px < x + width && py >= y && py < y + height;
 	}
 
+	std::string KeyName(int key)
+	{
+		for (const auto& name : KEY_NAMES)
+			if (name.key == key)
+				return name.name;
+		for (const auto& name : NUMBERED_KEYS)
+			if (key >= name.first && key < name.first + name.count)
+				return name.name + std::to_string(key - name.first + 1);
+		if (key <= ' ' || key >= K_BACKSPACE || key == '"')
+			return "";
+		const bool letter = key >= 'a' && key <= 'z';
+		return std::string(1, static_cast<char>(letter ? key - 'a' + 'A' : key));
+	}
+
 	Menu::Menu(MenuActions& actions)
 		: actions(actions)
 	{
@@ -99,6 +141,7 @@ namespace camera
 	{
 		open = true;
 		typing = false;
+		changed_key = -1;
 		page = MenuPage::CAMERA;
 		dragged = -1;
 		message.clear();
@@ -113,7 +156,68 @@ namespace camera
 	{
 		open = false;
 		typing = false;
+		changed_key = -1;
 		dragged = -1;
+	}
+
+	void Menu::ReadKeys()
+	{
+		static_assert(sizeof(ACTIONS) / sizeof(ACTIONS[0]) == ACTION_COUNT, "Every action needs a key");
+		for (int i = 0; i < ACTION_COUNT; ++i)
+			keys[i] = ACTIONS[i].key;
+		std::istringstream stream(actions.Keys());
+		for (std::string word; stream >> word;) {
+			const auto split = word.find('=');
+			if (split == std::string::npos)
+				continue;
+			const auto name = word.substr(0, split), key_name = word.substr(split + 1);
+			for (int i = 0; i < ACTION_COUNT; ++i)
+				for (int key = 1; key < 256 && ACTIONS[i].name == name; ++key)
+					if (KeyName(key) == key_name && !IsFixed(key))
+						keys[i] = key;
+		}
+	}
+
+	// Gives the action of the row another key. If another action has that key, it gets the old one.
+	void Menu::ChangeKey(int key)
+	{
+		const int row = changed_key;
+		const auto name = KeyName(key);
+		if (key == K_ESCAPE) {
+			changed_key = -1;
+			message.clear();
+			return;
+		}
+		if (name.empty() || IsFixed(key)) {
+			message = name.empty() ? "This key can't be used." : name + " always does the same in the menu. Press another key.";
+			return;
+		}
+		changed_key = -1;
+		const auto same = std::find(keys, keys + ACTION_COUNT, key);
+		const bool opens = row >= static_cast<int>(settings.size()) - 1;
+		if (!opens && settings.back().text == name) {
+			message = name + " already opens and closes the menu.";
+			return;
+		}
+		if (opens) {
+			if (same != keys + ACTION_COUNT) {
+				message = name + " is already used in the menu.";
+				return;
+			}
+			actions.SetOpenKey(name);
+			message = name + " opens and closes the menu now. What it did before is replaced.";
+			return;
+		}
+		if (same != keys + ACTION_COUNT)
+			*same = keys[row];
+		keys[row] = key;
+		std::string text;
+		for (int i = 0; i < ACTION_COUNT; ++i)
+			if (keys[i] != ACTIONS[i].key)
+				text += (text.empty() ? "" : " ") + std::string(ACTIONS[i].name) + "=" + KeyName(keys[i]);
+		actions.SetKeys(text);
+		message = "\"" + std::string(ACTIONS[row].text) + "\" is on " + name + " now.";
+		Refresh();
 	}
 
 	// Commands can also change everything while the menu is open.
@@ -121,7 +225,26 @@ namespace camera
 	{
 		cameras = actions.Cameras();
 		camera = actions.Selected();
-		settings = actions.Settings(page);
+		ReadKeys();
+		if (page == MenuPage::KEYS) {
+			settings.clear();
+			const auto add = [&](const std::string& name, const std::string& key) {
+				Setting row;
+				row.name = name;
+				row.text = static_cast<int>(settings.size()) == changed_key ? "Press a key" : key.empty() ? "None" : key;
+				row.slider = false;
+				settings.push_back(row);
+			};
+			// Esc always closes it.
+			for (int i = 0; i < ACTION_COUNT - 1; ++i)
+				add(ACTIONS[i].text, KeyName(keys[i]));
+			auto open_key = actions.OpenKey();
+			for (auto& letter : open_key)
+				letter = static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));
+			add("Open this menu", open_key);
+		} else {
+			settings = actions.Settings(page);
+		}
 		setting = Clamp(setting, 0, static_cast<int>(settings.size()) - 1);
 		if (cameras.empty())
 			typing = false;
@@ -130,6 +253,8 @@ namespace camera
 	bool Menu::Enabled(MenuAction action)
 	{
 		switch (action) {
+		case MenuAction::DEFAULTS:
+			return !cameras.empty() || page == MenuPage::KEYS;
 		case MenuAction::ADD:
 		case MenuAction::PLACE:
 		case MenuAction::LOAD_ALL:
@@ -151,9 +276,13 @@ namespace camera
 		if (action == MenuAction::CLOSE) {
 			Close();
 		} else if (action == MenuAction::PAGE) {
-			page = page == MenuPage::CAMERA ? MenuPage::OPTIONS : MenuPage::CAMERA;
+			page = page == MenuPage::CAMERA ? MenuPage::OPTIONS : page == MenuPage::OPTIONS ? MenuPage::KEYS : MenuPage::CAMERA;
 			setting = first_setting = 0;
 			dragged = -1;
+			Refresh();
+		} else if (action == MenuAction::DEFAULTS && page == MenuPage::KEYS) {
+			actions.SetKeys("");
+			message = "The buttons have their normal keys again.";
 			Refresh();
 		} else if (action == MenuAction::RENAME) {
 			typing = true;
@@ -194,6 +323,12 @@ namespace camera
 	{
 		if (index < 0 || index >= static_cast<int>(settings.size()))
 			return;
+		if (page == MenuPage::KEYS) {
+			changed_key = index;
+			message = "Press the new key, or Esc to keep the old one.";
+			Refresh();
+			return;
+		}
 		const auto& changed = settings[index];
 		float value = changed.value + direction * changed.step;
 		if (changed.slider) {
@@ -261,7 +396,7 @@ namespace camera
 			return;
 		}
 		for (const auto& row : rows)
-			if (row.area.Has(mouse_x, mouse_y)) {
+			if (page != MenuPage::KEYS && row.area.Has(mouse_x, mouse_y)) {
 				setting = row.setting;
 				Step(setting, direction);
 				return;
@@ -270,6 +405,10 @@ namespace camera
 
 	void Menu::KeyDown(int key, bool shift)
 	{
+		if (changed_key >= 0) {
+			ChangeKey(key);
+			return;
+		}
 		if (typing) {
 			if (key == K_ESCAPE) {
 				typing = false;
@@ -302,11 +441,9 @@ namespace camera
 		case K_PGDN: case K_KP_PGDN: SelectCamera(camera + 1); return;
 		default: break;
 		}
-		for (const auto& action : ACTIONS)
-			if (action.number == key) {
-				Run(action.action);
-				return;
-			}
+		const auto found = std::find(keys, keys + ACTION_COUNT, key);
+		if (found != keys + ACTION_COUNT)
+			Run(ACTIONS[found - keys].action);
 	}
 
 	void Menu::KeyUp(int key)
@@ -392,13 +529,14 @@ namespace camera
 			std::string text = info.text;
 			if (info.action == MenuAction::RECORD && actions.Recording())
 				text = "Stop recording";
-			if (info.action == MenuAction::PAGE && page == MenuPage::OPTIONS)
-				text = "Camera";
-			const bool enabled = Enabled(info.action) && !typing;
+			if (info.action == MenuAction::PAGE && page != MenuPage::CAMERA)
+				text = page == MenuPage::OPTIONS ? "Keys" : "Camera";
+			const auto key = info.action == MenuAction::CLOSE ? "ESC" : KeyName(keys[i]);
+			const bool enabled = Enabled(info.action) && !Typing();
 			canvas.Fill(place, enabled && place.Has(mouse_x, mouse_y) && dragged < 0 ? HOVER : BUTTON);
 			const int y = place.y + (place.height - canvas.line) / 2;
-			canvas.Text(place.x + GAP, y, text, enabled ? WHITE : DISABLED);
-			canvas.Text(place.x + place.width - GAP - canvas.TextWidth(info.key), y, info.key, enabled ? GRAY : DISABLED);
+			canvas.Text(place.x + GAP, y, Fit(canvas, text, place.width - 3 * GAP - canvas.TextWidth(key)), enabled ? WHITE : DISABLED);
+			canvas.Text(place.x + place.width - GAP - canvas.TextWidth(key), y, key, enabled ? GRAY : DISABLED);
 			buttons.push_back({ info.action, place });
 		}
 	}
@@ -452,7 +590,8 @@ namespace camera
 		camera_area = { left, panel.y + header, list_width, visible_rows * row_height };
 		setting_area = { left + list_width + GAP, camera_area.y, inside - list_width - GAP, camera_area.height };
 		canvas.Text(left, panel.y + GAP, "BXT cameras", ACCENT);
-		canvas.Text(setting_area.x, panel.y + GAP, Fit(canvas, page == MenuPage::OPTIONS ? "Options for all cameras"
+		canvas.Text(setting_area.x, panel.y + GAP, Fit(canvas, page == MenuPage::KEYS ? "Keys of the menu"
+			: page == MenuPage::OPTIONS ? "Options for all cameras"
 			: cameras.empty() ? "" : "Settings of \"" + cameras[camera] + "\"", setting_area.width), GRAY);
 		DrawCameras(canvas);
 		DrawSettings(canvas);

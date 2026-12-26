@@ -15,7 +15,7 @@ namespace camera
 		float yaw = 0;
 		float radius = 0;
 		float feet = 0; // The lowest z.
-		bool on_ground = true;
+		bool on_ground = true; // False if it's not known.
 		std::string model; // To notice when something else gets its number.
 		bool brush = false; // A part of the level, such as a door.
 	};
@@ -50,6 +50,8 @@ namespace camera
 		double ground = 0, floor = 0; // Where the target stood, and the same with smooth steps up.
 		double middle = 0; // Above the floor.
 		double air_seconds = 0;
+		double last_feet = 0, last_above = 0, last_change = 0;
+		double still_feet = 0, still_seconds = 0; // How long it stayed at the same height.
 	};
 
 	// How far the view direction misses the target, in degrees. 0 if it hits, and 180 if it's behind.

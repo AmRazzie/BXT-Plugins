@@ -15,6 +15,19 @@ namespace camera
 			follow = {};
 	}
 
+	void PlacedCamera::Lock()
+	{
+		locked = true;
+		home = place;
+	}
+
+	void PlacedCamera::StopFollowing()
+	{
+		follow = {};
+		if (locked)
+			place = home;
+	}
+
 	std::string CameraList::FreeName() const
 	{
 		for (int number = 1;; ++number) {

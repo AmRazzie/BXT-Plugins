@@ -18,6 +18,9 @@ namespace camera
 		constexpr double LONGEST_JUMP = 1.5; // In seconds. After that it may stand on something that isn't known to be ground.
 		constexpr double STEP_SECONDS = 0.1; // For getting on something higher.
 		constexpr double DUCK_SECONDS = 2;
+		// At the top of a jump it's only for a shorter time at the same height.
+		constexpr double STILL_SECONDS = 0.1, STILL_HEIGHT = 0.1;
+		constexpr double SMALL_CHANGE = 0.01;
 
 		Vec3 Minus(const Vec3& a, const Vec3& b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
 		float Length(const Vec3& a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
@@ -52,11 +55,29 @@ namespace camera
 	double Follower::SteadyHeight(const Target& target, double passed, const Trace& trace, bool restart)
 	{
 		const double feet = target.feet, above = target.center.z - feet;
-		air_seconds = target.on_ground || restart ? 0 : air_seconds + passed;
 		if (restart) {
-			floor = ground = feet;
-			middle = above;
-		} else if (air_seconds == 0 || air_seconds > LONGEST_JUMP) {
+			floor = ground = last_feet = still_feet = feet;
+			middle = last_above = above;
+			last_change = air_seconds = still_seconds = 0;
+		}
+		still_seconds += passed;
+		if (std::abs(feet - still_feet) > STILL_HEIGHT) {
+			still_feet = feet;
+			still_seconds = 0;
+		}
+		// It can land and jump again between two frames. Ducking in the air also moves the feet up, but not only them.
+		const double change = feet - last_feet;
+		const bool bounced = last_change < -SMALL_CHANGE && change > SMALL_CHANGE && std::abs(above - last_above) < 1;
+		const bool stands = target.on_ground || still_seconds > STILL_SECONDS;
+		air_seconds = stands || bounced ? 0 : air_seconds + passed;
+		if (bounced)
+			ground = last_feet;
+		if (change != 0)
+			last_change = change;
+		last_feet = feet;
+		last_above = above;
+
+		if (stands || air_seconds > LONGEST_JUMP) {
 			ground = feet;
 		} else {
 			ground = std::min(std::max(ground, feet - HIGHEST_JUMP), feet);

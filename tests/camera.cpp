@@ -1119,6 +1119,7 @@ static void TestFollow()
 	CHECK(std::abs(place.origin.x - 4900) < 0.1);
 
 	// Jumping again and again while running, with ducking in the air. The camera only sees that it runs.
+	bool knows_ground = true;
 	const auto jump = [&](float steady, float smooth, const Follower::Trace& trace) {
 		follower.Reset();
 		settings.smooth = smooth;
@@ -1127,8 +1128,9 @@ static void TestFollow()
 		for (int i = 0; i < 1000; ++i) {
 			const double t = i % 67 * 0.01;
 			const bool ducks = i % 67 > 40;
-			target.on_ground = i < 67 || i % 67 == 0;
-			target.feet = target.on_ground ? 0 : static_cast<float>(268 * t - 400 * t * t + (ducks ? 18 : 0));
+			const bool stands = i < 67 || i % 67 == 0;
+			target.on_ground = stands && knows_ground;
+			target.feet = stands ? 0 : static_cast<float>(268 * t - 400 * t * t + (ducks ? 18 : 0));
 			target.center = { i * 3.0f, 0, target.feet + (ducks ? 30 : 64) };
 			follower.Step(Mode::BEHIND, target, settings, 0.01, trace, place);
 			if (i > 300) {
@@ -1141,6 +1143,12 @@ static void TestFollow()
 	CHECK(jump(0, 0.2f, free) > 30);
 	CHECK(jump(1, 0.2f, free) < 6);
 	CHECK(jump(1, 0, free) < 6);
+	// The same if it's never known that the player is on the ground.
+	knows_ground = false;
+	CHECK(jump(0, 0, free) > 30);
+	CHECK(jump(1, 0.2f, free) < 6);
+	CHECK(jump(1, 0, free) < 6);
+	knows_ground = true;
 	const double half = jump(0.5f, 0, free);
 	CHECK(half > 10 && half < 40);
 
@@ -1157,10 +1165,9 @@ static void TestFollow()
 	settings.smooth = 0;
 	follower.Reset();
 	CHECK(Near(stand(0, true, 1), 64));
-	CHECK(Near(stand(40, false, 50), 64));
+	CHECK(Near(stand(40, false, 5), 64));
 	CHECK(std::abs(stand(40, true, 100) - 104) < 0.1);
 	CHECK(Near(stand(-200, false, 1), -136));
-	CHECK(std::abs(stand(-100, false, 100) - (-100)) < 0.1);
 	CHECK(std::abs(stand(-100, false, 200) - (-36)) < 0.1);
 	// The ceiling of a vent is right above a player who just ducked.
 	stand(0, true, 100);
@@ -1298,6 +1305,44 @@ static void TestFollow()
 	CHECK(Printed("looks at entity 9 (*5)"));
 	command("bxt_camera_follow", { "off" });
 	CHECK(Printed("doesn't follow anything now"));
+
+	// The player jumps, and in some engines 0 is in the air, and in others -1.
+	const auto old_params = params;
+	params.frametime = 0.01f;
+	params.viewheight[2] = 28;
+	command("bxt_camera_follow", { "player", "behind" });
+	fake.cvars["bxt_camera_follow_steady"] = "1";
+	fake.cvars["bxt_camera_follow_smooth"] = "0";
+	const auto height = [&](float feet, int ground) {
+		params.onground = ground;
+		params.simorg[2] = feet + 36;
+		params.vieworg[2] = feet + 64;
+		DrawFrame();
+		command("bxt_camera_list");
+		float x, y, z = 0;
+		const auto start = fake.console.find(" at ");
+		CHECK(start != std::string::npos && std::sscanf(fake.console.c_str() + start, " at %f %f %f", &x, &y, &z) == 3);
+		return z;
+	};
+	for (const int air : { 0, -1 }) {
+		const int ground = air + 1;
+		height(0, air);
+		for (int i = 0; i < 20; ++i)
+			height(0, ground);
+		const float start = height(0, ground);
+		CHECK(Near(start, 64 + 40));
+		for (int hop = 0; hop < 5; ++hop) {
+			for (int i = 1; i < 67; ++i)
+				CHECK(std::abs(height(268 * i * 0.01f - 400 * i * i * 0.0001f, air) - start) <= 1);
+			height(0, ground);
+		}
+	}
+	fake.cvars["bxt_camera_follow_steady"] = "0";
+	height(0, 0);
+	CHECK(height(30, -1) > 110);
+	fake.cvars["bxt_camera_follow_smooth"] = "0.2";
+	command("bxt_camera_follow", { "off" });
+	params = old_params;
 
 	// Walls: everything with x below 100 is empty, and the rest is solid.
 	Recording recording(MakeMp4Encoder);
@@ -1645,6 +1690,8 @@ static void RemoveCameras()
 	do {
 		fake.console.clear();
 		Command("bxt_camera_remove");
+		if (Printed("is locked"))
+			Command("bxt_camera_lock");
 	} while (!Printed("There's no camera on this map"));
 }
 
@@ -1762,6 +1809,20 @@ static void TestSaved(const std::filesystem::path& file)
 	Command("bxt_camera_remove");
 	Command("bxt_camera_remove");
 	cvars["bxt_camera_default_height"] = "40";
+	Command("bxt_camera_set", { "1", "2", "3", "4", "5" });
+	Command("bxt_camera_lock");
+	Command("bxt_camera_save_all");
+	Command("bxt_camera_save", { "other" });
+	Command("bxt_camera_lock");
+	Command("bxt_camera_set", { "9", "9", "9", "9", "9" });
+	Command("bxt_camera_lock");
+	fake.console.clear();
+	Command("bxt_camera_load", { "other" });
+	Command("bxt_camera_load_all");
+	Command("bxt_camera_list");
+	CHECK(Printed("is locked.") && Printed("The locked ones stayed as they were.") && Printed("1. 1 at 9 9 9")
+		&& Printed("other at 1 2 3, field of view"));
+	RemoveCameras();
 
 	// Files from before that, and ones with mistakes.
 	std::ofstream(file) << "c1a0 old 1 2 3 4 5 60\n"
@@ -1842,6 +1903,7 @@ static void TestMenu()
 	CHECK(cvars["bxt_camera_fov"] == "91");
 	key(K_LEFTARROW);
 	key(K_DOWNARROW);
+	key(K_DOWNARROW);
 	key(K_RIGHTARROW);
 	draw();
 	CHECK(drawn("The camera looks at the player."));
@@ -1852,10 +1914,11 @@ static void TestMenu()
 	fake.console.clear();
 	Command("bxt_camera_list");
 	CHECK(Printed("1. 1") && Printed("(selected), moves behind the player"));
+	// There's no monster to choose, so it goes back to the start.
 	key(K_UPARROW);
 	key(K_RIGHTARROW);
 	draw();
-	CHECK(drawn("There's nothing where you are looking.") && drawn("Nothing"));
+	CHECK(drawn("The camera doesn't follow anything now.") && drawn("Nothing"));
 	key(K_DOWNARROW);
 	key(K_DOWNARROW);
 	key(K_RIGHTARROW);
@@ -1904,11 +1967,11 @@ static void TestMenu()
 	keys = {};
 	keys.forwardmove = 100;
 	draw();
-	// To the top left corner of the screen, and then to the slider of the distance in the fourth row.
+	// To the top left corner of the screen, and then to the slider of the distance in the fifth row.
 	point(-1000, -1000);
 	CHECK(fake.angles[0] == 7 && fake.angles[1] == 8 && cmd.viewangles[1] == 8 && cmd.forwardmove == 100);
-	// The picture is at the top left, so the menu is at the bottom right: 604 x 412, from 28 60.
-	point(400, 92 + 3 * 24 + 10);
+	// The picture is at the top left, so the menu is at the bottom right: 604 x 460, from 28 12.
+	point(400, 44 + 4 * 24 + 10);
 	key(K_MWHEELUP);
 	CHECK(cvars["bxt_camera_follow_distance"] == "160");
 	key(K_MOUSE1, 1);
@@ -1923,7 +1986,7 @@ static void TestMenu()
 	CHECK(cvars["bxt_camera_follow_distance"] == "1000");
 	// The first camera in the list.
 	point(-1000, -1000);
-	point(60, 100);
+	point(60, 50);
 	key(K_MOUSE1);
 	draw();
 	CHECK(drawn("Settings of \"1\""));
@@ -1948,6 +2011,93 @@ static void TestMenu()
 	key(K_LEFTARROW);
 	CHECK(cvars["bxt_camera_position"] == "bottomright");
 	cvars["bxt_camera_position"] = "topleft";
+
+	// Other keys for the buttons.
+	key('o');
+	draw();
+	CHECK(drawn("Keys of the menu") && drawn("Open this menu") && drawn("None"));
+	key(K_UPARROW);
+	key(K_UPARROW);
+	key(K_ENTER);
+	draw();
+	CHECK(drawn("Press a key"));
+	key(K_ENTER);
+	draw();
+	CHECK(drawn("ENTER always does the same in the menu.") && drawn("Press a key"));
+	// Two keys are swapped if the new one is already used.
+	key('p');
+	CHECK(cvars["bxt_camera_menu_keys"] == "add=P place=N");
+	key(K_DOWNARROW);
+	key(K_ENTER);
+	key(K_F1);
+	CHECK(cvars["bxt_camera_menu_keys"] == "add=P place=F1");
+	key(K_ENTER);
+	key(K_ESCAPE);
+	draw();
+	CHECK(drawn("Keys of the menu") && cvars["bxt_camera_menu_keys"] == "add=P place=F1");
+	key(K_F1);
+	draw();
+	CHECK(drawn("Placed the camera"));
+	key('d');
+	CHECK(cvars["bxt_camera_menu_keys"].empty());
+	cvars["bxt_camera_menu_keys"] = "place=ESCAPE nothing add= what=G add=NOTHING";
+	key('p');
+	draw();
+	CHECK(drawn("Placed the camera"));
+	cvars["bxt_camera_menu_keys"] = "";
+	// The key that opens it.
+	for (int i = 0; i < 12; ++i)
+		key(K_DOWNARROW);
+	key(K_ENTER);
+	key('s');
+	draw();
+	CHECK(drawn("S is already used in the menu."));
+	key(K_ENTER);
+	key(K_F1 + 8);
+	CHECK(fake.ran == "bind \"F9\" \"bxt_camera_menu\"");
+	key(K_F1 + 8);
+	draw();
+	CHECK(!drawn("BXT cameras"));
+	Command("bxt_camera_menu");
+
+	// Locked cameras stay there.
+	Command("bxt_camera_set", { "1", "2", "3", "0", "50" });
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	draw();
+	CHECK(drawn("Locked the camera \"1\"."));
+	fake.console.clear();
+	key('p');
+	key('f');
+	key(K_DEL);
+	Command("bxt_camera_follow", { "player", "behind" });
+	Command("bxt_camera_set", { "9", "9", "9", "9", "9" });
+	draw();
+	CHECK(drawn("Settings of \"1\"") && !drawn("Controlling"));
+	fake.console.clear();
+	Command("bxt_camera_list");
+	CHECK(Printed("1. 1 at 1 2 3") && Printed("(selected), locked"));
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	draw();
+	CHECK(drawn("This camera is locked, so it can only look at something."));
+	// After looking at something, it looks where it did before.
+	key(K_UPARROW);
+	key(K_RIGHTARROW);
+	draw();
+	draw();
+	Command("bxt_camera_follow", { "off" });
+	Command("bxt_camera_lock");
+	fake.console.clear();
+	Command("bxt_camera_control");
+	Command("bxt_camera_control");
+	CHECK(Printed("bxt_camera_set 1.00 2.00 3.00 0.00 50.00"));
+	Command("bxt_camera_follow", { "player", "behind" });
+	fake.console.clear();
+	Command("bxt_camera_lock");
+	CHECK(Printed("can't be locked"));
+	Command("bxt_camera_follow", { "off" });
 
 	// Flying closes it. Opening it again stops the player and the camera, and closing it goes on with flying.
 	key('f');
@@ -1995,7 +2145,7 @@ static void TestMenu()
 	mouse_x = mouse_y = -1000;
 	DrawFrame();
 	mouse_x = 60;
-	mouse_y = 92 + 24 + 10;
+	mouse_y = 44 + 24 + 10;
 	DrawFrame();
 	key(K_MOUSE1);
 	draw();

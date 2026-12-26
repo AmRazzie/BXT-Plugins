@@ -43,9 +43,15 @@ namespace camera
 		float fov;
 		FollowSettings settings = {};
 		Follow follow = {};
+		// Then it stays there, but it can still turn to look at something.
+		bool locked = false;
+		Place home = {}; // Where it was locked.
 
 		// It stays there.
 		void Put(const Place& new_place);
+		void Lock();
+		// It goes back to where it was locked.
+		void StopFollowing();
 	};
 
 	// The cameras of a map. If there are any, one of them is always selected.
