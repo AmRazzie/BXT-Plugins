@@ -421,8 +421,9 @@ static void GameBuildSound(edict_t*, int, const char* name, float volume, float,
 	CHECK(to == MSG_BROADCAST && type == 6);
 }
 static void __cdecl GameStartSound(int, int, void*, float*, float, float, int, int) {}
-static void GamePlayEvent(int, float*, int, const char*, float, float, int, int) {}
-static void GameStopEvent(int, int, const char*) {}
+// Not empty, because Windows builds can merge functions that do the same.
+static void GamePlayEvent(int, float*, int, const char*, float, float, int, int) { heard.push_back("event"); }
+static void GameStopEvent(int, int, const char*) { heard.push_back("stop"); }
 
 static std::vector<uint8_t> MakeWave(int rate, int channels, int bits, const std::vector<int>& samples, int loop = -1)
 {
