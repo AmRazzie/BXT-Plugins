@@ -391,11 +391,11 @@ namespace
 				return { false, "There's nothing to save." + note };
 
 			const auto found = files->Find(name);
-			int skipped = 0;
+			std::vector<std::string> skipped;
 			if (!files->Write(found.empty() ? name : found, now.preset, skipped))
 				return { false, "The file couldn't be written in " + files->Folder().u8string() };
-			if (skipped)
-				note += " Left out " + Count(skipped, "value", "values") + " with quotes.";
+			if (!skipped.empty())
+				note += " Left out " + Join(skipped, ", ") + ", because the console can't set the value.";
 			return { true, "Saved \"" + (found.empty() ? name : found) + "\"." + note };
 		}
 
@@ -486,6 +486,8 @@ namespace
 	int frames_not_drawn = 0;
 	// Keys that the menu took, so the game doesn't see their releases either.
 	std::set<int> taken;
+	// The keys that open the menu.
+	std::set<int> menu_keys;
 	bool shift = false;
 
 	void CloseMenu()
@@ -498,6 +500,21 @@ namespace
 	{
 		const auto client = Client();
 		return client && client->Con_IsVisible();
+	}
+
+	void FindMenuKeys()
+	{
+		menu_keys.clear();
+		Preset preset;
+		if (current::ReadKeys(preset)) {
+			for (const auto& bind : preset.parts[BINDS])
+				if (SameName(bind.second, "bxt_presets"))
+					menu_keys.insert(KeyNumber(bind.first));
+		} else if (const auto client = Client()) {
+			// This can also be a key for bxt_presets_load.
+			if (const auto key = client->Key_LookupBinding("bxt_presets"))
+				menu_keys.insert(KeyNumber(key));
+		}
 	}
 
 	void GiveKey(int key, const char* binding)
@@ -536,9 +553,7 @@ namespace
 			return;
 		}
 		taken.insert(key);
-		const auto client = Client();
-		const auto bound = client ? client->Key_LookupBinding("bxt_presets") : nullptr;
-		GiveKey(key, bound && KeyNumber(bound) == key ? "bxt_presets" : nullptr);
+		GiveKey(key, menu_keys.count(key) ? "bxt_presets" : nullptr);
 	}
 
 	// The engine only calls this when the keys are for the game. It gets here with an open menu if Key_Event() wasn't
@@ -632,6 +647,7 @@ namespace
 		if (ConsoleOpen())
 			Print("Close the console to use the menu. To open it with a key: bind F7 bxt_presets");
 		frames_not_drawn = 0;
+		FindMenuKeys();
 		menu.Open();
 	}
 

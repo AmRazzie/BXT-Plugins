@@ -56,8 +56,9 @@ namespace presets
 		std::string Find(const std::string& name) const;
 		// Adds the numbers of lines that it doesn't understand to wrong_lines.
 		bool Read(const std::string& name, Preset& preset, std::vector<int>& wrong_lines) const;
-		// Returns false if the file couldn't be written. Skips values that can't be in a config file, and counts them.
-		bool Write(const std::string& name, const Preset& preset, int& skipped) const;
+		// Returns false if the file couldn't be written. Values that can't be in a config file are
+		// left out, and their names are added to skipped.
+		bool Write(const std::string& name, const Preset& preset, std::vector<std::string>& skipped) const;
 		bool Rename(const std::string& from, const std::string& to) const;
 		bool Delete(const std::string& name) const;
 

@@ -49,10 +49,10 @@ namespace presets
 			return false;
 		}
 
-		// The engine doesn't compare the + of commands.
-		const char* WithoutPlus(const std::string& command)
+		// The engine leaves out the + of the binds that it compares, but not the one of the command that it looks for.
+		std::string WithoutPlus(const std::string& command)
 		{
-			return command.c_str() + (command[0] == '+');
+			return command.substr(command[0] == '+');
 		}
 
 		bool ReadArray(Memory& memory, uintptr_t address, LookupBinding lookup, Values& binds)
@@ -70,13 +70,16 @@ namespace presets
 			for (int key = 0; key < KEYS; ++key) {
 				if (commands[key].empty())
 					continue;
-				// It's the first key with this command, so it can be another one.
-				const auto answer = lookup(commands[key].c_str());
+				// It's the first key with a command that starts like this one, so it can be another key.
+				const auto command = WithoutPlus(commands[key]);
+				if (command.empty())
+					continue;
+				const auto answer = lookup(command.c_str());
 				if (!answer)
 					return false;
 				const int number = KeyNumber(answer);
 				if (number >= 0) {
-					if (!SameName(WithoutPlus(commands[number]), WithoutPlus(commands[key])))
+					if (!SameName(WithoutPlus(commands[number]).substr(0, command.size()), command))
 						return false;
 					++confirmed;
 				}

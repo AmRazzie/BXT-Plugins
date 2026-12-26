@@ -300,12 +300,11 @@ namespace presets
 		return !file.bad();
 	}
 
-	bool Files::Write(const std::string& name, const Preset& preset, int& skipped) const
+	bool Files::Write(const std::string& name, const Preset& preset, std::vector<std::string>& skipped) const
 	{
 		std::ostringstream text;
 		text << "// A preset of the BXT plugin \"presets\". You can edit it here, and delete the lines that it shouldn't change.\n"
 			"// Updating the preset in the menu replaces everything in this file.\n";
-		skipped = 0;
 		for (int part = 0; part < PART_COUNT; ++part) {
 			const auto& values = preset.parts[part];
 			if (values.empty())
@@ -315,7 +314,7 @@ namespace presets
 				text << "// To add one: bind \"KEY\" \"command\". To make a key do nothing: unbind \"KEY\"\n";
 			for (const auto& value : values) {
 				if (!CanQuote(value.first) || !CanQuote(value.second))
-					++skipped;
+					skipped.push_back(value.first);
 				else if (part == BINDS)
 					text << (value.second.empty() ? "unbind \"" + value.first + '"' : Bind(value.first, value.second)) << '\n';
 				else if (part == PLUGINS)
@@ -323,7 +322,7 @@ namespace presets
 				else if (ValidSetting(value.first))
 					text << Set(value.first, value.second) << '\n';
 				else
-					++skipped;
+					skipped.push_back(value.first);
 			}
 		}
 

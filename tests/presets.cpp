@@ -128,9 +128,12 @@ static std::string GetBind(const std::string& key)
 static const char* GameLookup(const char* command)
 {
 	static std::string name;
-	const auto plain = [](const char* text) { return text + (*text == '+'); };
+	// The engine only leaves out the + of its own binds, and finds the first one that starts with the command.
+	const auto matches = [&](const std::string& bind) {
+		return !bind.empty() && SameName(bind.substr(bind[0] == '+', std::strlen(command)), command);
+	};
 	for (int key = 0; key < 256; ++key)
-		if (fake.bind_pointers[key] && *fake.bind_pointers[key] && SameName(plain(fake.bind_pointers[key]), plain(command))) {
+		if (fake.bind_pointers[key] && matches(fake.bind_pointers[key])) {
 			name = KeyName(key);
 			return name.c_str();
 		}
@@ -318,8 +321,8 @@ static void TestFiles()
 	preset.parts[PLUGIN_SETTINGS] = { { "hli_nodes", "1" } };
 	preset.parts[PLUGINS] = { { "camera", "1" }, { "tankfird", "0" } };
 	preset.parts[BINDS] = { { "w", "+forward" }, { "F7", "say // hi; kill" }, { "MOUSE3", "" } };
-	int skipped = 0;
-	CHECK(files.Write("One", preset, skipped) && skipped == 1);
+	std::vector<std::string> skipped;
+	CHECK(files.Write("One", preset, skipped) && skipped == std::vector<std::string>{ "bxt_bad" });
 	CHECK(files.Names() == std::vector<std::string>{ "One" } && files.Find("ONE") == "One");
 	Preset read;
 	std::vector<int> wrong;
@@ -374,6 +377,8 @@ static void TestPlugin()
 	SetBind("w", "+forward");
 	SetBind("MOUSE1", "+attack");
 	SetBind("MOUSE2", "+attack");
+	SetBind("ENTER", "+attack2");
+	SetBind("F6", "bxt_presets_load nothing");
 	SetBind("F7", "bxt_presets");
 
 	// Without the menu, everything goes to the game.
@@ -406,7 +411,7 @@ static void TestPlugin()
 	CHECK(text.find("hli_nodes \"0\"") != std::string::npos && text.find("bxt_plugin_load camera\nbxt_plugin_unload tankfird\n") == std::string::npos);
 	CHECK(text.find("bxt_plugin_unload camera\nbxt_plugin_load tankfird\n") != std::string::npos);
 	CHECK(text.find("bind \"MOUSE2\" \"+attack\"") != std::string::npos);
-	CHECK(text.find("tas") == std::string::npos && text.find("sensitivity") == std::string::npos && text.find("bxt_presets_") == std::string::npos);
+	CHECK(text.find("tas") == std::string::npos && text.find("sensitivity") == std::string::npos && text.find("bxt_presets_mouse") == std::string::npos);
 
 	// The same name again isn't possible, but another one with only a part of the settings.
 	Press('n');
@@ -472,6 +477,7 @@ static void TestPlugin()
 	CHECK(Printed("Usage: bxt_presets_save"));
 
 	// A version of the game where the binds can't be found.
+	SetBind("F6", "");
 	fake.binds_found = false;
 	fake.console.clear();
 	Command("bxt_presets_save", { "no binds" });
