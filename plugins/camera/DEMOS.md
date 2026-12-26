@@ -25,6 +25,7 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 
 - The list has the demos in the folder that the game runs from, such as `valve` or `valve_WON`, and in the folders inside it. For each demo it has the first map, the length, and when it was recorded.
 - Click a folder to open or close it, or use the left and right arrow keys. Page Up and Page Down go through a long list faster.
+- Click a heading above the list to sort by it, and again for the other way around. **Sort demos** in the options does the same. Folders always come first.
 - Click a demo two times to play it. The first click only asks, because playing a demo ends the game that you play. The menu stays open while the demo loads.
 - The timeline below the list is for the demo that plays. Click it or drag its handle to go to another place, and the demo moves there when you let go. The white lines are where new levels start, and next to the pointer you see the time and the map.
 - **Pause**, **Back** and **Forward** are for the demo that plays. Their keys work on the tab for cameras too.
@@ -47,12 +48,14 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera_demo_seconds` | `5` | How many seconds the buttons and the commands without a number go back and forward. |
+| `bxt_camera_demo_sort` | `date` | The order of the list: `name`, `map`, `length` or `date`. With a `-` in front, such as `-name`, it's the other way around. |
 | `bxt_camera_demo_everything` | `0` | `1` puts everything in the level into the demos you record, not only what is near you. |
 
 ## Playing demos
 
 - The camera can still move while the demo is paused. After you close the console or the menu, press any key, such as a movement key, before the mouse turns the camera.
 - To go back, the demo starts again and quickly goes to the right place, so it loads the level again and takes longer in long demos. Start the demo with `playdemo <name>` or in the menu for this.
+- While the menu is open, the demo stops a moment before its end, because the game would go to its main menu, where the plugin's menu can't be shown. So you can go to another place, or choose the next demo. **Play again** starts it from the beginning. Without the menu, the demo ends like always.
 - The end of the timeline is a moment before the end of the demo, so that the demo doesn't end there.
 - If you paused the game while you recorded, nothing changes in that part of the demo, and the timeline goes to its start.
 - A video that you record waits while the demo is paused or moves to another place.

@@ -236,7 +236,7 @@ The game only knows the time in the level, which starts at another number in eac
 - When a message starts with `svc_serverinfo` and the name of a map, a new level begins there.
 - With every message is also the time in the level, from the parameters of `V_CalcRefdef`. The plugin keeps both times for every tenth of a second.
 
-With that, it can change one time into the other. To go somewhere, it finds the level and the time in it, and then does the same as for forward and back. The game doesn't have to know anything about this, and the file isn't changed.
+With that, it can change one time into the other. To go somewhere, it finds the level and the time in it, and then does the same as for forward and back. The same times tell when the demo is about to end, so that it can pause there while the menu is open. The game doesn't have to know anything about this, and the file isn't changed.
 
 ### Recording the whole level
 

@@ -181,6 +181,7 @@ namespace camera
 				&& cvar(cvars.far_effects, "bxt_camera_far_effects", "1")
 				&& cvar(cvars.demo_everything, "bxt_camera_demo_everything", "0")
 				&& cvar(cvars.demo_seconds, "bxt_camera_demo_seconds", "5")
+				&& cvar(cvars.demo_sort, "bxt_camera_demo_sort", "date")
 				&& cvar(cvars.speed, "bxt_camera_speed", "1")
 				&& cvar(cvars.select_time, "bxt_camera_select_time", "0")
 				&& cvar(cvars.follow_distance, "bxt_camera_follow_distance", "150")
@@ -217,7 +218,7 @@ namespace camera
 			api->screen(plugin, &screen);
 			if (demo::Moving() || demo::Paused())
 				api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
-					demo::Moving() ? "Moving in the demo" : "The demo is paused", nullptr);
+					demo::Moving() ? "Moving in the demo" : demo::AtEnd() ? "This is the end of the demo" : "The demo is paused", nullptr);
 			const auto picture = DrawView(screen);
 			DrawMenu(screen, { picture.x, picture.y, picture.width, picture.height });
 		}

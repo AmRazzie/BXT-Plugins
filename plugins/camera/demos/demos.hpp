@@ -21,6 +21,18 @@ namespace camera
 	// Such as "today" or "24 Dec". The times are in seconds.
 	std::string DayText(std::time_t day, std::time_t now);
 
+	// By the columns of the list. Normally that's from A to Z, or with the longest or newest first.
+	struct DemoOrder
+	{
+		enum Column { NAME, MAP, LENGTH, DATE } column = DATE;
+		bool reversed = false;
+	};
+
+	// The order as a text, such as "name", or "-name" for the other way around.
+	DemoOrder ReadOrder(const std::string& text);
+	std::string OrderText(const DemoOrder& order);
+	void SortDemos(std::vector<DemoFile>& demos, const DemoOrder& order);
+
 	// The demos in a folder and the folders inside of it, with the newest first.
 	std::vector<DemoFile> FindDemos(const std::filesystem::path& folder);
 
@@ -35,5 +47,5 @@ namespace camera
 	};
 
 	// The folders come first. Only the open ones show what's inside.
-	std::vector<DemoRow> DemoTree(const std::vector<DemoFile>& demos, const std::set<std::string>& open);
+	std::vector<DemoRow> DemoTree(const std::vector<DemoFile>& demos, const std::set<std::string>& open, bool reverse_folders = false);
 }

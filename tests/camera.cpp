@@ -2154,6 +2154,9 @@ static void TestLists()
 		bool Enabled(MenuAction) override { return true; }
 		std::string Text(MenuAction) override { return ""; }
 		std::string Run(MenuAction) override { return ""; }
+		DemoOrder order;
+		DemoOrder Order() override { return order; }
+		void SetOrder(const DemoOrder& new_order) override { order = new_order; }
 		Timeline timeline;
 		Timeline DemoTimeline() override { return timeline; }
 		double moved = -1;
@@ -2232,6 +2235,17 @@ static void TestLists()
 	point(100, 64 + 3 * 24 + 5);
 	key(K_MOUSE1);
 	CHECK(actions.played == 3 || shows(actions.played));
+
+	// The headings sort the list, and the second click is for the other way around.
+	key(K_PGDN);
+	point(20, 50);
+	key(K_MOUSE1);
+	CHECK(actions.order.column == DemoOrder::NAME && !actions.order.reversed && shows(0) && actions.played != 0);
+	key(K_MOUSE1);
+	CHECK(actions.order.column == DemoOrder::NAME && actions.order.reversed);
+	point(580, 50);
+	key(K_MOUSE1);
+	CHECK(actions.order.column == DemoOrder::DATE && !actions.order.reversed);
 
 	// The timeline is above the buttons. The demo only moves when the mouse button is up.
 	const auto drawn = [&](const char* text) { return canvas.drawn.find(text) != std::string::npos; };
@@ -2692,6 +2706,28 @@ static void TestMenu()
 		return text;
 	};
 	CHECK(tree({}) == "runs/3\nnew\nold run\nbroken\n");
+	const auto sorted = [](const char* order) {
+		std::vector<DemoFile> demos(5);
+		const char* const names[] = { "run_10", "Run_2", "a", "run_2b", "run_02" };
+		const char* const maps[] = { "c1a0", "c1a0", "", "c2a1", "c1a0d" };
+		for (int i = 0; i < 5; ++i) {
+			demos[i].name = names[i];
+			demos[i].map = maps[i];
+			demos[i].seconds = i % 3;
+			demos[i].time += std::chrono::seconds(i * i % 7);
+		}
+		SortDemos(demos, ReadOrder(order));
+		std::string text;
+		for (const auto& demo : demos)
+			text += demo.name + " ";
+		return text;
+	};
+	CHECK(sorted("name") == "a Run_2 run_02 run_2b run_10 " || sorted("name") == "a run_02 Run_2 run_2b run_10 ");
+	CHECK(sorted("-name") == "run_10 run_2b run_02 Run_2 a " || sorted("-name") == "run_10 run_2b Run_2 run_02 a ");
+	CHECK(sorted("map") == "a Run_2 run_10 run_02 run_2b " && sorted("LENGTH") == "a Run_2 run_02 run_2b run_10 ");
+	CHECK(sorted("-length") == "run_2b run_10 Run_2 run_02 a " && sorted("date") == "a run_02 run_2b Run_2 run_10 ");
+	CHECK(sorted("-date") == "run_10 Run_2 run_02 run_2b a " && sorted("what") == sorted("date") && sorted("") == sorted("date"));
+	CHECK(OrderText(ReadOrder("-map")) == "-map" && OrderText(ReadOrder("-")) == "date");
 	CHECK(tree({ "runs" }) == "runs/3\n easy/1\n run_2\n run_1\nnew\nold run\nbroken\n");
 	CHECK(tree({ "runs", "runs/easy" }) == "runs/3\n easy/1\n  run_3\n run_2\n run_1\nnew\nold run\nbroken\n");
 	CHECK(tree({ "runs/easy" }) == tree({}));
@@ -2796,6 +2832,69 @@ static void TestMenu()
 	key(K_ESCAPE);
 	std::filesystem::remove_all(demos);
 
+	// A demo that the menu starts. The commands of plugins don't go through the function that has the name.
+	std::filesystem::create_directory(demos);
+	WriteDemo(demos / "other.dem", true);
+	std::this_thread::sleep_for(std::chrono::milliseconds(600));
+	Command("bxt_camera_demo_menu");
+	key(K_PGUP);
+	key(K_ENTER);
+	key(K_ENTER);
+	CHECK(fake.ran == "playdemo \"other\"");
+	const auto level = [&](bool second) {
+		fake.level = second ? "maps/tl_b.bsp" : "maps/tl_a.bsp";
+		demo_start = second ? 1 : 100;
+		StartDemo();
+	};
+	level(false);
+	for (int i = 0; i < 150; ++i)
+		DemoFrame();
+	draw();
+	CHECK(drawn("0:01") && drawn("0:30") && drawn("Playing"));
+	// It stops before the end while the menu is open, and starts again after that.
+	level(true);
+	for (int i = 0; i < 2100; ++i)
+		DemoFrame();
+	draw();
+	CHECK(client_time > 20.75 && client_time < 20.95 && drawn("0:29") && drawn("Play again") && drawn("This is the end of the demo"));
+	fake.ran.clear();
+	key(K_SPACE);
+	CHECK(fake.ran == "playdemo \"other\"");
+	level(false);
+	for (int i = 0; i < 100; ++i)
+		DemoFrame();
+	draw();
+	CHECK(client_time > 100.5 && client_time < 101.1 && drawn("Pause") && !drawn("This is the end"));
+	// Without the menu, it goes on to the end.
+	key(K_ESCAPE);
+	level(true);
+	for (int i = 0; i < 2100; ++i)
+		DemoFrame();
+	CHECK(client_time > 21.9);
+	fake.level = "maps/c1a0.bsp";
+	demo_start = 100;
+	demo_playing = 0;
+	DemoFrame();
+	std::filesystem::remove_all(demos);
+
+	// Sorting.
+	Command("bxt_camera_demo_menu");
+	key('o');
+	draw();
+	CHECK(drawn("Sort demos") && drawn("Newest first"));
+	key(K_UPARROW);
+	key(K_RIGHTARROW);
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_demo_sort"] == "name");
+	key(K_LEFTARROW);
+	CHECK(cvars["bxt_camera_demo_sort"] == "-date");
+	key(K_RIGHTARROW);
+	key(K_LEFTARROW);
+	key(K_LEFTARROW);
+	CHECK(cvars["bxt_camera_demo_sort"] == "date");
+	key('o');
+	key('o');
+	key(K_ESCAPE);
 	// Recording demos, which have their own folder.
 	Command("bxt_camera_menu");
 	key('b');

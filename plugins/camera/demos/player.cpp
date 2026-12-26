@@ -8,6 +8,7 @@
 #include <cstring>
 #include <utility>
 
+#include "game_menu.hpp"
 #include "playback.hpp"
 #include "times.hpp"
 
@@ -69,6 +70,7 @@ namespace camera
 			Playback playback;
 			DemoTimes times;
 			bool times_open = false;
+			bool at_end = false;
 			double last_position = 0, moving_to = -1; // In seconds from the start of the demo.
 
 			double* clock = nullptr; // The engine's time, see ClockFinder.
@@ -76,6 +78,8 @@ namespace camera
 			double behind = 0;
 			bool changed = false;
 			double last_time = 0;
+
+			double TimeLeft(const Playback::State& state);
 
 			Playback::State State()
 			{
@@ -132,7 +136,12 @@ namespace camera
 				last_time = time;
 				const auto state = State();
 				const bool moving = playback.Moving();
-				const double wanted = playback.Step(real, state);
+				const double left = TimeLeft(state);
+				if (left <= 0 && !playback.Paused()) {
+					playback.Pause();
+					at_end = true;
+				}
+				const double wanted = std::min(playback.Step(real, state), std::max(left, 0.0));
 				if (moving && !playback.Moving()) {
 					mixer->Restart();
 					moving_to = -1;
@@ -169,6 +178,8 @@ namespace camera
 				if (!playback.Moving())
 					times_open = false;
 				SetName(new_name);
+				if (!playback.Moving())
+					at_end = false;
 				playback.NewDemo();
 			}
 
@@ -247,6 +258,17 @@ namespace camera
 				return times.Find(Map(), static_cast<size_t>(playback.Level()) - 1, State().time);
 			}
 
+			// The demo stops a moment before its end while the menu is open, because the game shows its main menu after it.
+			// Returns how many seconds are left until then.
+			double TimeLeft(const Playback::State& state)
+			{
+				constexpr double ANY = 1000000, BEFORE_END = 0.1;
+				if (!MenuOpen() || !state.playing || !state.ready || playback.Moving() || !ReadTimes(false))
+					return ANY;
+				const auto last = times.Levels().size() - 1;
+				return Level() == last ? times.InLevel(last, times.Length()) - BEFORE_END - state.time : ANY;
+			}
+
 			// Where the demo is, or where it goes. The times have to be known.
 			double Position()
 			{
@@ -261,6 +283,7 @@ namespace camera
 
 			void Goto(double position)
 			{
+				at_end = false;
 				// The demo shouldn't end there.
 				constexpr double BEFORE_END = 0.25;
 				position = std::max(std::min(position, times.Length() - BEFORE_END), 0.0);
@@ -305,6 +328,13 @@ namespace camera
 			return Number(cvars.demo_seconds, 0.1f, 100000);
 		}
 
+		void Play(const std::string& demo)
+		{
+			// Commands of plugins don't go through Cbuf_AddText() above.
+			Started(demo);
+			api->run(plugin, ("playdemo \"" + demo + "\"").c_str());
+		}
+
 		bool HasClock()
 		{
 			return clock != nullptr;
@@ -313,6 +343,11 @@ namespace camera
 		bool Paused()
 		{
 			return playback.Paused();
+		}
+
+		bool AtEnd()
+		{
+			return at_end && playback.Paused();
 		}
 
 		bool Moving()
@@ -335,8 +370,12 @@ namespace camera
 
 		void BXT_CALL PauseCommand(bxt_plugin*, int, const char* const*, void*)
 		{
-			if (HasDemo())
-				playback.Pause();
+			if (!HasDemo())
+				return;
+			const bool again = AtEnd();
+			playback.Pause();
+			if (again)
+				Goto(0);
 		}
 
 		Timeline GetTimeline()

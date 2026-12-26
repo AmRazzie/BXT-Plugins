@@ -96,6 +96,16 @@ namespace camera
 				return Part(action).Run(action);
 			}
 
+			DemoOrder Order() override
+			{
+				return ReadOrder(camera::Text(cvars.demo_sort));
+			}
+
+			void SetOrder(const DemoOrder& order) override
+			{
+				api->cvar_set(plugin, cvars.demo_sort, OrderText(order).c_str());
+			}
+
 			Timeline DemoTimeline() override
 			{
 				return demo::GetTimeline();

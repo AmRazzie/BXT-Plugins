@@ -27,8 +27,20 @@ namespace camera
 				return "Click again to play \"" + name + "\"." + (game->PlayingDemo() ? "" : " This ends the game that you play now.");
 			}
 			asked.clear();
-			api->run(plugin, ("playdemo \"" + name + "\"").c_str());
+			demo::Play(name);
 			return "Starting the demo \"" + name + "\".";
+		}
+
+		Row SortRow()
+		{
+			// Two for each column.
+			const std::vector<std::string> values = { "Name, A to Z", "Name, Z to A", "First map, A to Z", "First map, Z to A",
+				"Longest first", "Shortest first", "Newest first", "Oldest first" };
+			const auto order = ReadOrder(camera::Text(cvars.demo_sort));
+			return { "Sort demos", nullptr, 0, 0, 1, values, order.column * 2 + order.reversed, [](int value) {
+				api->cvar_set(plugin, cvars.demo_sort, OrderText({ static_cast<DemoOrder::Column>(value / 2), value % 2 == 1 }).c_str());
+				return std::string();
+			} };
 		}
 
 		class Part : public MenuPart
@@ -42,14 +54,21 @@ namespace camera
 				static std::set<std::string> open = { demo::FOLDER };
 				static double last = -100;
 				static bool recorded = false;
+				static std::string sorted;
 				const double now = Now();
-				if (now - last > CLOSED_SECONDS || recorded != demo::Recording())
+				const auto order = camera::Text(cvars.demo_sort);
+				if (now - last > CLOSED_SECONDS || recorded != demo::Recording()) {
 					demos = FindDemos(demo::GameFolder());
+					sorted.clear();
+				}
+				if (sorted != order || sorted.empty())
+					SortDemos(demos, ReadOrder(order));
+				sorted = order;
 				last = now;
 				recorded = demo::Recording();
 
 				std::vector<Row> rows;
-				for (const auto& item : DemoTree(demos, open)) {
+				for (const auto& item : DemoTree(demos, open, ReadOrder(order).column == DemoOrder::NAME && ReadOrder(order).reversed)) {
 					const std::string indent(item.depth * 4, ' ');
 					const auto path = item.path;
 					if (!item.file) {
@@ -76,6 +95,7 @@ namespace camera
 			std::vector<Row> Options() override
 			{
 				return {
+					SortRow(),
 					Switch("Record the whole level", cvars.demo_everything),
 					{ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 },
 					MenuPositionRow(),
@@ -95,7 +115,7 @@ namespace camera
 			{
 				const auto seconds = [] { return NumberText(demo::Seconds()) + " s"; };
 				switch (action) {
-				case MenuAction::DEMO_PAUSE: return game->PlayingDemo() && demo::Paused() ? "Resume" : "";
+				case MenuAction::DEMO_PAUSE: return !game->PlayingDemo() ? "" : demo::AtEnd() ? "Play again" : demo::Paused() ? "Resume" : "";
 				case MenuAction::DEMO_BACK: return "Back " + seconds();
 				case MenuAction::DEMO_FORWARD: return "Forward " + seconds();
 				case MenuAction::RECORD_DEMO: return demo::Recording() ? "Stop demo" : "";

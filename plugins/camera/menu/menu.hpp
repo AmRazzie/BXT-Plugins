@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 
+#include "demos.hpp"
+
 namespace camera
 {
 	struct Color
@@ -77,6 +79,8 @@ namespace camera
 		virtual std::string Text(MenuAction action) = 0;
 		// Not for RENAME.
 		virtual std::string Run(MenuAction action) = 0;
+		virtual DemoOrder Order() = 0;
+		virtual void SetOrder(const DemoOrder& order) = 0;
 		virtual Timeline DemoTimeline() = 0;
 		virtual std::string MoveDemo(double position) = 0;
 		virtual std::string Rename(const std::string& name) = 0;
@@ -162,7 +166,10 @@ namespace camera
 		void DrawTabs(Canvas& canvas, const Area& area);
 		void DrawBar(Canvas& canvas, List& list);
 		void DrawCameras(Canvas& canvas);
-		void DrawDemo(Canvas& canvas, const Setting& demo, const Area& area, const Color& name, const Color& columns);
+		// Returns where the columns start.
+		std::vector<int> DrawDemo(Canvas& canvas, const Setting& demo, const Area& area, const Color& name, const Color& columns);
+		// A click on one sorts the list.
+		void DrawHeadings(Canvas& canvas, const Area& area);
 		void DrawSettings(Canvas& canvas);
 		void DrawButtons(Canvas& canvas, Area area);
 		// The time in the demo where the pointer is.
@@ -196,6 +203,7 @@ namespace camera
 		// Where things were in the last frame.
 		std::vector<Button> buttons;
 		std::vector<Row> rows;
+		std::vector<Area> headings;
 		Timeline timeline;
 		Area timeline_area, timeline_track;
 		Area panel, title, tabs[TAB_COUNT];

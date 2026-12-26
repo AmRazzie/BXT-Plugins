@@ -507,6 +507,20 @@ namespace camera
 			hold_y = mouse_y - panel.y;
 			return;
 		}
+		for (size_t i = 0; i < headings.size(); ++i) {
+			if (!headings[i].Has(mouse_x, mouse_y))
+				continue;
+			auto order = actions.Order();
+			const auto column = static_cast<DemoOrder::Column>(i);
+			// The second click is for the other way around.
+			order.reversed = order.column == column && !order.reversed;
+			order.column = column;
+			actions.SetOrder(order);
+			setting = setting_list.first = 0;
+			message.clear();
+			Refresh();
+			return;
+		}
 		if (timeline.length > 0 && timeline_area.Has(mouse_x, mouse_y)) {
 			seeking = true;
 			return;
@@ -728,18 +742,53 @@ namespace camera
 		DrawBar(canvas, list);
 	}
 
-	void Menu::DrawDemo(Canvas& canvas, const Setting& demo, const Area& area, const Color& name, const Color& columns)
+	std::vector<int> Menu::DrawDemo(Canvas& canvas, const Setting& demo, const Area& area, const Color& name, const Color& columns)
 	{
-		const char* const widest[] = { "c1a4b_longer", "000:00", "yesterday" };
+		const char* const widest[] = { "c1a4b_longer", "0000:00", "yesterday" };
 		constexpr int COUNT = 3;
+		std::vector<int> starts(COUNT + 1, area.x);
 		int x = area.x + area.width - 2 * GAP;
 		for (int i = COUNT - 1; i >= 0; --i) {
 			x -= canvas.TextWidth(widest[i]) + GAP;
+			starts[i + 1] = x;
 			// The number of demos in a folder can be longer.
 			if (i < static_cast<int>(demo.columns.size()))
 				canvas.Text(x, area.y + 4, Fit(canvas, demo.columns[i], canvas.TextWidth(widest[i])), columns);
 		}
 		canvas.Text(area.x + GAP, area.y + 4, Fit(canvas, demo.name, x - area.x - 2 * GAP), name);
+		return starts;
+	}
+
+	void Menu::DrawHeadings(Canvas& canvas, const Area& area)
+	{
+		Setting heading;
+		heading.name = "Demo";
+		heading.columns = { "First map", "Length", "Recorded" };
+		const auto starts = DrawDemo(canvas, heading, area, GRAY, GRAY);
+		const auto order = actions.Order();
+		headings.clear();
+		for (size_t i = 0; i < starts.size(); ++i) {
+			// The names have a gap in front, and the others have it behind them.
+			const int start = i == 0 ? area.x : starts[i] - GAP / 2;
+			const int end = i + 1 < starts.size() ? starts[i + 1] - GAP / 2 : area.x + area.width;
+			headings.push_back({ start, area.y, end - start, area.height });
+			const bool sorted = order.column == static_cast<int>(i);
+			if (headings.back().Has(mouse_x, mouse_y) && !scrolled && !seeking && !moving)
+				canvas.Fill(headings.back(), BUTTON);
+			if (!sorted)
+				continue;
+			const auto& text = i == 0 ? heading.name : heading.columns[i - 1];
+			const int x = i == 0 ? area.x + GAP : starts[i];
+			canvas.Text(x, area.y + 4, text, ACCENT);
+			// An arrow, up for A to Z and the shortest or oldest first.
+			const bool up = (order.column == DemoOrder::NAME || order.column == DemoOrder::MAP) != order.reversed;
+			constexpr int SIZE = 4;
+			const int left = x + canvas.TextWidth(text) + 3, top = area.y + (area.height - SIZE) / 2;
+			for (int row = 0; row < SIZE; ++row) {
+				const int half = up ? row : SIZE - 1 - row;
+				canvas.Fill({ left + SIZE - 1 - half, top + row, 2 * half + 1, 1 }, ACCENT);
+			}
+		}
 	}
 
 	void Menu::DrawSettings(Canvas& canvas)
@@ -933,15 +982,13 @@ namespace camera
 			camera_list.area = camera_list.bar = {};
 		}
 		if (ShowsDemos()) {
-			Setting heading;
-			heading.name = "Demo";
-			heading.columns = { "First map", "Length", "Recorded" };
-			DrawDemo(canvas, heading, { list.x, list.y, list.width, row_height }, GRAY, GRAY);
+			DrawHeadings(canvas, { list.x, list.y, list.width, row_height });
 			list.y += row_height;
 			// The timeline is below the list.
 			list.height -= 2 * row_height + GAP;
 		} else {
 			timeline = {};
+			headings.clear();
 		}
 		setting_list.rows = list.height / row_height;
 		setting_list.area = { list.x, list.y, list.width, setting_list.rows * row_height };

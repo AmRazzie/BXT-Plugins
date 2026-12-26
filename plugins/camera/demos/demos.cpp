@@ -1,10 +1,12 @@
 #include "demos.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <map>
 
 #include "saved.hpp"
@@ -83,10 +85,43 @@ namespace camera
 			}
 		}
 
-		void AddFolder(const std::vector<DemoFile>& demos, const std::set<std::string>& open, const std::string& prefix, int depth,
-			std::vector<DemoRow>& rows)
+		// "run_2" is before "run_10", and big letters don't matter.
+		bool NameBefore(const std::string& a, const std::string& b)
 		{
-			std::map<std::string, int> folders;
+			const auto digit = [](const std::string& text, size_t at) { return at < text.size() && std::isdigit(static_cast<unsigned char>(text[at])); };
+			// The number without zeros in front, and what's after it.
+			const auto number = [&](const std::string& text, size_t& at) {
+				while (digit(text, at) && text[at] == '0')
+					++at;
+				const auto start = at;
+				while (digit(text, at))
+					++at;
+				return text.substr(start, at - start);
+			};
+			size_t i = 0, j = 0;
+			while (i < a.size() && j < b.size()) {
+				if (digit(a, i) && digit(b, j)) {
+					const auto first = number(a, i), second = number(b, j);
+					if (first.size() != second.size())
+						return first.size() < second.size();
+					if (first != second)
+						return first < second;
+					continue;
+				}
+				const int first = std::tolower(static_cast<unsigned char>(a[i++])), second = std::tolower(static_cast<unsigned char>(b[j++]));
+				if (first != second)
+					return first < second;
+			}
+			if (a.size() - i != b.size() - j)
+				return a.size() - i < b.size() - j;
+			return a < b;
+		}
+
+		void AddFolder(const std::vector<DemoFile>& demos, const std::set<std::string>& open, const std::string& prefix, int depth,
+			bool reverse_folders, std::vector<DemoRow>& rows)
+		{
+			const auto before = [&](const std::string& a, const std::string& b) { return reverse_folders ? NameBefore(b, a) : NameBefore(a, b); };
+			std::map<std::string, int, decltype(before)> folders(before);
 			std::vector<DemoRow> files;
 			for (const auto& demo : demos) {
 				if (demo.name.compare(0, prefix.size(), prefix) != 0)
@@ -101,7 +136,7 @@ namespace camera
 				const auto path = prefix + folder.first;
 				rows.push_back({ folder.first, path, depth, folder.second, nullptr });
 				if (open.count(path))
-					AddFolder(demos, open, path + '/', depth + 1, rows);
+					AddFolder(demos, open, path + '/', depth + 1, reverse_folders, rows);
 			}
 			rows.insert(rows.end(), files.begin(), files.end());
 		}
@@ -134,20 +169,57 @@ namespace camera
 		return date.tm_year == today.tm_year ? std::to_string(date.tm_mday) + " " + month : month + " " + std::to_string(date.tm_year + 1900);
 	}
 
+	namespace
+	{
+		// In the same order as in DemoOrder::Column.
+		const char* const ORDER_NAMES[] = { "name", "map", "length", "date" };
+	}
+
+	DemoOrder ReadOrder(const std::string& text)
+	{
+		DemoOrder order;
+		order.reversed = !text.empty() && text[0] == '-';
+		const auto column = std::find_if(std::begin(ORDER_NAMES), std::end(ORDER_NAMES), [&](const char* name) { return SameName(text.substr(order.reversed), name); });
+		if (column == std::end(ORDER_NAMES))
+			return {};
+		order.column = static_cast<DemoOrder::Column>(column - std::begin(ORDER_NAMES));
+		return order;
+	}
+
+	std::string OrderText(const DemoOrder& order)
+	{
+		return std::string(order.reversed ? "-" : "") + ORDER_NAMES[order.column];
+	}
+
+	void SortDemos(std::vector<DemoFile>& demos, const DemoOrder& order)
+	{
+		// Less than 0 if the first one comes first.
+		const auto compare = [&](const DemoFile& a, const DemoFile& b) {
+			switch (order.column) {
+			case DemoOrder::NAME: return NameBefore(a.name, b.name) ? -1 : NameBefore(b.name, a.name) ? 1 : 0;
+			case DemoOrder::MAP: return NameBefore(a.map, b.map) ? -1 : NameBefore(b.map, a.map) ? 1 : 0;
+			case DemoOrder::LENGTH: return a.seconds > b.seconds ? -1 : a.seconds < b.seconds ? 1 : 0;
+			default: return a.time > b.time ? -1 : a.time < b.time ? 1 : 0;
+			}
+		};
+		std::sort(demos.begin(), demos.end(), [&](const DemoFile& a, const DemoFile& b) {
+			const int result = compare(a, b);
+			return result ? (order.reversed ? result > 0 : result < 0) : NameBefore(a.name, b.name);
+		});
+	}
+
 	std::vector<DemoFile> FindDemos(const std::filesystem::path& folder)
 	{
 		std::vector<DemoFile> demos;
 		Find(folder, "", 0, demos);
-		std::sort(demos.begin(), demos.end(), [](const DemoFile& a, const DemoFile& b) {
-			return a.time != b.time ? a.time > b.time : a.name < b.name;
-		});
+		SortDemos(demos, {});
 		return demos;
 	}
 
-	std::vector<DemoRow> DemoTree(const std::vector<DemoFile>& demos, const std::set<std::string>& open)
+	std::vector<DemoRow> DemoTree(const std::vector<DemoFile>& demos, const std::set<std::string>& open, bool reverse_folders)
 	{
 		std::vector<DemoRow> rows;
-		AddFolder(demos, open, "", 0, rows);
+		AddFolder(demos, open, "", 0, reverse_folders, rows);
 		return rows;
 	}
 }

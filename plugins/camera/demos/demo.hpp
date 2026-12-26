@@ -10,8 +10,10 @@ namespace camera
 	{
 		// Of the demo that plays, also when it was started with playdemo.
 		extern std::string name;
+		void Play(const std::string& demo);
 		bool HasClock();
 		bool Paused();
+		bool AtEnd(); // It's paused there, because the menu is open.
 		bool Moving(); // To another place in the demo.
 		float Seconds(); // How far to go back or forward.
 		// In every new level.
