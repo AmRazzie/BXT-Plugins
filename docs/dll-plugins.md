@@ -17,7 +17,7 @@ The guide uses C++, but any language that can make a 32-bit DLL with C functions
    ```
 
    On Linux, install `g++-multilib` and `libgl-dev:i386`, and run `cmake -B build -DCMAKE_BUILD_TYPE=Release` and `cmake --build build`.
-5. Copy the plugin's folder from `build/bxt_plugins` to `bxt_plugins` next to `BunnymodXT.dll`.
+5. Copy the plugin's folder from `build/bxt_plugins` to `bxt_plugins` next to `BunnymodXT-Plugin.dll`.
 6. Run `bxt_plugins_enable 1` in the console.
 
 Windows doesn't let you replace a DLL that's in use, so run `bxt_plugin_unload <name>` before you copy a new one, and then `bxt_plugin_load <name>`.
@@ -71,7 +71,7 @@ static int __cdecl V_FadeAlpha()
 api->hook_bxt(plugin, "engine:V_FadeAlpha", (void*)V_FadeAlpha, (void**)&next_V_FadeAlpha);
 ```
 
-The name starts with `engine:`, `client:`, `server:` or `sdl:`. The functions and their parameters are in `HOOK_DECL` in Bunnymod XT's [modules](https://github.com/AmRazzie/BXT-Stuff/tree/plugin-system/BunnymodXT/modules): `HwDLL.hpp` is the engine, `ClientDLL.hpp` the client and `ServerDLL.hpp` the server. Your function needs the same parameters and calling convention.
+The name starts with `engine:`, `client:`, `server:` or `sdl:`. The functions and their parameters are in `HOOK_DECL` in Bunnymod XT's [modules](https://github.com/AmRazzie/BunnymodXT-Plugin/tree/plugin-system/BunnymodXT/modules): `HwDLL.hpp` is the engine, `ClientDLL.hpp` the client and `ServerDLL.hpp` the server. Your function needs the same parameters and calling convention.
 
 | To do this | Use |
 | --- | --- |
