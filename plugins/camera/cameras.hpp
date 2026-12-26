@@ -23,6 +23,16 @@ namespace camera
 		} mode = Mode::OFF;
 		int entity = 0; // 0 is the player.
 		std::string model; // Of the entity.
+		// The game had the entity since then. A number from a file could be too big for the engine.
+		bool found = false;
+	};
+
+	// How a camera follows. Every camera has its own.
+	struct FollowSettings
+	{
+		float distance = 150, height = 40;
+		float smooth = 0.2f; // In seconds.
+		float steady = 0; // How much of going up and down in jumps is left out, up to 1.
 	};
 
 	struct PlacedCamera
@@ -31,6 +41,7 @@ namespace camera
 		std::string name;
 		Place place;
 		float fov;
+		FollowSettings settings = {};
 		Follow follow = {};
 
 		// It stays there.
@@ -48,9 +59,11 @@ namespace camera
 		std::string FreeName() const;
 		bool HasName(const std::string& name) const;
 		// Also selects it. Another one can't have the same name.
-		PlacedCamera& Add(const std::string& name, const Place& place, float fov);
-		// Changes the camera with this name, or adds it to the end. The selected one stays the same.
-		void Set(const std::string& name, const Place& place, float fov);
+		PlacedCamera& Add(const std::string& name, const Place& place, float fov, const FollowSettings& settings = {});
+		// Moves the camera with this name, or adds one with these settings to the end. The selected one stays the same.
+		PlacedCamera& Set(const std::string& name, const Place& place, float fov, const FollowSettings& settings = {});
+		// The selected one. Returns false if another camera has this name.
+		bool Rename(const std::string& name);
 		// By the name, or otherwise by the number in the list, which starts with 1. Returns false if there's no such camera.
 		bool Select(const std::string& name);
 		// Selects the next one or the one before, and continues at the other end.

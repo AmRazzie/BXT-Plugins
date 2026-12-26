@@ -5,12 +5,15 @@
 
 #include "camera_fakes.hpp"
 #include "capture.hpp"
+#include "menu.hpp"
 #include "video.hpp"
 
 FakeVideo fake_video;
 
 namespace camera
 {
+	void FillRectangle(const Area&, const Color&) {}
+
 	Capture::~Capture() {}
 
 	bool Capture::SavePlayer(const int window[4], const int new_size[2])

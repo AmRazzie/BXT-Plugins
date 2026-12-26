@@ -150,6 +150,11 @@ namespace camera
 		} else if (entity->curstate.movetype == MOVETYPE_STEP) {
 			target.center.z += 32;
 		}
+		target.feet = maxs[2] > mins[2] ? target.center.z - (maxs[2] - mins[2]) / 2 : entity->origin[2];
+		auto above = target.center, below = target.center;
+		above.z = target.feet + 8;
+		below.z = target.feet - 8;
+		target.on_ground = target.brush || Trace(above, below) < 1;
 		target.radius = std::max({ (maxs[0] - mins[0]) / 2, (maxs[1] - mins[1]) / 2, (maxs[2] - mins[2]) / 2, 8.0f });
 		return true;
 	}

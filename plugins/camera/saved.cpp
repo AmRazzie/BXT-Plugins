@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <locale>
@@ -12,7 +13,43 @@ namespace camera
 {
 	namespace
 	{
-		const char HEADER[] = "// Cameras saved with bxt_camera_save: map, name, x, y, z, pitch, yaw, field of view";
+		const char HEADER[] = "// Cameras saved with bxt_camera_save: map, name, x, y, z, pitch, yaw, field of view, settings";
+
+		// "off", or how and what: "look player", "behind 8 models/zombie.mdl".
+		void ParseFollow(std::istream& stream, SavedCamera& camera)
+		{
+			std::string how, what;
+			Follow follow;
+			stream >> how;
+			if (how == "look" || how == "behind") {
+				follow.mode = how == "look" ? Follow::Mode::LOOK : Follow::Mode::BEHIND;
+				stream >> what;
+				if (what != "player") {
+					follow.entity = std::atoi(what.c_str());
+					stream >> std::quoted(follow.model);
+					if (follow.entity <= 0)
+						return;
+				}
+			} else if (how != "off") {
+				return;
+			}
+			if (stream)
+				camera.follow = follow;
+		}
+
+		void WriteFollow(std::ostream& stream, const Follow& follow)
+		{
+			stream << " follow ";
+			if (follow.mode == Follow::Mode::OFF) {
+				stream << "off";
+				return;
+			}
+			stream << (follow.mode == Follow::Mode::LOOK ? "look " : "behind ");
+			if (follow.entity)
+				stream << follow.entity << ' ' << std::quoted(follow.model);
+			else
+				stream << "player";
+		}
 
 		bool Parse(const std::string& line, SavedCamera& camera)
 		{
@@ -22,9 +59,21 @@ namespace camera
 			stream >> std::quoted(camera.map) >> std::quoted(camera.name);
 			for (auto& value : camera.values)
 				stream >> value;
-			return !stream.fail() && std::all_of(std::begin(camera.values), std::end(camera.values), [](double value) {
+			if (stream.fail() || !std::all_of(std::begin(camera.values), std::end(camera.values), [](double value) {
 				return std::abs(value) <= 100000;
-			});
+			}))
+				return false;
+
+			for (std::string name; stream >> name;) {
+				if (name == "follow") {
+					ParseFollow(stream, camera);
+					continue;
+				}
+				double value;
+				if (stream >> value)
+					camera.settings[name] = value;
+			}
+			return true;
 		}
 	}
 
@@ -85,6 +134,11 @@ namespace camera
 			text << std::quoted(camera.map) << ' ' << std::quoted(camera.name) << std::fixed << std::setprecision(2);
 			for (const auto value : camera.values)
 				text << ' ' << value;
+			text << std::defaultfloat << std::setprecision(6);
+			for (const auto& setting : camera.settings)
+				text << ' ' << setting.first << ' ' << setting.second;
+			if (camera.follow)
+				WriteFollow(text, *camera.follow);
 
 			const auto same = std::find_if(lines.begin(), lines.end(), [&](const std::string& line) {
 				SavedCamera other;

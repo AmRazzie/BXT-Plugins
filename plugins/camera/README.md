@@ -4,6 +4,7 @@ Place cameras anywhere in the level and see what happens there in a corner of yo
 
 - [Installing](#installing)
 - [Getting started](#getting-started)
+- [The menu](#the-menu)
 - [Commands](#commands)
 - [Settings](#settings)
 - [Using the camera](#using-the-camera)
@@ -43,12 +44,31 @@ To update, run `bxt_plugin_unload camera`, copy the new files over the old ones,
 Some keys that are useful:
 
 ```
+bind F6 "bxt_camera_menu"
 bind c "bxt_camera_place"
 bind v "bxt_camera_control"
 bind n "bxt_camera_next"
 bind KP_PLUS "bxt_camera_zoom_in"
 bind KP_MINUS "bxt_camera_zoom_out"
 ```
+
+## The menu
+
+`bxt_camera_menu` opens a menu for adding cameras and changing them. Give it a key, because it doesn't work while the console is open:
+
+```
+bind F6 "bxt_camera_menu"
+```
+
+Use the mouse, or the keys that are written on the buttons. The same key or Esc closes it. The game goes on behind the menu.
+
+- **On the left** are the cameras of the map. Click one to select it, or use Page Up and Page Down.
+- **On the right** are the settings of the selected camera. Drag the sliders, turn the mouse wheel over them, or use the arrow keys. The camera's picture shows the change right away.
+- **Follows** goes from nothing to you, and then to the monster or object in the middle of your screen. So look at it before you open the menu.
+- **Use defaults** gives the camera the default settings for following, and **Make default** uses the ones of this camera for all new cameras.
+- **Options** has the settings for all cameras, and the defaults themselves.
+
+While you fly a camera, opening the menu stops it until you close the menu.
 
 ## Commands
 
@@ -59,14 +79,15 @@ bind KP_MINUS "bxt_camera_zoom_out"
 | `bxt_camera_place` | Places the selected camera where you are, looking where you look. Use it again to move the camera. |
 | `bxt_camera_set <x> <y> <z> <pitch> <yaw>` | Places the camera at an exact position. `bxt_camera_place` prints this command, so you can copy it to a config file. |
 | `bxt_camera_remove` | Removes the selected camera, and selects the one before it. |
+| `bxt_camera_menu` | Opens and closes [the menu](#the-menu). |
 | `bxt_camera_control` | Lets you fly the camera around instead of moving the player. Use it again to stop. |
 | `bxt_camera_speed_up`, `bxt_camera_speed_down` | Makes flying the camera faster or slower by one step. |
 | `bxt_camera_switch` | Shows the camera's view on the whole screen instead of the player's view. Use it again to switch back. |
 | `bxt_camera_zoom_in`, `bxt_camera_zoom_out` | Zooms in and out by one step. |
-| `bxt_camera_save <name>` | Saves the selected camera's position, angles and zoom. Saving with the same name again replaces it. |
-| `bxt_camera_load <name>` | Puts the selected camera where it was saved. Without a name, it lists the saved cameras of the map. |
+| `bxt_camera_save <name>` | Saves the selected camera's position, angles, zoom, and how it follows. Saving with the same name again replaces it. |
+| `bxt_camera_load <name>` | Gives the selected camera everything that was saved with this name. Without a name, it lists the saved cameras of the map. |
 | `bxt_camera_save_all` | Saves all cameras of the map, with the names they have in the list. |
-| `bxt_camera_load_all` | Brings back all saved cameras of the map. Cameras with the same name move there, and the others are added. |
+| `bxt_camera_load_all` | Brings back all saved cameras of the map. Cameras with the same name are changed, and the others are added. |
 | `bxt_camera_status` | Prints what the camera did in the last frame. It helps to find out why something doesn't work. |
 
 ### Multiple cameras
@@ -76,6 +97,7 @@ bind KP_MINUS "bxt_camera_zoom_out"
 | `bxt_camera_add [name]` | Adds another camera where you are, or where the camera is while you control it, and selects it. Without a name, it gets a number. |
 | `bxt_camera_select <name>` | Selects a camera, by its name or its number in the list. |
 | `bxt_camera_next`, `bxt_camera_previous` | Selects the next camera, or the one before. |
+| `bxt_camera_rename <name>` | Gives the selected camera another name. |
 | `bxt_camera_list` | Lists the cameras of the map. |
 
 ### Following
@@ -116,11 +138,29 @@ bind KP_MINUS "bxt_camera_zoom_out"
 
 ### Following
 
+Every camera has its own values, and these variables are the ones of the selected camera.
+
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera_follow_distance` | `150` | How far `behind` stays away. |
 | `bxt_camera_follow_height` | `40` | How much higher `behind` is than what it follows. |
 | `bxt_camera_follow_smooth` | `0.2` | How smoothly the camera follows, in seconds. `0` follows every movement exactly. |
+| `bxt_camera_follow_steady` | `0` | How much of the up and down in jumps the camera leaves out, from `0` to `1`. With `1`, it stays at the same height while the target jumps. |
+
+New cameras start with the values of these variables. Changing them doesn't change the cameras that are already there.
+
+| Variable | Default | For |
+| --- | --- | --- |
+| `bxt_camera_default_distance` | `150` | `bxt_camera_follow_distance` |
+| `bxt_camera_default_height` | `40` | `bxt_camera_follow_height` |
+| `bxt_camera_default_smooth` | `0.2` | `bxt_camera_follow_smooth` |
+| `bxt_camera_default_steady` | `0` | `bxt_camera_follow_steady` |
+
+### The menu
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `bxt_camera_menu_speed` | `1` | Speed of the mouse pointer in the menu. |
 
 ### Recording
 
@@ -148,7 +188,7 @@ Every map has its own cameras. They stay when you load a save or come back to th
 
 ### Multiple cameras
 
-One camera is always the selected one. The picture and the videos show that one, and all other commands and `bxt_camera_fov` are for it. Every camera keeps its own position, angles and zoom.
+One camera is always the selected one. The picture and the videos show that one, and all other commands, `bxt_camera_fov` and the settings for following are for it. Every camera keeps its own position, angles, zoom and settings.
 
 When you select another camera, its name is shown in the picture for a moment. The view jumps there, or moves there smoothly with `bxt_camera_select_time`. It goes in a straight line, so it can go through walls.
 
@@ -159,11 +199,12 @@ If you only use `bxt_camera_place`, there's just one camera, and you don't need 
 Every camera can follow something else. `bxt_camera_list` shows what each one does.
 
 - **`look`** is the default. You can still fly the camera with `bxt_camera_control`, and it keeps looking at the target.
-- **`behind`** goes where the target goes. You can't control the camera then. It moves closer if there's a wall in between, but doors and other moving parts don't count as walls. Placing or loading the camera stops it.
+- **`behind`** goes where the target goes. You can't control the camera then. It moves closer if there's a wall in between, but doors and other moving parts don't count as walls. Placing the camera somewhere stops it.
 - With `aim`, stand in front of a monster, look at it, and run `bxt_camera_follow aim`. While you control the camera, it's what the camera looks at.
 - If the target is gone, for example because a monster was removed, the camera stays where it was.
 - The server also sends the target when it's far away from you and the camera. In a demo, the camera can only follow what's in the demo.
-- What a camera follows isn't saved with it.
+- With `bxt_camera_follow_steady 1`, the camera doesn't go up and down while you jump or bunnyhop. It still follows you to higher and lower places, and when you go up further than a jump.
+- What a camera follows is saved with it. For an entity, that's its number and model. After loading, the camera waits until that entity is there, so it may wait forever if the monster is gone.
 
 ### Controlling the camera
 
@@ -173,7 +214,7 @@ The player stands still in the meantime, and keeps ducking if they were ducking 
 
 ### Saved cameras
 
-The saved cameras are in `cameras.txt` in the plugin's folder, one on each line, so you can also edit, delete and share them. The plugin makes the file when you save the first one. `bxt_camera_save_all` and `bxt_camera_load_all` are for all cameras of a map at once. Every map has its own names, so you can use the same name on many maps.
+The saved cameras are in `cameras.txt` in the plugin's folder, one on each line, so you can also edit, delete and share them. Lines from older versions still work. The plugin makes the file when you save the first one. `bxt_camera_save_all` and `bxt_camera_load_all` are for all cameras of a map at once. Every map has its own names, so you can use the same name on many maps.
 
 ## Recording videos
 

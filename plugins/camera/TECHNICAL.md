@@ -40,6 +40,7 @@ The plugin doesn't have a renderer. The engine can already draw more than one vi
 | [`playback.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/playback.cpp) | Finds the engine's clock, and pauses and moves demos with it. |
 | [`mouse.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/mouse.cpp), [`pointer.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/pointer.cpp) | The mouse in demos, for engines that don't use it there. |
 | [`saved.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/saved.cpp) | Reads and writes `cameras.txt`. |
+| [`menu.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu.cpp), [`draw.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/draw.cpp) | The menu, which doesn't know the game either, and drawing its rectangles. |
 | [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/mp4.cpp), `encoder_*` | See [the video encoder](ENCODER.md#for-developers). |
 
 ## How it gets into the game
@@ -125,11 +126,18 @@ The engine calls `CL_CreateMove` to turn keys and mouse into a command for the s
 3. It moves the camera with the movement from the command.
 4. It removes the movement and the buttons from the command, except for ducking, before the server gets it.
 
+### The menu
+
+The pointer of the menu uses the same trick. The game's own function turns something that looks straight ahead, and the plugin divides the angles by the mouse settings to get the movement of the mouse. So it works with every way in which the versions of the game read the mouse, and the player's angles stay the same.
+
+`Key_Event` gives the keys to the menu instead of the engine while the menu is open and the console isn't. The key that was pressed right before `bxt_camera_menu` ran also closes it, so the plugin doesn't need to know the binds.
+
 ## Following
 
 The camera's position is calculated right before its view is drawn, in the second call of `V_CalcRefdef`. At that time the player and all entities are already where they are in this frame, also in a demo, so the camera is never a frame behind them.
 
 - **Smoothness:** Monsters move in steps of a tenth of a second, and the player's view shakes while walking. So the camera follows a smooth version of the target. A normal average would always be late, and a fast target would leave the picture. So the plugin takes the average, and the average of that, and uses the difference between them to make up for the delay. This is known as a double exponential moving average.
+- **Jumps:** With `bxt_camera_follow_steady`, the camera follows the height of the ground where the target last stood, and how tall it is on average. In the air, that height only changes if the target falls below it, or goes up by more than 64 units, which is the highest jump. After 1.5 seconds in the air, it counts as standing, for example on a ladder. The game says if the player is on the ground, also in demos. For monsters, the plugin checks if the level is right below their feet.
 - **Walls:** For `behind`, the plugin follows a line from the target to the camera through the tree of planes that the level is made of, until it gets into a wall. The camera goes there right away, and slowly back when there's room again. Doors aren't in that tree.
 - **Finding the target:** `aim` checks the entities that the game gave to the engine in the last frame. It takes the one closest to the middle of the view, if there's no wall in between. Parts of the level, such as doors, are only used if there's nothing else, because they can be very big.
 - **The right entity:** The game uses the number of a removed entity again. So the plugin also remembers the model of the target, and stops if it's another one.

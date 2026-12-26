@@ -1,8 +1,12 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "cameras.hpp"
 
 namespace camera
 {
@@ -11,6 +15,9 @@ namespace camera
 		std::string map, name;
 		// x, y, z, pitch, yaw and field of view.
 		double values[6] = {};
+		// These came later, so they can be missing.
+		std::map<std::string, double> settings;
+		std::optional<Follow> follow;
 	};
 
 	// The cameras are lines in a text file, which can also be edited. It's read again every time, so changes to it work

@@ -13,6 +13,11 @@ namespace camera
 		constexpr float WALL_MARGIN = 6;
 		// Seconds until the camera is back after a wall.
 		constexpr double RETURN_SECONDS = 0.3;
+		// With ducking. What goes up further than this isn't only a jump, for example on a ladder.
+		constexpr double HIGHEST_JUMP = 64;
+		constexpr double LONGEST_JUMP = 1.5; // In seconds. After that it may stand on something that isn't known to be ground.
+		constexpr double STEP_SECONDS = 0.1; // For getting on something higher.
+		constexpr double DUCK_SECONDS = 2;
 
 		Vec3 Minus(const Vec3& a, const Vec3& b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
 		float Length(const Vec3& a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
@@ -44,12 +49,36 @@ namespace camera
 		return 2 * first - second;
 	}
 
+	double Follower::SteadyHeight(const Target& target, double passed, const Trace& trace, bool restart)
+	{
+		const double feet = target.feet, above = target.center.z - feet;
+		air_seconds = target.on_ground || restart ? 0 : air_seconds + passed;
+		if (restart) {
+			floor = ground = feet;
+			middle = above;
+		} else if (air_seconds == 0 || air_seconds > LONGEST_JUMP) {
+			ground = feet;
+		} else {
+			ground = std::min(std::max(ground, feet - HIGHEST_JUMP), feet);
+		}
+		floor = ground < floor ? ground : floor + (ground - floor) * Part(passed, STEP_SECONDS);
+		middle += (above - middle) * Part(passed, DUCK_SECONDS);
+
+		// Not in the ceiling of a vent.
+		const double way = floor + middle - target.center.z;
+		const auto up = static_cast<float>(way);
+		double free = trace && way != 0 ? trace(target.center, { target.center.x, target.center.y, target.center.z + up }) : 1;
+		if (free < 1)
+			free = std::max(free - WALL_MARGIN / std::abs(way), 0.0);
+		return target.center.z + way * free;
+	}
+
 	void Follower::Step(Follow::Mode mode, const Target& target, const FollowSettings& settings, double passed, const Trace& trace,
 		Place& place)
 	{
 		if (mode == Follow::Mode::OFF)
 			return;
-		const float now[] = { target.center.x, target.center.y, target.center.z };
+		float now[] = { target.center.x, target.center.y, target.center.z };
 		const bool jumped = !started || Length(Minus(target.center, last)) > TELEPORT;
 		if (jumped) {
 			for (int i = 0; i < 3; ++i)
@@ -57,6 +86,9 @@ namespace camera
 			yaw.Set(target.yaw);
 			reach = 1;
 		}
+		now[2] += static_cast<float>((SteadyHeight(target, passed, trace, jumped) - now[2]) * settings.steady);
+		if (jumped)
+			center[2].Set(now[2]);
 		started = true;
 		last = target.center;
 

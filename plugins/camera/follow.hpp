@@ -14,14 +14,10 @@ namespace camera
 		Vec3 center;
 		float yaw = 0;
 		float radius = 0;
+		float feet = 0; // The lowest z.
+		bool on_ground = true;
 		std::string model; // To notice when something else gets its number.
 		bool brush = false; // A part of the level, such as a door.
-	};
-
-	struct FollowSettings
-	{
-		float distance = 150, height = 40;
-		float smooth = 0.2f; // In seconds.
 	};
 
 	// Turns or moves a camera with a target. Monsters move in small steps, so it's made smooth.
@@ -44,10 +40,16 @@ namespace camera
 			double Step(double value, double part);
 		};
 
+		// The height of the middle, as if the target didn't jump.
+		double SteadyHeight(const Target& target, double passed, const Trace& trace, bool restart);
+
 		bool started = false;
 		Vec3 last;
 		Smooth center[3], yaw;
 		double reach = 1; // How much of the distance is used, because of walls.
+		double ground = 0, floor = 0; // Where the target stood, and the same with smooth steps up.
+		double middle = 0; // Above the floor.
+		double air_seconds = 0;
 	};
 
 	// How far the view direction misses the target, in degrees. 0 if it hits, and 180 if it's behind.

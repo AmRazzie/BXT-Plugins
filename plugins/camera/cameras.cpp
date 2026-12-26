@@ -29,26 +29,37 @@ namespace camera
 		return std::any_of(all.begin(), all.end(), [&](const PlacedCamera& camera) { return SameName(camera.name, name); });
 	}
 
-	PlacedCamera& CameraList::Add(const std::string& name, const Place& place, float fov)
+	PlacedCamera& CameraList::Add(const std::string& name, const Place& place, float fov, const FollowSettings& settings)
 	{
 		static int last_id = 0;
-		all.push_back({ ++last_id, name, place, fov });
+		all.push_back({ ++last_id, name, place, fov, settings });
 		selected = all.size() - 1;
 		return all.back();
 	}
 
-	void CameraList::Set(const std::string& name, const Place& place, float fov)
+	PlacedCamera& CameraList::Set(const std::string& name, const Place& place, float fov, const FollowSettings& settings)
 	{
 		const auto same = std::find_if(all.begin(), all.end(), [&](const PlacedCamera& camera) { return SameName(camera.name, name); });
 		if (same != all.end()) {
 			same->Put(place);
 			same->fov = fov;
-			return;
+			return *same;
 		}
 		const auto old = selected;
 		const bool empty = all.empty();
-		Add(name, place, fov);
+		Add(name, place, fov, settings);
 		selected = empty ? 0 : old;
+		return all.back();
+	}
+
+	bool CameraList::Rename(const std::string& name)
+	{
+		for (size_t i = 0; i < all.size(); ++i)
+			if (i != selected && SameName(all[i].name, name))
+				return false;
+		if (!all.empty())
+			all[selected].name = name;
+		return true;
 	}
 
 	bool CameraList::Select(const std::string& name)
