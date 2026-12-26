@@ -38,6 +38,19 @@ namespace camera
 		enum class Folder { NO, CLOSED, OPEN } folder = Folder::NO;
 	};
 
+	// How far the demo is that plays now, in seconds.
+	struct Timeline
+	{
+		struct Level
+		{
+			double start;
+			std::string map;
+		};
+
+		double position = 0, length = 0; // The length is 0 if there's nothing to show.
+		std::vector<Level> levels;
+	};
+
 	enum class MenuTab { CAMERAS, DEMOS };
 	constexpr int TAB_COUNT = 2;
 	enum class MenuPage { MAIN, OPTIONS, KEYS };
@@ -64,6 +77,8 @@ namespace camera
 		virtual std::string Text(MenuAction action) = 0;
 		// Not for RENAME.
 		virtual std::string Run(MenuAction action) = 0;
+		virtual Timeline DemoTimeline() = 0;
+		virtual std::string MoveDemo(double position) = 0;
 		virtual std::string Rename(const std::string& name) = 0;
 		virtual size_t LongestName() = 0;
 		// The changed keys of the menu, such as "add=A place=F3".
@@ -150,6 +165,9 @@ namespace camera
 		void DrawDemo(Canvas& canvas, const Setting& demo, const Area& area, const Color& name, const Color& columns);
 		void DrawSettings(Canvas& canvas);
 		void DrawButtons(Canvas& canvas, Area area);
+		// The time in the demo where the pointer is.
+		double PointedTime() const;
+		void DrawTimeline(Canvas& canvas, const Area& area);
 		void DrawPointer(Canvas& canvas);
 
 		MenuActions& actions;
@@ -172,11 +190,14 @@ namespace camera
 		float panel_x = 0, panel_y = 0;
 		bool moving = false; // They do that now, and this is where the pointer holds it.
 		float hold_x = 0, hold_y = 0;
+		bool seeking = false; // The mouse button is down on the timeline. The demo moves when it's up.
 		List* scrolled = nullptr; // The one whose bar moves with the pointer.
 
 		// Where things were in the last frame.
 		std::vector<Button> buttons;
 		std::vector<Row> rows;
+		Timeline timeline;
+		Area timeline_area, timeline_track;
 		Area panel, title, tabs[TAB_COUNT];
 		int row_height = 1;
 		int screen_width = 0, screen_height = 0;

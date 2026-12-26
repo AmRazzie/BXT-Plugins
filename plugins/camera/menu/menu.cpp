@@ -11,6 +11,7 @@
 
 #include <hlsdk.hpp>
 #include "HLSDK/public/keydefs.h"
+#include "times.hpp"
 
 namespace camera
 {
@@ -199,7 +200,7 @@ namespace camera
 		typing = false;
 		changed_key = -1;
 		dragged = -1;
-		moving = false;
+		moving = seeking = false;
 		scrolled = nullptr;
 	}
 
@@ -209,6 +210,7 @@ namespace camera
 			left_at[static_cast<int>(tab)] = { setting, setting_list.first };
 		page = new_page;
 		dragged = -1;
+		seeking = false;
 		scrolled = nullptr;
 		const auto& old = left_at[static_cast<int>(tab)];
 		setting = page == MenuPage::MAIN ? old.setting : 0;
@@ -505,6 +507,10 @@ namespace camera
 			hold_y = mouse_y - panel.y;
 			return;
 		}
+		if (timeline.length > 0 && timeline_area.Has(mouse_x, mouse_y)) {
+			seeking = true;
+			return;
+		}
 		for (auto list : { &camera_list, &setting_list }) {
 			if (list->bar.height == 0 || !list->Track().Has(mouse_x, mouse_y))
 				continue;
@@ -640,6 +646,8 @@ namespace camera
 			return;
 		dragged = -1;
 		scrolled = nullptr;
+		if (std::exchange(seeking, false) && timeline.length > 0)
+			message = actions.MoveDemo(PointedTime());
 		if (std::exchange(moving, false) && moved) {
 			std::ostringstream position;
 			position << std::fixed << std::setprecision(3) << panel_x << ' ' << panel_y;
@@ -813,6 +821,51 @@ namespace camera
 		}
 	}
 
+	double Menu::PointedTime() const
+	{
+		const float part = (mouse_x - timeline_track.x) / std::max(timeline_track.width - 1, 1);
+		return std::min(std::max(part, 0.0f), 1.0f) * timeline.length;
+	}
+
+	void Menu::DrawTimeline(Canvas& canvas, const Area& area)
+	{
+		timeline = actions.DemoTimeline();
+		timeline_area = area;
+		const bool known = timeline.length > 0;
+		seeking = seeking && known;
+		const int time_width = canvas.TextWidth("000:00") + GAP;
+		timeline_track = { area.x + time_width, area.y, area.width - 2 * time_width, area.height };
+		const Area line{ timeline_track.x, area.y + area.height / 2 - 3, timeline_track.width, 6 };
+		canvas.Fill(line, known ? Color{ 1, 1, 1, 0.2f } : BUTTON);
+		if (!known)
+			return;
+
+		const auto place = [&](double time) { return static_cast<int>(std::min(std::max(time / timeline.length, 0.0), 1.0) * (line.width - 1)); };
+		const double pointed = PointedTime();
+		const double position = seeking ? pointed : timeline.position;
+		const bool hover = seeking || (area.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving);
+		canvas.Fill({ line.x, line.y, place(position), line.height }, ACCENT);
+		// Where the levels start.
+		for (size_t i = 1; i < timeline.levels.size(); ++i)
+			canvas.Fill({ line.x + place(timeline.levels[i].start), line.y - 3, 2, line.height + 6 }, WHITE);
+		canvas.Fill({ line.x + place(position) - 3, area.y + 4, 7, area.height - 8 }, hover ? ACCENT : WHITE);
+		canvas.Text(area.x + GAP, area.y + 4, TimeText(position), WHITE);
+		const auto length = TimeText(timeline.length);
+		canvas.Text(area.x + area.width - GAP - canvas.TextWidth(length), area.y + 4, length, GRAY);
+		if (!hover)
+			return;
+
+		auto text = TimeText(pointed);
+		const auto level = std::find_if(timeline.levels.rbegin(), timeline.levels.rend(), [&](const Timeline::Level& level) { return level.start <= pointed; });
+		if (level != timeline.levels.rend())
+			text += "  " + level->map;
+		const int width = canvas.TextWidth(text) + 2 * GAP;
+		const int x = Clamp(line.x + place(pointed) - width / 2, area.x, area.x + area.width - width);
+		canvas.Fill({ x, area.y - area.height, width, area.height }, { 0.05f, 0.05f, 0.06f });
+		canvas.Fill({ x, area.y - area.height, width, area.height }, SELECTED);
+		canvas.Text(x + GAP, area.y - area.height + 4, text, WHITE);
+	}
+
 	void Menu::DrawPointer(Canvas& canvas)
 	{
 		const int x = static_cast<int>(mouse_x), y = static_cast<int>(mouse_y);
@@ -885,11 +938,16 @@ namespace camera
 			heading.columns = { "First map", "Length", "Recorded" };
 			DrawDemo(canvas, heading, { list.x, list.y, list.width, row_height }, GRAY, GRAY);
 			list.y += row_height;
-			list.height -= row_height;
+			// The timeline is below the list.
+			list.height -= 2 * row_height + GAP;
+		} else {
+			timeline = {};
 		}
 		setting_list.rows = list.height / row_height;
 		setting_list.area = { list.x, list.y, list.width, setting_list.rows * row_height };
 		DrawSettings(canvas);
+		if (ShowsDemos())
+			DrawTimeline(canvas, { left, buttons_y - GAP - row_height, inside, row_height });
 		DrawButtons(canvas, { left, buttons_y, inside, ButtonRows(tab) * (row_height + 4) });
 
 		const int bottom = panel.y + height - 2 * line - GAP;

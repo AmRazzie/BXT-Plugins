@@ -52,6 +52,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | --- | --- |
 | [`demos.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/demos.cpp) | Finds demos, also in folders, and reads their map and length from the start of the file. |
 | [`playback.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/playback.cpp) | Finds the engine's clock, and pauses and moves demos with it. |
+| [`times.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/times.cpp) | Reads from a demo's file when its levels start, and how the time in a level goes with the time in the demo. |
 | [`player.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/player.cpp) | The commands for that. |
 | [`recorder.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/recorder.cpp) | Records demos, also with what the game wouldn't put there. |
 | [`demo_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/demo_page.cpp) | The tab for demos in the menu. |
@@ -226,6 +227,16 @@ How far a demo is depends on the engine's clock, which isn't something that Bunn
 - **Pause:** The clock stands still while the engine draws a frame, and has its real value again when the engine checks if it's time for the next one. So the game keeps running, and the camera can move.
 - **Forward:** The clock goes faster, with smaller steps near the end, and new sounds are skipped.
 - **Back:** A demo can't be played backwards. The plugin starts it again with `playdemo`, and goes forward to the right place.
+
+### The timeline
+
+The game only knows the time in the level, which starts at another number in each level, and goes on from a saved game. So the plugin reads the file of the demo once, which takes a few milliseconds for a normal demo:
+
+- A demo is a list of small parts, and each one has its time in the demo. Most have a message from the server.
+- When a message starts with `svc_serverinfo` and the name of a map, a new level begins there.
+- With every message is also the time in the level, from the parameters of `V_CalcRefdef`. The plugin keeps both times for every tenth of a second.
+
+With that, it can change one time into the other. To go somewhere, it finds the level and the time in it, and then does the same as for forward and back. The game doesn't have to know anything about this, and the file isn't changed.
 
 ### Recording the whole level
 

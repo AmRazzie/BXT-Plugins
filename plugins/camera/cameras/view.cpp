@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "demo.hpp"
+#include "times.hpp"
 
 namespace camera
 {

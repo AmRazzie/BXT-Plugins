@@ -5,6 +5,7 @@
 #include "demo.hpp"
 #include "game_menu.hpp"
 #include "keys.hpp"
+#include "mouse.hpp"
 #include "record.hpp"
 #include "scene.hpp"
 
@@ -150,6 +151,9 @@ namespace camera
 				+ ", keys from the game: " + (ever_got_key ? "yes" : "no")
 				+ ", ground: " + std::to_string(player_ground.value) + " of " + std::to_string(player_ground.least) + " to "
 				+ std::to_string(player_ground.most) + ", feet: " + NumberText(player_feet));
+			const auto pointer = PointerText();
+			if (client && !pointer.empty())
+				Print("Mouse " + pointer + ", middle: " + std::to_string(client->GetWindowCenterX()) + " " + std::to_string(client->GetWindowCenterY()));
 		}
 
 		std::vector<Command> Commands()

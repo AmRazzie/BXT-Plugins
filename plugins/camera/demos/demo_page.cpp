@@ -9,6 +9,7 @@
 #include "demo.hpp"
 #include "demos.hpp"
 #include "saved.hpp"
+#include "times.hpp"
 
 namespace camera
 {

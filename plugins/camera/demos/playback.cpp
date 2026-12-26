@@ -77,6 +77,20 @@ namespace camera
 		return true;
 	}
 
+	bool Playback::MoveTo(int current_level, int new_level, float time, const State& state)
+	{
+		if (!restarting)
+			level = current_level;
+		target_level = new_level;
+		target_time = time;
+		moving = true;
+		waited = 0;
+		if (restarting || level < target_level || (level == target_level && state.time <= target_time))
+			return false;
+		restarting = true;
+		return true;
+	}
+
 	double Playback::Step(double passed, const State& state)
 	{
 		if (!state.playing) {

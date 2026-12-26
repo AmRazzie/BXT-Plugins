@@ -23,6 +23,7 @@
 #include "camera_fakes.hpp"
 #include "mouse.hpp"
 #include "playback.hpp"
+#include "times.hpp"
 #include "recording.hpp"
 #include "saved.hpp"
 #include "sound.hpp"
@@ -1523,6 +1524,175 @@ static void StartDemo()
 	demo_begins = engine.time;
 }
 
+// A demo with two levels. In the first one, the game was paused for a second, and the messages of another plugin
+// come before the ones of the game.
+static void WriteDemo(const std::filesystem::path& path, bool finished)
+{
+	std::string data(544, '\0');
+	data.replace(0, 6, "HLDEMO");
+	data[12] = 48;
+	const auto add = [&](const auto& value) { data.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
+	const auto frame = [&](char type, float time) {
+		data += type;
+		add(time);
+		add(0);
+	};
+	const auto message = [&](char type, float time, float in_level, const std::string& text) {
+		frame(type, time);
+		std::string view(464, '\1');
+		std::memcpy(&view[68], &in_level, sizeof(in_level));
+		data += view;
+		add(static_cast<int>(text.size()));
+		data += text;
+	};
+	const auto level = [](const std::string& map) {
+		// Something that only looks like the start of a level comes first.
+		return std::string("\x0b\x30\0\0\0\x0b\x30\0\0\0", 10) + std::string(31, 'x') + std::string("valve\0Half-Life\0maps/", 21) + map + std::string(".bsp\0cycle\0", 11);
+	};
+	message(0, 500, 77, level("tl_a"));
+	frame(5, 501);
+	frame(2, 0);
+	for (int i = 0; i <= 1000; ++i) {
+		const float time = i * 0.01f;
+		message(1, time, 100 + (time < 5 ? time : std::max(time - 1, 5.0f)), "\x48" "other");
+		frame(3, time);
+		data.append(64, 'c');
+		frame(4, time);
+		data.append(32, 'd');
+		if (i % 100 == 0) {
+			frame(6, time);
+			data.append(84, 'e');
+			frame(7, time);
+			data.append(8, 'w');
+			frame(8, time);
+			add(1);
+			add(5);
+			data.append(5 + 16, 's');
+			frame(9, time);
+			add(3);
+			data.append(3, 'b');
+		}
+	}
+	message(1, 10, 109, level("tl_b"));
+	message(1, 10, 109, "");
+	for (int i = 1; i <= 2000; ++i)
+		message(1, 10 + i * 0.01f, 1 + i * 0.01f, "\x07time");
+	if (finished) {
+		frame(5, 30);
+		const int parts = static_cast<int>(data.size());
+		std::memcpy(&data[540], &parts, sizeof(parts));
+		add(0);
+	} else {
+		data.resize(data.size() - 100);
+	}
+	std::ofstream(path, std::ios::binary) << data;
+}
+
+static void TestTimes()
+{
+	CHECK(TimeText(65.9) == "1:05" && ReadTime("1:05") == 65 && ReadTime("65.5") == 65.5 && ReadTime("0") == 0);
+	for (const auto text : { "", ":", "1:", ":1", "-1", "x", "1:2:3", "5 ", "nan", "inf" })
+		CHECK(ReadTime(text) == -1);
+
+	const std::filesystem::path path = "times test.dem";
+	DemoTimes times;
+	CHECK(!times.Open("no such.dem") && times.Done());
+	for (const bool finished : { true, false }) {
+		WriteDemo(path, finished);
+		CHECK(times.Open(path) && !times.Done());
+		times.Read(1000);
+		CHECK(!times.Done());
+		times.ReadAll();
+		const auto near = [](double a, double b) { return std::abs(a - b) < 0.02; };
+		const auto& levels = times.Levels();
+		CHECK(times.Done() && near(times.Length(), 30) && levels.size() == 2);
+		if (levels.size() != 2)
+			return;
+		CHECK(levels[0].map == "tl_a" && levels[0].start == 0 && levels[1].map == "tl_b" && near(levels[1].start, 10));
+		CHECK(near(times.InLevel(0, 3), 103) && near(times.InLevel(0, 5.5), 105) && near(times.InLevel(0, 8), 107));
+		CHECK(near(times.InDemo(0, 103), 3) && near(times.InDemo(0, 107), 8) && near(times.InDemo(0, 0), 0) && near(times.InDemo(0, 500), 10));
+		CHECK(near(times.InLevel(1, 15), 6) && near(times.InDemo(1, 6), 15) && near(times.InDemo(1, 0), 10));
+		CHECK(times.LevelAt(9.9) == 0 && times.LevelAt(10.1) == 1 && times.LevelAt(1000) == 1);
+		CHECK(times.Find("tl_b", 1, 3) == 1 && times.Find("tl_b", 0, 3) == 1 && times.Find("tl_b", 0, 300) == 2 && times.Find("c1a0", 0, 3) == 2);
+	}
+	// Broken files don't have an end that makes sense.
+	std::ofstream(path, std::ios::binary | std::ios::in).seekp(544) << "xxxxxxxxxxxxxxxxxx";
+	CHECK(times.Open(path));
+	times.ReadAll();
+	CHECK(times.Levels().empty());
+	times = DemoTimes();
+	std::filesystem::remove(path);
+}
+
+// In a demo that plays.
+static void TestTimeline()
+{
+	const auto add_text = Detour<void __cdecl(const char*)>("engine:Cbuf_AddText");
+	const std::filesystem::path folder = "demos for the tests";
+	std::filesystem::create_directory(folder);
+	WriteDemo(folder / "long.dem", true);
+	const auto start = [](bool second) {
+		fake.level = second ? "maps/tl_b.bsp" : "maps/tl_a.bsp";
+		demo_start = second ? 1 : 100;
+		StartDemo();
+	};
+	const auto is = [](double time) { return std::abs(client_time - time) < 0.05; };
+	const auto run = [&](double time) {
+		int frames = 0;
+		for (; frames < 500 && !is(time); ++frames) {
+			DemoFrame();
+			if (demo_start == 100 && client_time >= 109)
+				start(true);
+		}
+		DemoFrame();
+		return frames < 300 && is(time);
+	};
+	fake.console.clear();
+	Command("bxt_camera_demo_goto", { "5" });
+	CHECK(Printed("The file of this demo couldn't be read"));
+	Command("bxt_camera_demo_goto");
+	CHECK(Printed("Usage: bxt_camera_demo_goto"));
+
+	add_text("playdemo long\n");
+	start(false);
+	Command("bxt_camera_demo_pause");
+	Command("bxt_camera_demo_pause");
+	for (int i = 0; i < 10; ++i)
+		DemoFrame();
+	Command("bxt_camera_demo_pause");
+	fake.ran.clear();
+	Command("bxt_camera_demo_goto", { "0:04" });
+	CHECK(run(104) && fake.ran.empty());
+	// To the next level, and after the pause in the recording.
+	Command("bxt_camera_demo_goto", { "8" });
+	CHECK(run(107));
+	Command("bxt_camera_demo_goto", { "15" });
+	CHECK(run(6) && demo_start == 1 && fake.ran.empty());
+	for (int i = 0; i < 10; ++i)
+		DemoFrame();
+	CHECK(is(6));
+	// Back to the level before, where the numbers of the button add up.
+	Command("bxt_camera_demo_back", { "4" });
+	CHECK(fake.ran == "playdemo \"long\"");
+	fake.ran.clear();
+	Command("bxt_camera_demo_back", { "3" });
+	CHECK(fake.ran.empty());
+	add_text("playdemo \"long\"\n");
+	start(false);
+	CHECK(run(107));
+	// It doesn't end the demo.
+	Command("bxt_camera_demo_goto", { "100" });
+	CHECK(run(20.75));
+	Command("bxt_camera_demo_pause");
+	std::filesystem::remove_all(folder);
+	fake.level = "maps/c1a0.bsp";
+	demo_start = 100;
+	add_text("playdemo test\n");
+	StartDemo();
+	for (int i = 0; i < 20; ++i)
+		DemoFrame();
+}
+
 static void TestPlayback()
 {
 	DrawFrame();
@@ -1636,6 +1806,7 @@ static void TestPlayback()
 	for (int i = 0; i < 40; ++i)
 		DemoFrame();
 	CHECK(client_time > 101.9 && client_time < 102.4);
+	TestTimeline();
 
 	// The player's view is the one in the demo, and the camera's view comes after it.
 	Command("bxt_camera_set", { "5", "6", "7", "0", "180" });
@@ -1973,6 +2144,10 @@ static void TestLists()
 		bool Enabled(MenuAction) override { return true; }
 		std::string Text(MenuAction) override { return ""; }
 		std::string Run(MenuAction) override { return ""; }
+		Timeline timeline;
+		Timeline DemoTimeline() override { return timeline; }
+		double moved = -1;
+		std::string MoveDemo(double position) override { moved = position; return ""; }
 		std::string Rename(const std::string&) override { return ""; }
 		size_t LongestName() override { return 32; }
 		std::string Keys() override { return ""; }
@@ -2014,14 +2189,14 @@ static void TestLists()
 	CHECK(menu.Tab() == MenuTab::CAMERAS && !shows(0));
 	point(120, 20);
 	key(K_MOUSE1);
-	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(10) && !shows(11));
+	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(9) && !shows(10));
 
 	// Dragging the bar, which is at the right side of the list. It doesn't select anything.
 	point(594, 70);
 	menu.KeyDown(K_MOUSE1, false);
 	menu.MoveMouse(0, 120);
 	draw();
-	CHECK(!shows(0) && (shows(490) || shows(500) || shows(510)));
+	CHECK(!shows(0) && shows(552));
 	menu.MoveMouse(-300, 1000);
 	draw();
 	CHECK(shows(999) && actions.played == -1);
@@ -2035,18 +2210,54 @@ static void TestLists()
 	CHECK(shows(0));
 	point(300, 200);
 	key(K_MWHEELDOWN);
-	CHECK(!shows(2) && shows(3) && shows(13) && !shows(14));
+	CHECK(!shows(2) && shows(3) && shows(12) && !shows(13));
 	key(K_MWHEELUP);
 	key(K_MWHEELUP);
 	CHECK(shows(0));
 	// The keys go on from the selected one.
 	key(K_PGDN);
-	CHECK(shows(11) && !shows(0));
+	CHECK(shows(10) && !shows(0));
 	key(K_ENTER);
-	CHECK(actions.played == 11);
+	CHECK(actions.played == 10);
 	point(100, 64 + 3 * 24 + 5);
 	key(K_MOUSE1);
 	CHECK(actions.played == 3 || shows(actions.played));
+
+	// The timeline is above the buttons. The demo only moves when the mouse button is up.
+	const auto drawn = [&](const char* text) { return canvas.drawn.find(text) != std::string::npos; };
+	const float middle = 302, timeline_y = 448 - 40 - 2 * 28 - 8 - 8 - 24 + 8;
+	point(middle, timeline_y);
+	key(K_MOUSE1);
+	CHECK(actions.moved == -1);
+	actions.timeline = { 60, 600, { { 0, "c1a0" }, { 200, "c1a1" }, { 400, "c1a2" } } };
+	draw();
+	CHECK(drawn("1:00\n") && drawn("10:00\n") && drawn("  c1a1\n"));
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(150, -100);
+	draw();
+	CHECK(actions.moved == -1 && drawn("  c1a2\n") && !drawn("1:00\n"));
+	menu.MoveMouse(1000, 0);
+	menu.KeyUp(K_MOUSE1);
+	CHECK(actions.moved == 600);
+	menu.KeyUp(K_MOUSE1);
+	point(middle, timeline_y);
+	actions.moved = -1;
+	key(K_MOUSE1);
+	CHECK(std::abs(actions.moved - 300) < 5);
+	// Nothing happens if the page changes first.
+	actions.moved = -1;
+	menu.KeyDown(K_MOUSE1, false);
+	key('o');
+	menu.KeyUp(K_MOUSE1);
+	CHECK(actions.moved == -1);
+	key('o');
+	key('o');
+	draw();
+	menu.KeyDown(K_MOUSE1, false);
+	actions.timeline = {};
+	draw();
+	menu.KeyUp(K_MOUSE1);
+	CHECK(actions.moved == -1);
 
 	// The list of cameras has a bar, too.
 	key(K_TAB);
@@ -2551,6 +2762,29 @@ static void TestMenu()
 	CHECK(fake.ran.empty() && Printed("A demo is playing now."));
 	key(K_ESCAPE);
 	demo_playing = 0;
+
+	// The timeline of a demo that plays.
+	std::filesystem::create_directory(demos);
+	WriteDemo(demos / "long.dem", true);
+	Detour<void __cdecl(const char*)>("engine:Cbuf_AddText")("playdemo long\n");
+	fake.level = "maps/tl_b.bsp";
+	demo_start = 1;
+	StartDemo();
+	for (int i = 0; i < 100; ++i)
+		DemoFrame();
+	Command("bxt_camera_demo_menu");
+	draw();
+	CHECK(drawn("0:11") && drawn("0:30"));
+	key(K_ESCAPE);
+	fake.level = "maps/c1a0.bsp";
+	demo_start = 100;
+	demo_playing = 0;
+	DemoFrame();
+	Command("bxt_camera_demo_menu");
+	draw();
+	CHECK(!drawn("0:30"));
+	key(K_ESCAPE);
+	std::filesystem::remove_all(demos);
 
 	// Recording demos, which have their own folder.
 	Command("bxt_camera_menu");
@@ -3090,6 +3324,7 @@ int main(int, char** argv)
 	TestFollow();
 	TestDemo();
 	TestClockFinder();
+	TestTimes();
 	TestPlayback();
 	TestLists();
 	TestMenu();

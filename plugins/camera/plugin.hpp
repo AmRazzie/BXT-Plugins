@@ -105,7 +105,6 @@ namespace camera
 
 	double Now();
 	std::string NumberText(double number);
-	std::string TimeText(double seconds);
 	std::string DateText();
 	// Names can have spaces, with or without quotes.
 	std::string JoinName(int argc, const char* const* argv);

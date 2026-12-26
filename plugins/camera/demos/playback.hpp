@@ -53,6 +53,9 @@ namespace camera
 		bool Moving() const { return moving || restarting; }
 		// Seconds below 0 go back. Returns true if the demo has to start again.
 		bool Move(float seconds, const State& state);
+		// To a time in one of the levels. The first level is 1. Also returns true if the demo has to start again.
+		bool MoveTo(int current_level, int new_level, float time, const State& state);
+		int Level() const { return level; }
 		// How far the demo goes in this frame.
 		double Step(double passed, const State& state);
 

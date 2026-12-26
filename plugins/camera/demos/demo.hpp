@@ -1,6 +1,7 @@
 // Playing and recording demos in the game.
 #pragma once
 
+#include "menu.hpp"
 #include "plugin.hpp"
 
 namespace camera
@@ -16,9 +17,13 @@ namespace camera
 		// In every new level.
 		void NewLevel();
 
+		// Where the demo is, or a length of 0 if that isn't known.
+		Timeline GetTimeline();
+
 		void BXT_CALL PauseCommand(bxt_plugin*, int, const char* const*, void*);
 		void BXT_CALL ForwardCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		void BXT_CALL BackCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+		void BXT_CALL GotoCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		std::vector<Function> PlaybackFunctions();
 		void ResetPlayback();
 

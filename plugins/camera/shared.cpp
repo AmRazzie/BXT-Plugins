@@ -69,14 +69,6 @@ namespace camera
 		return text;
 	}
 
-	std::string TimeText(double seconds)
-	{
-		const int whole = static_cast<int>(seconds);
-		char text[32];
-		std::snprintf(text, sizeof(text), "%d:%02d", whole / 60, whole % 60);
-		return text;
-	}
-
 	std::string DateText()
 	{
 		char text[64];

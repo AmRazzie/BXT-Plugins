@@ -3,11 +3,13 @@
 #include "demo.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <utility>
 
 #include "playback.hpp"
+#include "times.hpp"
 
 namespace camera
 {
@@ -65,6 +67,9 @@ namespace camera
 			};
 
 			Playback playback;
+			DemoTimes times;
+			bool times_open = false;
+			double last_position = 0, moving_to = -1; // In seconds from the start of the demo.
 
 			double* clock = nullptr; // The engine's time, see ClockFinder.
 			// The engine's time is behind the real one by this, only while it draws a frame.
@@ -128,8 +133,10 @@ namespace camera
 				const auto state = State();
 				const bool moving = playback.Moving();
 				const double wanted = playback.Step(real, state);
-				if (moving && !playback.Moving())
+				if (moving && !playback.Moving()) {
 					mixer->Restart();
+					moving_to = -1;
+				}
 				game->video_waits = playback.Paused() || playback.Moving();
 				if (!state.playing && !playback.Moving()) {
 					// The time shouldn't go back for the engine after a demo.
@@ -149,9 +156,19 @@ namespace camera
 				return run;
 			}
 
+			void SetName(const std::string& new_name)
+			{
+				if (name != new_name)
+					times_open = false;
+				name = new_name;
+			}
+
 			void Started(const std::string& new_name)
 			{
-				name = new_name;
+				// The same file could have another demo now.
+				if (!playback.Moving())
+					times_open = false;
+				SetName(new_name);
 				playback.NewDemo();
 			}
 
@@ -184,7 +201,7 @@ namespace camera
 				// For the ways that don't use Cbuf_AddText().
 				const auto last = LastCommand();
 				if (!last.empty())
-					name = last;
+					SetName(last);
 			}
 
 			// Returns false and says why if there's no demo that can be controlled.
@@ -201,6 +218,58 @@ namespace camera
 				return true;
 			}
 
+			// Big demos take some frames, unless all of it is needed now. Returns false if the times aren't known.
+			bool ReadTimes(bool all)
+			{
+				if (!times_open) {
+					times_open = true;
+					times = DemoTimes();
+					last_position = 0;
+					// The game also looks into valve, and adds the end of the name if it's missing.
+					for (const auto& folder : { GameFolder(), std::filesystem::path("valve") })
+						if (!name.empty() && (times.Open(folder / (name + ".dem")) || times.Open(folder / name)))
+							break;
+				}
+				if (all)
+					times.ReadAll();
+				else
+					times.Read(8 << 20);
+				return times.Done() && !times.Levels().empty() && times.Length() > 0;
+			}
+
+			// The level that plays now, from 0.
+			size_t Level()
+			{
+				return times.Find(Map(), static_cast<size_t>(playback.Level()) - 1, State().time);
+			}
+
+			// Where the demo is, or where it goes. The times have to be known.
+			double Position()
+			{
+				if (playback.Moving() && moving_to >= 0)
+					return moving_to;
+				const auto state = State();
+				const auto level = Level();
+				if (state.ready && level < times.Levels().size())
+					last_position = times.InDemo(level, state.time);
+				return last_position;
+			}
+
+			void Goto(double position)
+			{
+				// The demo shouldn't end there.
+				constexpr double BEFORE_END = 0.25;
+				position = std::max(std::min(position, times.Length() - BEFORE_END), 0.0);
+				if (std::abs(position - Position()) < 0.01)
+					return;
+				moving_to = position;
+				const auto now = Level();
+				const int current = now < times.Levels().size() ? static_cast<int>(now) + 1 : playback.Level();
+				const auto level = times.LevelAt(position);
+				if (playback.MoveTo(current, static_cast<int>(level) + 1, static_cast<float>(times.InLevel(level, position)), State()))
+					api->run(plugin, ("playdemo \"" + name + "\"").c_str());
+			}
+
 			void MoveDemo(int argc, const char* const* argv, float direction, const char* usage)
 			{
 				float seconds = Seconds();
@@ -214,6 +283,10 @@ namespace camera
 				}
 				if (!HasDemo())
 					return;
+				if (ReadTimes(true)) {
+					Goto(Position() + seconds * direction);
+					return;
+				}
 				if (direction < 0 && name.empty()) {
 					Print("To go back, start the demo with playdemo <name>.");
 					return;
@@ -262,6 +335,34 @@ namespace camera
 				playback.Pause();
 		}
 
+		Timeline GetTimeline()
+		{
+			Timeline timeline;
+			if (!game->PlayingDemo() || !clock || !ReadTimes(false))
+				return timeline;
+			timeline.length = times.Length();
+			timeline.position = Position();
+			for (const auto& level : times.Levels())
+				timeline.levels.push_back({ level.start, level.map });
+			return timeline;
+		}
+
+		void BXT_CALL GotoCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+		{
+			const auto position = argc == 1 ? ReadTime(argv[0]) : -1;
+			if (position < 0) {
+				Print("Usage: bxt_camera_demo_goto <seconds or minutes:seconds>");
+				return;
+			}
+			if (!HasDemo())
+				return;
+			if (!ReadTimes(true)) {
+				Print("The file of this demo couldn't be read. Start the demo with playdemo <name>.");
+				return;
+			}
+			Goto(position);
+		}
+
 		void BXT_CALL ForwardCommand(bxt_plugin*, int argc, const char* const* argv, void*)
 		{
 			MoveDemo(argc, argv, 1, "Usage: bxt_camera_demo_forward [seconds]");
@@ -288,6 +389,7 @@ namespace camera
 				{ "bxt_camera_demo_record", RecordCommand },
 				{ "bxt_camera_demo_forward", ForwardCommand },
 				{ "bxt_camera_demo_back", BackCommand },
+				{ "bxt_camera_demo_goto", GotoCommand },
 			};
 		}
 	}

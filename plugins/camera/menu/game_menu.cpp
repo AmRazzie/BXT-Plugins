@@ -96,6 +96,16 @@ namespace camera
 				return Part(action).Run(action);
 			}
 
+			Timeline DemoTimeline() override
+			{
+				return demo::GetTimeline();
+			}
+
+			std::string MoveDemo(double position) override
+			{
+				return RunCommand(demo::GotoCommand, { std::to_string(position).c_str() });
+			}
+
 			std::string Rename(const std::string& name) override
 			{
 				const auto text = RunCommand(RenameCommand, { name.c_str() });

@@ -26,6 +26,7 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 - The list has the demos in the folder that the game runs from, such as `valve` or `valve_WON`, and in the folders inside it. For each demo it has the first map, the length, and when it was recorded.
 - Click a folder to open or close it, or use the left and right arrow keys. Page Up and Page Down go through a long list faster.
 - Click a demo two times to play it. The first click only asks, because playing a demo ends the game that you play. The menu stays open while the demo loads.
+- The timeline below the list is for the demo that plays. Click it or drag its handle to go to another place, and the demo moves there when you let go. The white lines are where new levels start, and next to the pointer you see the time and the map.
 - **Pause**, **Back** and **Forward** are for the demo that plays. Their keys work on the tab for cameras too.
 - **Record demo** starts recording [a demo](#recording-demos), and the same button stops it.
 - **Whole level** turns `bxt_camera_demo_everything` [on and off](#the-whole-level-in-a-demo).
@@ -38,6 +39,7 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 | `bxt_camera_demo_pause` | Pauses a demo while it plays, or continues it. |
 | `bxt_camera_demo_forward [seconds]` | Goes forward in a demo. Without a number, by `bxt_camera_demo_seconds`. |
 | `bxt_camera_demo_back [seconds]` | Goes back in a demo. Without a number, by `bxt_camera_demo_seconds`. |
+| `bxt_camera_demo_goto <time>` | Goes to a time in the demo, in seconds or such as `1:30`. |
 | `bxt_camera_demo_record [name]` | Records a demo to [the folder `demos`](#recording-demos). Use it again to stop. |
 
 ## Settings
@@ -50,7 +52,9 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 ## Playing demos
 
 - The camera can still move while the demo is paused. After you close the console or the menu, press any key, such as a movement key, before the mouse turns the camera.
-- To go back, the demo starts again and quickly goes to the right place, so it loads the level again and takes longer in long demos. Start the demo with `playdemo <name>` for this.
+- To go back, the demo starts again and quickly goes to the right place, so it loads the level again and takes longer in long demos. Start the demo with `playdemo <name>` or in the menu for this.
+- The end of the timeline is a moment before the end of the demo, so that the demo doesn't end there.
+- If you paused the game while you recorded, nothing changes in that part of the demo, and the timeline goes to its start.
 - A video that you record waits while the demo is paused or moves to another place.
 - Your keys work while a demo plays, instead of opening the menu.
 
@@ -74,4 +78,5 @@ A demo only has what the game sent to you while you recorded it, and nothing can
 | --- | --- |
 | Far monsters are missing in a demo | It was recorded without `bxt_camera_demo_everything 1`. |
 | The mouse doesn't turn the camera in a demo | Press a movement key after you close the console or the menu. |
+| The timeline stays empty | The plugin needs the file of the demo, so start it in the menu or with `playdemo <name>`. |
 | A demo is not in the list | The list has the files that end with `.dem` in the folder of the running game. Close the menu for a moment, and it looks again. |
