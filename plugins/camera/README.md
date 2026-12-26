@@ -14,7 +14,7 @@ If you have the older camera with a `main.lua`, delete that file. A plugin can't
 | `bxt_camera_set <x> <y> <z> <pitch> <yaw>` | Places the camera at an exact position. `bxt_camera_place` prints this command, so you can copy it to a config file. |
 | `bxt_camera_remove` | Removes the camera. |
 | `bxt_camera_control` | Lets you fly the camera around instead of moving the player. Use it again to stop. |
-| `-bxt_camera_fov`, `+bxt_camera_fov` | Zooms in and out by one step. |
+| `+bxt_camera_fov`, `-bxt_camera_fov` | Zooms in and out by one step. |
 | `bxt_camera_save <name>` | Saves the camera's position, angles and zoom. Saving with the same name again replaces it. |
 | `bxt_camera_load <name>` | Puts the camera where it was saved. Without a name, it lists the saved cameras of the map. |
 
@@ -31,8 +31,8 @@ A bigger picture makes it easier, for example `bxt_camera_size 1`.
 The commands are made for keys, and one press is one step:
 
 ```
-bind KP_PLUS "-bxt_camera_fov"
-bind KP_MINUS "+bxt_camera_fov"
+bind KP_PLUS "+bxt_camera_fov"
+bind KP_MINUS "-bxt_camera_fov"
 ```
 
 ### Saved cameras

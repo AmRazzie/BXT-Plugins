@@ -496,16 +496,16 @@ namespace
 		cameras.erase(Map());
 	}
 
-	// For key binds. "+" is a wider view and "-" is a closer one, by one step.
+	// For key binds. "+" zooms in and "-" zooms out, by one step.
 	void BXT_CALL ZoomCommand(bxt_plugin*, int argc, const char* const* argv, void*)
 	{
-		const bool wider = argv[0][0] == '+';
+		const bool closer = argv[0][0] == '+';
 		// When a key with "+bxt_camera_fov" is released, the game runs "-bxt_camera_fov" with the number of the key.
-		if (!wider && argc > 1)
+		if (!closer && argc > 1)
 			return;
 
 		const float step = Number(cvars.fov_step, 0.1f, MAX_FOV);
-		const float fov = Number(cvars.fov, MIN_FOV, MAX_FOV) + (wider ? step : -step);
+		const float fov = Number(cvars.fov, MIN_FOV, MAX_FOV) + (closer ? -step : step);
 		SetFov(std::min(std::max(fov, MIN_FOV), MAX_FOV));
 	}
 
