@@ -56,7 +56,7 @@ namespace camera
 	bool BxtGame::PlayingDemo()
 	{
 		const auto client = Client();
-		return client && client->pDemoAPI->IsPlayingback();
+		return hides_demo || (client && client->pDemoAPI->IsPlayingback());
 	}
 
 	bool BxtGame::VisibleSet(const Vec3& origin, unsigned char* player_set, std::vector<unsigned char>& out)

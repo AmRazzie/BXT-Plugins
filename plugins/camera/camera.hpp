@@ -96,6 +96,12 @@ namespace camera
 		void EndFrame();
 		// The engine is done with all views, and the next one belongs to a new frame.
 		void NewFrame() { first_view = true; }
+		// Whether the engine ignored that the camera wanted a view after the player's one.
+		bool WasIgnored() const { return last_frame.requested && !last_frame.camera_view; }
+		bool Active() const { return active; }
+		// Whether there was a view since NewFrame().
+		bool FrameDone() const { return !first_view || last_frame.restored; }
+		bool WasDrawn() const { return last_frame.camera_view; }
 		// What happened in the last frame, for finding problems.
 		std::string Status() const;
 

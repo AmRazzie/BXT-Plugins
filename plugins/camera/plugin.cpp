@@ -102,6 +102,7 @@ namespace
 	void (__cdecl* next_Cbuf_Execute)();
 	void (__cdecl* next_Cbuf_AddText)(const char*);
 	void (__cdecl* next_Key_Event)(int, int);
+	void (__cdecl* next_SCR_UpdateScreen)();
 	void (__cdecl* next_S_StartDynamicSound)(int, int, void*, float*, float, float, int, int);
 	int (__cdecl* next_AddToFullPack)(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*);
 
@@ -162,10 +163,65 @@ namespace
 		engine_params = base && address >= base && address < base + size ? params : nullptr;
 	}
 
+	// Some versions of the engine only draw one view while a demo plays. If that happens, this tries to draw the views as
+	// if there was no demo: first only from the end of the player's view, and if that isn't enough, the whole frame.
+	namespace demo_views
+	{
+		enum class Method { NORMAL, AFTER_PLAYER, WHOLE_FRAME, NONE };
+		Method method = Method::NORMAL;
+		constexpr int ENOUGH_FRAMES = 5;
+		int ignored = 0;
+		int hidden_value = 0;
+
+		void Hide()
+		{
+			const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback"));
+			if (game->hides_demo || !playing || !*playing)
+				return;
+			hidden_value = *playing;
+			*playing = 0;
+			game->hides_demo = true;
+		}
+
+		void Show()
+		{
+			if (!game->hides_demo)
+				return;
+			game->hides_demo = false;
+			if (const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback")))
+				*playing = hidden_value;
+		}
+
+		// After all views of a frame.
+		void Check()
+		{
+			if (!game->PlayingDemo() || view->WasDrawn())
+				ignored = 0;
+			else if (view->WasIgnored() && method != Method::NONE && ++ignored >= ENOUGH_FRAMES) {
+				ignored = 0;
+				method = static_cast<Method>(static_cast<int>(method) + 1);
+				if (method == Method::NONE)
+					Print("This game doesn't draw the camera while a demo plays. bxt_camera_status shows more about it.");
+			}
+		}
+	}
+
+	void __cdecl SCR_UpdateScreen()
+	{
+		if (demo_views::method == demo_views::Method::WHOLE_FRAME && view->Active())
+			demo_views::Hide();
+		next_SCR_UpdateScreen();
+		demo_views::Show();
+	}
+
 	void __cdecl V_CalcRefdef(ref_params_t* params)
 	{
-		if (view->BeginView(*params, ThirdPerson()))
+		if (view->BeginView(*params, ThirdPerson())) {
+			// The last view.
+			if (!params->nextView)
+				demo_views::Show();
 			return;
+		}
 
 		next_V_CalcRefdef(params);
 		player_view = {
@@ -177,6 +233,8 @@ namespace
 			FindEngineParams(params);
 		// Asks the engine for the view of the camera after this one.
 		view->EndPlayerView(*params);
+		if (demo_views::method == demo_views::Method::AFTER_PLAYER && view->WasIgnored())
+			demo_views::Hide();
 	}
 
 	void __cdecl HUD_VidInit()
@@ -195,6 +253,10 @@ namespace
 
 	void EndViews()
 	{
+		demo_views::Show();
+		// HUD_Redraw() and HUD_Frame() both call this.
+		if (view->FrameDone())
+			demo_views::Check();
 		view->EndFrame();
 		view->NewFrame();
 		// A demo that is recorded gets this with every packet, and would play without the player's view.
@@ -836,6 +898,7 @@ namespace
 		FUNCTION("engine", Cbuf_Execute, nullptr),
 		FUNCTION("engine", Cbuf_AddText, nullptr),
 		FUNCTION("engine", Key_Event, "keys open the menu while a demo plays"),
+		FUNCTION("engine", SCR_UpdateScreen, nullptr),
 		FUNCTION("engine", S_StartDynamicSound, "videos of demos only have sounds if bxt_camera_demo_everything was on"),
 		FUNCTION("server", AddToFullPack, "there are no far entities"),
 	};
@@ -940,7 +1003,8 @@ namespace
 			+ ", camera on this map: " + (cameras.count(map) ? "yes" : "no")
 			+ ", demo: " + (game->PlayingDemo() ? "yes" : "no") + ", spectator: " + (client && client->IsSpectateOnly() ? "yes" : "no")
 			+ ", waits: " + (game->video_waits ? "yes" : "no") + ", clock: " + (demo::clock ? "yes" : "no"));
-		Print(view->Status());
+		Print(view->Status() + "\nMethod in demos: " + std::to_string(static_cast<int>(demo_views::method))
+			+ ", SCR_UpdateScreen: " + (HasFunction("engine:SCR_UpdateScreen") ? "yes" : "no"));
 	}
 
 	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*)
@@ -1268,6 +1332,7 @@ namespace
 	{
 		StopRecording();
 		control::enabled = false;
+		demo_views::Show();
 		if (demo::changed && demo::behind > 0)
 			*demo::clock += demo::behind;
 		demo::changed = false;

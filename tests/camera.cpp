@@ -560,15 +560,19 @@ static bxt_api MakeApi()
 	return api;
 }
 
-// Draws a frame like the engine, and returns how many views it had.
-static int DrawFrame(bool hud = true)
+// Some engines only draw one view while a demo plays, and decide that after the first one or at the start.
+static enum { ALL_VIEWS, ONE_IN_DEMOS_LATE, ONE_IN_DEMOS, ALWAYS_ONE } engine_views;
+static int views;
+static bool draw_hud;
+
+static void __cdecl GameUpdateScreen()
 {
-	Detour<void __cdecl(double)>("client:HUD_Frame")(0);
 	fake.visible.clear();
 	params.viewport[0] = params.viewport[1] = 0;
 	params.viewport[2] = 640;
 	params.viewport[3] = 480;
-	int views = 0;
+	views = 0;
+	const bool one = engine_views == ALWAYS_ONE || (engine_views == ONE_IN_DEMOS && demo_playing);
 	do {
 		Detour<void __cdecl(ref_params_t*)>("client:V_CalcRefdef")(&params);
 		if (!params.onlyClientDraw) {
@@ -579,11 +583,21 @@ static int DrawFrame(bool hud = true)
 		Detour<void __cdecl()>("client:HUD_DrawTransparentTriangles")();
 		Detour<int __cdecl()>("engine:V_FadeAlpha")();
 		++views;
-	} while (params.nextView && views < 10);
-	if (hud) {
+	} while (params.nextView && views < 10 && !one && !(engine_views == ONE_IN_DEMOS_LATE && demo_playing));
+	if (one)
+		params.nextView = 0;
+	if (draw_hud) {
 		Detour<void __cdecl(float, int)>("client:HUD_Redraw")(0, 0);
 		fake.events[BXT_EVENT_HUD](nullptr, "", nullptr);
 	}
+}
+
+// Draws a frame like the engine, and returns how many views it had.
+static int DrawFrame(bool hud = true)
+{
+	Detour<void __cdecl(double)>("client:HUD_Frame")(0);
+	draw_hud = hud;
+	Detour<void __cdecl()>("engine:SCR_UpdateScreen")();
 	fake.events[BXT_EVENT_FRAME](nullptr, "", nullptr);
 	return views;
 }
@@ -641,6 +655,7 @@ static void TestPlugin()
 	add("engine:Cbuf_Execute", GameExecute);
 	add("engine:Cbuf_AddText", GameAddText);
 	add("engine:Key_Event", GameKey);
+	add("engine:SCR_UpdateScreen", GameUpdateScreen);
 	fake.client.pDemoAPI = &fake.demo;
 	fake.globals.maxEntities = 20;
 	fake.server.pfnSetFatPVS = [](float*) { std::fill(player_pvs, player_pvs + 4, static_cast<unsigned char>(0xff)); return player_pvs; };
@@ -651,7 +666,7 @@ static void TestPlugin()
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
 	static const auto api = MakeApi();
 	CHECK(bxt_plugin_main(&api, nullptr));
-	CHECK(fake.detours.size() == 19);
+	CHECK(fake.detours.size() == 20);
 
 	// Nothing changes without a camera.
 	CHECK(DrawFrame() == 1 && weapons == 1 && particles == 1 && triangles == 1 && seen_fov == 90);
@@ -992,6 +1007,26 @@ static void TestPlayback()
 	for (int i = 0; i < 40; ++i)
 		DemoFrame();
 	CHECK(client_time > 101.9 && client_time < 102.4);
+
+	// Engines that draw fewer views in demos.
+	const auto draws_after = [](int frames) {
+		for (int i = 0; i < frames; ++i)
+			DrawFrame();
+		const int drawn = DrawFrame();
+		CHECK(demo_playing == 1 && fake.drawn.find("Load") == std::string::npos);
+		return drawn;
+	};
+	CHECK(draws_after(10) == 3);
+	engine_views = ONE_IN_DEMOS_LATE;
+	CHECK(draws_after(2) == 1);
+	CHECK(draws_after(5) == 3);
+	engine_views = ONE_IN_DEMOS;
+	CHECK(draws_after(5) == 3);
+	CHECK(draws_after(5) == 3 && !Printed("This game doesn't draw the camera"));
+	engine_views = ALWAYS_ONE;
+	CHECK(draws_after(10) == 1 && Printed("This game doesn't draw the camera"));
+	engine_views = ALL_VIEWS;
+	CHECK(draws_after(5) == 3);
 
 	// Another demo isn't paused, and after it the engine's time never goes back.
 	Command("bxt_camera_demo_pause");
