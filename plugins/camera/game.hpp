@@ -4,6 +4,7 @@
 #include <hlsdk.hpp>
 
 #include "camera.hpp"
+#include "recording.hpp"
 
 namespace camera
 {
@@ -11,7 +12,7 @@ namespace camera
 	class BxtGame : public Camera::Game
 	{
 	public:
-		BxtGame(const bxt_api* api, bxt_plugin* plugin);
+		BxtGame(const bxt_api* api, bxt_plugin* plugin, Recording& recording);
 
 		cl_entity_t* ViewModel() override;
 		cl_entity_t* LocalPlayer() override;
@@ -22,6 +23,9 @@ namespace camera
 		void GetViewport(int viewport[4]) override;
 		void SetScissor(const int* rectangle) override;
 		void ClearToBlack() override;
+		Picture NextPicture(double seconds) override { return recording.Next(seconds); }
+		bool BeginVideoPicture(const int window[4]) override { return recording.Begin(window); }
+		void EndVideoPicture() override { recording.End(); }
 
 		cl_enginefunc_t* Client() const;
 		edict_t* PlayerEdict() const;
@@ -29,5 +33,6 @@ namespace camera
 	private:
 		const bxt_api* const api;
 		bxt_plugin* const plugin;
+		Recording& recording;
 	};
 }

@@ -6,9 +6,10 @@
 
 namespace camera
 {
-	BxtGame::BxtGame(const bxt_api* api, bxt_plugin* plugin)
+	BxtGame::BxtGame(const bxt_api* api, bxt_plugin* plugin, Recording& recording)
 		: api(api)
 		, plugin(plugin)
+		, recording(recording)
 	{
 	}
 

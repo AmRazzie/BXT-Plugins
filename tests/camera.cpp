@@ -13,6 +13,8 @@
 #include <hlsdk.hpp>
 
 #include "camera.hpp"
+#include "camera_fakes.hpp"
+#include "recording.hpp"
 #include "saved.hpp"
 
 #ifndef _WIN32
@@ -688,12 +690,156 @@ static void TestSaved(const std::filesystem::path& file)
 	CHECK(!SavedCameras(file.parent_path() / "no such folder" / "cameras.txt").Save(all[0]));
 }
 
+static void TestVideo()
+{
+	// The top row is white, and the video is two pixels wide.
+	std::vector<uint8_t> pixels(3 * 3 * 4), converted;
+	std::fill(pixels.begin() + 3 * 4, pixels.end(), static_cast<uint8_t>(255));
+	VideoFormat format;
+	format.width = format.height = 2;
+	ToNv12(pixels, 3, format, converted);
+	CHECK((converted == std::vector<uint8_t>{ 235, 235, 235, 235, 128, 128 }));
+	// Red.
+	pixels.assign(3 * 3 * 4, 0);
+	for (size_t i = 2; i < pixels.size(); i += 4)
+		pixels[i] = 255;
+	ToNv12(pixels, 3, format, converted);
+	CHECK(Near(converted[0], 63) && Near(converted[4], 102) && Near(converted[5], 240));
+
+	for (const double game_fps : { 20.0, 59.9, 60.0, 100.0, 1000.0 }) {
+		FrameClock clock(60);
+		CHECK(clock.Advance(5) == 1);
+		int frames = 1;
+		for (int i = 0; i < game_fps * 10; ++i)
+			frames += clock.Advance(1 / game_fps);
+		CHECK(std::abs(frames - 601) <= 1);
+	}
+	// Every frame of the game is one of the video.
+	FrameClock clock(60);
+	bool same = true;
+	for (int i = 0; i < 600; ++i)
+		same &= clock.Advance(0.016667) == 1;
+	CHECK(same);
+	CHECK(clock.Advance(0) == 0 && clock.Advance(-1) == 0);
+	CHECK(clock.Advance(100) == 60);
+}
+
+static void TestRecording(const std::filesystem::path& folder)
+{
+	const auto videos = folder / "videos";
+	Command("bxt_camera_remove");
+	DrawFrame();
+	fake.console.clear();
+	Command("bxt_camera_record");
+	CHECK(Printed("There's no camera on this map"));
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	fake.cvars["bxt_camera_size"] = "0.5";
+	fake.cvars["bxt_camera_position"] = "topleft";
+	DrawFrame();
+	for (const auto name : { "a/b", "..\\up", "what?" }) {
+		fake.console.clear();
+		Command("bxt_camera_record", { name });
+		CHECK(Printed("Usage: bxt_camera_record"));
+	}
+
+	// At 120 frames in a second, every second one is for the video.
+	params.frametime = 1.0f / 120;
+	fake.console.clear();
+	Command("bxt_camera_record", { "test" });
+	CHECK(Printed("Recording the camera's view."));
+	fake.drawn.clear();
+	auto& steps = fake_video.steps;
+	const std::string corner = "draw 10 230 320 240";
+	CHECK(DrawFrame() == 3);
+	CHECK((steps == std::vector<std::string>{ "save", "take", corner }));
+	CHECK(fake.drawn == "Recording 0:00");
+	CHECK(params.vieworg[0] == 11 && fake.entities[2].model == &fake.model);
+	steps.clear();
+	CHECK(DrawFrame() == 1);
+	CHECK((steps == std::vector<std::string>{ corner }));
+	CHECK(DrawFrame() == 3);
+	// The game waits in the menu, and so does the video.
+	params.paused = 1;
+	for (int i = 0; i < 10; ++i)
+		CHECK(DrawFrame() == 1);
+	params.paused = 0;
+	// Without the picture in the corner.
+	fake.cvars["bxt_camera"] = "0";
+	DrawFrame();
+	steps.clear();
+	DrawFrame();
+	DrawFrame();
+	CHECK((steps == std::vector<std::string>{ "save", "take" }));
+	// Slower than the video.
+	params.frametime = 0.1f;
+	for (int i = 0; i < 10; ++i)
+		CHECK(DrawFrame() == 3);
+	fake.console.clear();
+	Command("bxt_camera_record");
+	CHECK(Printed("Saved the video, 0:01: ") && Printed("test.mp4"));
+	CHECK(fake_video.finished && std::abs(fake_video.frames - 63) <= 1 && fake_video.fps == 60);
+	CHECK(fake_video.width == 640 && fake_video.height == 480);
+	DrawFrame();
+	CHECK(DrawFrame() == 1);
+	fake.cvars["bxt_camera"] = "1";
+	DrawFrame();
+	steps.clear();
+	CHECK(DrawFrame() == 3 && steps.empty());
+
+	// It doesn't replace old videos.
+	std::ofstream(videos / "test.mp4") << "old";
+	fake.console.clear();
+	Command("bxt_camera_record", { "test" });
+	CHECK(Printed("There's already a video with this name"));
+	std::filesystem::remove(videos / "test.mp4");
+
+	// Problems stop it, and the camera still works.
+	const auto fails = [&](bool& possible, const char* text) {
+		possible = false;
+		fake.console.clear();
+		Command("bxt_camera_record");
+		for (int i = 0; i < 1000 && !Printed("The recording stopped"); ++i) {
+			DrawFrame();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		possible = true;
+		CHECK(Printed(text));
+		DrawFrame();
+		CHECK(DrawFrame() == 3);
+	};
+	fails(fake_video.can_capture, "The recording stopped because the test says so.");
+	fails(fake_video.can_encode, "The recording stopped because there is no encoder.");
+	fails(fake_video.can_write, "The recording stopped because the video couldn't be written");
+
+	// Another map without a camera, and then the game loads its library again.
+	Command("bxt_camera_record");
+	DrawFrame();
+	fake.level = "maps/c1a1.bsp";
+	fake.drawn.clear();
+	DrawFrame();
+	CHECK(fake.drawn == "Recording waits, there's no camera on this map");
+	CHECK(DrawFrame() == 1);
+	fake.level = "maps/c1a0.bsp";
+	DrawFrame();
+	CHECK(DrawFrame() == 3);
+	fake.console.clear();
+	Detour<void __cdecl()>("client:HUD_Init")();
+	CHECK(Printed("Saved the video"));
+	fake.console.clear();
+	Command("bxt_camera_record");
+	Command("bxt_camera_record");
+	CHECK(Printed("The recording stopped because the camera's view was never drawn."));
+	std::filesystem::remove(videos);
+}
+
 int main(int, char** argv)
 {
 	TestCameraViews();
 	TestPlugin();
 	TestZoom();
 	TestControl();
+	TestVideo();
+	TestRecording(std::filesystem::absolute(argv[0]).parent_path());
 	TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;

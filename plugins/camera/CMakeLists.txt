@@ -1,6 +1,9 @@
-add_plugin(camera camera.cpp game.cpp plugin.cpp saved.cpp)
+add_plugin(camera camera.cpp capture.cpp game.cpp mp4.cpp plugin.cpp recording.cpp saved.cpp video.cpp)
 if (WIN32)
-	target_link_libraries(camera PRIVATE opengl32)
+	# Some versions of Windows don't have these, and then only recording doesn't work.
+	target_link_options(camera PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
+	target_link_libraries(camera PRIVATE opengl32 mfplat mfreadwrite mfuuid ole32 delayimp)
 else()
-	target_link_libraries(camera PRIVATE GL)
+	find_package(Threads REQUIRED)
+	target_link_libraries(camera PRIVATE GL Threads::Threads)
 endif()

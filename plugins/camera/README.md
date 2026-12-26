@@ -17,6 +17,7 @@ If you have the older camera with a `main.lua`, delete that file. A plugin can't
 | `bxt_camera_zoom_in`, `bxt_camera_zoom_out` | Zooms in and out by one step. |
 | `bxt_camera_save <name>` | Saves the camera's position, angles and zoom. Saving with the same name again replaces it. |
 | `bxt_camera_load <name>` | Puts the camera where it was saved. Without a name, it lists the saved cameras of the map. |
+| `bxt_camera_record [name]` | Records the camera's view to a video. Use it again to stop. |
 
 Every map has its own camera. It stays when you load a save or come back to the map, until you close the game or reload the plugin. Save it to keep it for longer.
 
@@ -39,6 +40,17 @@ bind KP_MINUS "bxt_camera_zoom_out"
 
 The cameras are in `cameras.txt` in the plugin's folder, which is made when you save the first one, one on each line, so you can also edit, delete and share them. Keep the file when you update the plugin. Every map has its own names, so you can use the same name on many maps.
 
+### Recording
+
+The videos are MP4 files in the `videos` folder of the plugin. Without a name, they get the map and the time. They only have the camera's view, in the full size of the game's window, however small the picture in the corner is. With `bxt_camera 0` you can record without the picture on your screen.
+
+- The videos have no sound.
+- The video follows the time in the game. It waits in the menu, while the game loads, and on maps without a camera.
+- While recording, the picture in the corner changes as often as the video, so `bxt_camera_record_fps 30` is easier for a slow computer.
+- Changing the size of the game's window stops the recording. If the game crashes, the video can't be played.
+- It also works while you play a demo. For a perfectly smooth video, set `host_framerate` to the length of a frame, such as `0.016667` for 60 frames in a second, and set it back to `0` after. The demo only has far entities if you recorded it with the camera placed.
+- Recording needs Windows with Media Foundation. The N versions of Windows need the Media Feature Pack for it.
+
 ## Settings
 
 | Variable | Default | What it does |
@@ -50,6 +62,8 @@ The cameras are in `cameras.txt` in the plugin's folder, which is made when you 
 | `bxt_camera_fov_step` | `5` | How much one step of zooming changes `bxt_camera_fov`. |
 | `bxt_camera_player` | `1` | Whether the camera shows you. |
 | `bxt_camera_far_entities` | `1` | Whether the camera shows entities outside the area you could see from your position. |
+| `bxt_camera_record_fps` | `60` | Frames in a second of the video, from `10` to `240`. |
+| `bxt_camera_record_bitrate` | `20` | Quality of the video in megabits in a second, from `1` to `200`. |
 | `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
 
 ## Good to know

@@ -21,6 +21,7 @@ namespace camera
 	struct CameraView
 	{
 		Vec3 origin, angles;
+		bool corner = true; // Show the picture in the corner. Without it, the view is only for videos.
 		int x = 0, y = 0, width = 0, height = 0; // On the player's screen, from the top left corner.
 		float fov = 90;
 		bool player = true; // Show the player.
@@ -62,6 +63,19 @@ namespace camera
 			// Limits drawing to a rectangle. nullptr for no limit.
 			virtual void SetScissor(const int* rectangle) = 0;
 			virtual void ClearToBlack() = 0;
+
+			// For videos. Then the camera's view is drawn over the whole window, and the game puts the player's view back.
+			enum class Picture
+			{
+				CORNER, // Draw it in the corner, there is no video.
+				KEEP, // The video doesn't need a picture yet, so the last one is still good.
+				VIDEO,
+			};
+			// Called once in a frame, with the time since the last one.
+			virtual Picture NextPicture(double seconds) { return Picture::CORNER; }
+			// Saves the player's view. Returns false if it can't make the picture.
+			virtual bool BeginVideoPicture(const int window[4]) { return false; }
+			virtual void EndVideoPicture() {}
 		};
 
 		explicit Camera(Game& game);
@@ -78,6 +92,11 @@ namespace camera
 		void EndTriangles();
 		// Called when all views are drawn, and can be called more than once.
 		void EndFrame();
+
+		// Where the picture is in the window, in OpenGL coordinates. Returns false if it's not shown.
+		bool CornerRectangle(int rectangle[4]) const;
+
+		static constexpr int BORDER = 2;
 
 		bool DrawingPlayer() const { return pass == Pass::PLAYER; }
 		bool DrawingCamera() const { return pass == Pass::CAMERA; }
@@ -113,6 +132,7 @@ namespace camera
 		};
 
 		void BeginCamera(ref_params_s& params, bool third_person);
+		void BeginCorner(ref_params_s& params);
 		void BeginRestore(ref_params_s& params);
 		void RestoreFov();
 
@@ -125,6 +145,8 @@ namespace camera
 		Pass pass = Pass::PLAYER;
 		bool requested = false; // The views after the player's one were asked for in this frame.
 		bool fade_in_views = false; // The screen fade is drawn in every view, and not once after them.
+		bool for_video = false; // This frame has a picture for the video.
+		int window[4] = {};
 		bool scissor = false;
 		bool restored = false;
 		CameraView drawn; // Doesn't change in the middle of a frame.

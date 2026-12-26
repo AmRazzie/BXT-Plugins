@@ -1,0 +1,98 @@
+#pragma once
+
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace camera
+{
+	struct VideoFormat
+	{
+		int width = 0, height = 0; // Even numbers.
+		int fps = 60;
+		int bitrate = 20000000; // Bits in a second.
+	};
+
+	// Writes a video file. Everything is called on the same thread.
+	class Encoder
+	{
+	public:
+		virtual ~Encoder() = default;
+		// The picture is NV12, and stays for count frames.
+		virtual bool Write(const std::vector<uint8_t>& picture, int count) = 0;
+		// Without this, the file can't be played.
+		virtual bool Finish() = 0;
+	};
+
+	using MakeEncoder = std::function<std::unique_ptr<Encoder>(const std::filesystem::path&, const VideoFormat&, std::string& error)>;
+
+	// Makes MP4 files with the encoder of Windows. Returns nullptr if it's not possible.
+	std::unique_ptr<Encoder> MakeMp4Encoder(const std::filesystem::path& path, const VideoFormat& format, std::string& error);
+
+	// From BGRA with the bottom row first, to the format that encoders use. The source can be a pixel bigger.
+	void ToNv12(const std::vector<uint8_t>& from, int from_width, const VideoFormat& format, std::vector<uint8_t>& to);
+
+	// Tells when the video needs a new picture. It follows the time in the game, so the video isn't too fast or slow when
+	// the game doesn't keep up, for example with host_framerate.
+	class FrameClock
+	{
+	public:
+		explicit FrameClock(int fps) : fps(fps) {}
+
+		// How many frames of the video the next picture is for.
+		int Advance(double seconds);
+		double Seconds() const { return static_cast<double>(frames) / fps; }
+
+	private:
+		int fps;
+		double elapsed = 0;
+		long long frames = 0;
+	};
+
+	// Encodes on another thread, so the game doesn't wait for it.
+	class VideoWriter
+	{
+	public:
+		VideoWriter(MakeEncoder make_encoder, std::filesystem::path path, int source_width, VideoFormat format);
+		~VideoWriter();
+
+		// An old buffer, to not make a new one for each picture.
+		std::vector<uint8_t> Buffer();
+		// Waits if the encoder is too far behind.
+		void Add(std::vector<uint8_t> pixels, int count);
+		// Waits until the file is ready. Returns false if something went wrong at any time.
+		bool Finish();
+		bool Failed();
+		std::string Error();
+
+	private:
+		struct Picture
+		{
+			std::vector<uint8_t> pixels;
+			int count;
+		};
+
+		void Run();
+
+		const MakeEncoder make_encoder;
+		const std::filesystem::path path;
+		const int source_width;
+		const VideoFormat format;
+
+		std::mutex mutex;
+		std::condition_variable changed;
+		std::deque<Picture> pictures;
+		std::vector<std::vector<uint8_t>> old_buffers;
+		bool finishing = false;
+		bool failed = false;
+		std::string error;
+		std::thread thread;
+	};
+}

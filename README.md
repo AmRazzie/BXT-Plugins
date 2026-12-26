@@ -9,7 +9,7 @@ Plugins for [BunnymodXT-Plugin](https://github.com/AmRazzie/BunnymodXT-Plugin/tr
 
 | Plugin | Kind | What it does |
 | --- | --- | --- |
-| [camera](plugins/camera) | DLL | A camera you place in the level, with its view in a corner of the screen. |
+| [camera](plugins/camera) | DLL | A camera you place in the level, with its view in a corner of the screen or in a video. |
 | [hlinspect](plugins/hlinspect) | Luau | Shows monster schedules, routes, sounds, scripted sequences and nodes. |
 | [strafe-guide](plugins/strafe-guide) | Luau | Shows whether you strafe too slow or too fast, the timing of your jumps, and the time you lose. |
 | [tankfird](plugins/tankfird) | Luau | The features from Tankfird's version of Bunnymod XT. |

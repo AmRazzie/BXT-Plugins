@@ -13,13 +13,27 @@ namespace camera
 		constexpr int MAX_PACKET_ENTITIES = 256;
 		// Room for entities that weren't counted, for example hidden ones shown by a BXT variable.
 		constexpr int PACKET_RESERVE = 32;
-		constexpr int BORDER = 2;
 		constexpr int MIN_SIZE = 16;
 
 		template<typename T, size_t N>
 		void Copy(const T (&from)[N], T (&to)[N])
 		{
 			std::copy(from, from + N, to);
+		}
+
+		// The rectangle of the picture in the real window, which can have another size.
+		void Corner(const CameraView& view, const int viewport[4], const int window[4], int out[4])
+		{
+			const double scale_x = static_cast<double>(window[2]) / viewport[2];
+			const double scale_y = static_cast<double>(window[3]) / viewport[3];
+			const int left = window[0] + static_cast<int>(std::lround(view.x * scale_x));
+			const int right = window[0] + static_cast<int>(std::lround((view.x + view.width) * scale_x));
+			const int top = window[1] + window[3] - static_cast<int>(std::lround(view.y * scale_y));
+			const int bottom = window[1] + window[3] - static_cast<int>(std::lround((view.y + view.height) * scale_y));
+			out[0] = left;
+			out[1] = bottom;
+			out[2] = right - left;
+			out[3] = top - bottom;
 		}
 	}
 
@@ -81,7 +95,7 @@ namespace camera
 	void Camera::EndPlayerView(ref_params_t& params)
 	{
 		// The game already has another view when spectating with the small window.
-		if (!active || params.nextView || view.width < MIN_SIZE || view.height < MIN_SIZE)
+		if (!active || params.nextView)
 			return;
 
 		Copy(params.vieworg, player.origin);
@@ -92,6 +106,15 @@ namespace camera
 		Copy(params.viewport, player.viewport);
 		if (player.viewport[2] <= 0 || player.viewport[3] <= 0)
 			return;
+
+		const auto picture = game.NextPicture(params.paused ? 0 : params.frametime);
+		for_video = picture == Game::Picture::VIDEO;
+		if (picture == Game::Picture::KEEP
+			|| (!for_video && (!view.corner || view.width < MIN_SIZE || view.height < MIN_SIZE))) {
+			// These are only for this frame.
+			kept.clear();
+			return;
+		}
 
 		drawn = view;
 		requested = true;
@@ -110,30 +133,20 @@ namespace camera
 		params.viewangles[1] = drawn.angles.y;
 		params.viewangles[2] = drawn.angles.z;
 		AngleVectors(params.viewangles, params.forward, params.right, params.up);
-		params.viewport[0] = player.viewport[0] + drawn.x;
-		params.viewport[1] = player.viewport[1] + drawn.y;
-		params.viewport[2] = drawn.width;
-		params.viewport[3] = drawn.height;
 		params.onlyClientDraw = 0;
 		params.nextView = 1;
 
-		// The rectangle on the real screen, which can have another size. The viewport is still the player's one here.
-		int screen[4] = {};
-		game.GetViewport(screen);
-		const double scale_x = static_cast<double>(screen[2]) / player.viewport[2];
-		const double scale_y = static_cast<double>(screen[3]) / player.viewport[3];
-		const int left = screen[0] + static_cast<int>(std::lround(drawn.x * scale_x));
-		const int right = screen[0] + static_cast<int>(std::lround((drawn.x + drawn.width) * scale_x));
-		const int top = screen[1] + screen[3] - static_cast<int>(std::lround(drawn.y * scale_y));
-		const int bottom = screen[1] + screen[3] - static_cast<int>(std::lround((drawn.y + drawn.height) * scale_y));
-
-		// Without this, clearing the screen for the second view would also clear the first one.
-		const int outside[] = { left - BORDER, bottom - BORDER, right - left + 2 * BORDER, top - bottom + 2 * BORDER };
-		game.SetScissor(outside);
-		game.ClearToBlack();
-		const int inside[] = { left, bottom, right - left, top - bottom };
-		game.SetScissor(inside);
-		scissor = true;
+		// The viewport is still the player's one here.
+		game.GetViewport(window);
+		for_video = for_video && game.BeginVideoPicture(window);
+		if (for_video) {
+			Copy(player.viewport, params.viewport);
+			game.SetScissor(window);
+			game.ClearToBlack();
+			scissor = true;
+		} else {
+			BeginCorner(params);
+		}
 
 		// The weapon is only for the player's view. The engine doesn't draw it without a model.
 		viewmodel = game.ViewModel();
@@ -151,6 +164,31 @@ namespace camera
 			if (entity && entity->model)
 				game.AddVisibleEntity(ET_PLAYER, entity);
 		}
+	}
+
+	void Camera::BeginCorner(ref_params_t& params)
+	{
+		params.viewport[0] = player.viewport[0] + drawn.x;
+		params.viewport[1] = player.viewport[1] + drawn.y;
+		params.viewport[2] = drawn.width;
+		params.viewport[3] = drawn.height;
+
+		// Without this, clearing the screen for the second view would also clear the first one.
+		int inside[4];
+		Corner(drawn, player.viewport, window, inside);
+		const int outside[] = { inside[0] - BORDER, inside[1] - BORDER, inside[2] + 2 * BORDER, inside[3] + 2 * BORDER };
+		game.SetScissor(outside);
+		game.ClearToBlack();
+		game.SetScissor(inside);
+		scissor = true;
+	}
+
+	bool Camera::CornerRectangle(int rectangle[4]) const
+	{
+		if (!active || !view.corner || view.width < MIN_SIZE || view.height < MIN_SIZE || window[2] <= 0)
+			return false;
+		Corner(view, player.viewport, window, rectangle);
+		return true;
 	}
 
 	void Camera::SetFov(float& engine_fov)
@@ -185,6 +223,12 @@ namespace camera
 		Copy(player.viewport, params.viewport);
 		params.onlyClientDraw = 1;
 		params.nextView = 0;
+
+		if (for_video) {
+			game.SetScissor(nullptr);
+			game.EndVideoPicture();
+			for_video = false;
+		}
 
 		// Nothing gets through this.
 		const int nothing[] = { 0, 0, 0, 0 };

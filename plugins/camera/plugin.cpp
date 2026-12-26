@@ -6,12 +6,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
 
 #include "game.hpp"
+#include "recording.hpp"
 #include "saved.hpp"
 
 #ifndef _WIN32
@@ -28,9 +30,11 @@ namespace
 
 	const bxt_api* api;
 	bxt_plugin* plugin;
+	std::unique_ptr<Recording> recording;
 	std::unique_ptr<BxtGame> game;
 	std::unique_ptr<Camera> view;
 	std::unique_ptr<SavedCameras> saved;
+	std::filesystem::path folder;
 
 	struct
 	{
@@ -42,6 +46,8 @@ namespace
 		bxt_cvar* player;
 		bxt_cvar* far_entities;
 		bxt_cvar* far_effects;
+		bxt_cvar* record_fps;
+		bxt_cvar* record_bitrate;
 	} cvars;
 
 	struct Placed
@@ -154,6 +160,10 @@ namespace
 	{
 		// All views are drawn.
 		view->EndFrame();
+		// While there's a video, the picture in the corner is a copy of it.
+		int rectangle[4];
+		if (recording->Active() && view->CornerRectangle(rectangle))
+			recording->DrawPicture(rectangle, Camera::BORDER);
 		next_HUD_Redraw(time, intermission);
 	}
 
@@ -359,8 +369,12 @@ namespace
 		tried_client_hooks = false;
 	}
 
+	void StopRecording();
+
 	void __cdecl HUD_Init()
 	{
+		// The game may have a new window after this.
+		StopRecording();
 		UnhookClient();
 		HookClient();
 		next_HUD_Init();
@@ -605,18 +619,80 @@ namespace
 		Print(names.empty() ? "There are no saved cameras for " + map + "." : "Saved cameras for " + map + ": " + names);
 	}
 
-	void BXT_CALL Hud(bxt_plugin*, const char*, void*)
+	std::string Time(double seconds)
 	{
-		const auto placed = Enabled(cvars.show) ? cameras.find(Map()) : cameras.end();
-		if (placed == cameras.end()) {
-			StopControl();
-			view->Set(nullptr);
+		const int whole = static_cast<int>(seconds);
+		char text[32];
+		std::snprintf(text, sizeof(text), "%d:%02d", whole / 60, whole % 60);
+		return text;
+	}
+
+	void StopRecording()
+	{
+		if (!recording->Active())
+			return;
+		const auto path = recording->Path().u8string();
+		if (recording->Stop()) {
+			Print("Saved the video, " + Time(recording->Seconds()) + ": " + path);
+			return;
+		}
+		const auto error = recording->Error();
+		Print("The recording stopped because " + (error.empty() ? "the camera's view was never drawn" : error) + ".");
+		if (!error.empty() && recording->Seconds() > 0)
+			Print("What was recorded before that may be in " + path);
+	}
+
+	void BXT_CALL RecordCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+	{
+		if (recording->Active()) {
+			StopRecording();
+			return;
+		}
+		if (!FindCamera())
+			return;
+
+		auto name = JoinName(argc, argv);
+		if (name.empty()) {
+			char text[64];
+			const auto now = std::time(nullptr);
+			std::strftime(text, sizeof(text), "%Y-%m-%d_%H-%M-%S", std::localtime(&now));
+			name = Map() + "_" + text;
+		}
+		if (!SavedCameras::ValidName(name) || name.find_first_of("/:*?<>|") != std::string::npos) {
+			Print("Usage: bxt_camera_record [name], where the name can be used for a file");
 			return;
 		}
 
+		std::error_code error;
+		const auto videos = folder / "videos";
+		std::filesystem::create_directories(videos, error);
+		const auto path = videos / std::filesystem::u8path(name + ".mp4");
+		if (std::filesystem::exists(path, error)) {
+			Print("There's already a video with this name: " + path.u8string());
+			return;
+		}
+		const int fps = static_cast<int>(Number(cvars.record_fps, 10, 240));
+		recording->Start(path, fps, static_cast<int>(Number(cvars.record_bitrate, 1, 200) * 1000000));
+		Print("Recording the camera's view. Run bxt_camera_record again to stop.");
+	}
+
+	void BXT_CALL Hud(bxt_plugin*, const char*, void*)
+	{
 		bxt_screen screen;
 		api->screen(plugin, &screen);
+		const bool show = Enabled(cvars.show);
+		const auto placed = show || recording->Active() ? cameras.find(Map()) : cameras.end();
+		if (!show || placed == cameras.end())
+			StopControl();
+		if (placed == cameras.end()) {
+			view->Set(nullptr);
+			if (recording->Active())
+				api->draw_text(plugin, MARGIN, MARGIN, "Recording waits, there's no camera on this map", nullptr);
+			return;
+		}
+
 		CameraView settings;
+		settings.corner = show;
 		settings.origin = placed->second.origin;
 		settings.angles = placed->second.angles;
 
@@ -644,6 +720,11 @@ namespace
 
 		if (control::enabled)
 			api->draw_text(plugin, settings.x + 5, settings.y + 5, "Controlling the camera", nullptr);
+		if (recording->Active()) {
+			const auto line = "Recording " + Time(recording->Seconds());
+			const int y = show ? settings.y + 5 + (control::enabled ? screen.line_height : 0) : MARGIN;
+			api->draw_text(plugin, show ? settings.x + 5 : MARGIN, y, line.c_str(), nullptr);
+		}
 	}
 
 	// The folder of the plugin.
@@ -667,10 +748,13 @@ namespace
 	{
 		// For when the plugin is loaded in the middle of the game.
 		HookClient();
+		if (recording->Failed())
+			StopRecording();
 	}
 
 	void BXT_CALL Unload(bxt_plugin*, const char*, void*)
 	{
+		StopRecording();
 		control::enabled = false;
 		view->Set(nullptr);
 		view->EndFrame();
@@ -689,9 +773,11 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		return 0;
 	}
 
-	game = std::make_unique<BxtGame>(api, plugin);
+	recording = std::make_unique<Recording>(MakeMp4Encoder);
+	game = std::make_unique<BxtGame>(api, plugin, *recording);
 	view = std::make_unique<Camera>(*game);
-	saved = std::make_unique<SavedCameras>(Folder() / "cameras.txt");
+	folder = Folder();
+	saved = std::make_unique<SavedCameras>(folder / "cameras.txt");
 
 	const auto cvar = [](bxt_cvar*& out, const char* name, const char* value) {
 		out = api->cvar(plugin, name, value);
@@ -705,6 +791,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !cvar(cvars.player, "bxt_camera_player", "1")
 		|| !cvar(cvars.far_entities, "bxt_camera_far_entities", "1")
 		|| !cvar(cvars.far_effects, "bxt_camera_far_effects", "1")
+		|| !cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
+		|| !cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 		|| !api->command(plugin, "bxt_camera_place", PlaceCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_set", SetCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_remove", RemoveCommand, nullptr)
@@ -712,7 +800,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !api->command(plugin, "bxt_camera_zoom_out", ZoomOutCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_control", ControlCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_save", SaveCommand, nullptr)
-		|| !api->command(plugin, "bxt_camera_load", LoadCommand, nullptr))
+		|| !api->command(plugin, "bxt_camera_load", LoadCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_record", RecordCommand, nullptr))
 		return 0;
 
 	for (const auto& function : functions)

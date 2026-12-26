@@ -1,0 +1,338 @@
+#include "capture.hpp"
+
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+#include <GL/gl.h>
+#else
+#include <GL/gl.h>
+// Without the X11 headers, which aren't always there.
+extern "C" {
+	void* glXGetCurrentContext();
+	void (*glXGetProcAddressARB(const GLubyte* name))();
+}
+#endif
+
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+
+namespace camera
+{
+	namespace
+	{
+		constexpr GLenum READ_FRAMEBUFFER = 0x8CA8, DRAW_FRAMEBUFFER = 0x8CA9;
+		constexpr GLenum READ_FRAMEBUFFER_BINDING = 0x8CAA, DRAW_FRAMEBUFFER_BINDING = 0x8CA6;
+		constexpr GLenum COLOR_ATTACHMENT0 = 0x8CE0, FRAMEBUFFER_COMPLETE = 0x8CD5;
+		constexpr GLenum PIXEL_PACK_BUFFER = 0x88EB, PIXEL_PACK_BUFFER_BINDING = 0x88ED;
+		constexpr GLenum STREAM_READ = 0x88E1, READ_ONLY = 0x88B8;
+		constexpr GLenum TEXTURE0 = 0x84C0, MAX_TEXTURE_UNITS = 0x84E2, CURRENT_PROGRAM = 0x8B8D;
+		constexpr GLenum BGRA = 0x80E1, CLAMP_TO_EDGE = 0x812F, TEXTURE_CUBE_MAP = 0x8513, TEXTURE_3D = 0x806F;
+
+		// Newer than what Windows has in its OpenGL library.
+		struct
+		{
+			void (APIENTRY* GenFramebuffers)(GLsizei, GLuint*);
+			void (APIENTRY* DeleteFramebuffers)(GLsizei, const GLuint*);
+			void (APIENTRY* BindFramebuffer)(GLenum, GLuint);
+			void (APIENTRY* FramebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint);
+			GLenum (APIENTRY* CheckFramebufferStatus)(GLenum);
+			void (APIENTRY* BlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+			void (APIENTRY* GenerateMipmap)(GLenum);
+			void (APIENTRY* GenBuffers)(GLsizei, GLuint*);
+			void (APIENTRY* DeleteBuffers)(GLsizei, const GLuint*);
+			void (APIENTRY* BindBuffer)(GLenum, GLuint);
+			void (APIENTRY* BufferData)(GLenum, ptrdiff_t, const void*, GLenum);
+			void* (APIENTRY* MapBuffer)(GLenum, GLenum);
+			GLboolean (APIENTRY* UnmapBuffer)(GLenum);
+			void (APIENTRY* ActiveTexture)(GLenum);
+			void (APIENTRY* UseProgram)(GLuint); // Can be missing, and then the game doesn't use it either.
+		} gl;
+
+		void* CurrentContext()
+		{
+			#ifdef _WIN32
+			return wglGetCurrentContext();
+			#else
+			return glXGetCurrentContext();
+			#endif
+		}
+
+		template<typename T>
+		bool Load(T& function, const char* name)
+		{
+			for (const auto suffix : { "", "EXT", "ARB" }) {
+				const auto full_name = std::string(name) + suffix;
+				#ifdef _WIN32
+				function = reinterpret_cast<T>(wglGetProcAddress(full_name.c_str()));
+				#else
+				function = reinterpret_cast<T>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>(full_name.c_str())));
+				#endif
+				if (function)
+					return true;
+			}
+			return false;
+		}
+
+		bool LoadFunctions()
+		{
+			Load(gl.UseProgram, "glUseProgram");
+			return Load(gl.GenFramebuffers, "glGenFramebuffers")
+				&& Load(gl.DeleteFramebuffers, "glDeleteFramebuffers")
+				&& Load(gl.BindFramebuffer, "glBindFramebuffer")
+				&& Load(gl.FramebufferTexture2D, "glFramebufferTexture2D")
+				&& Load(gl.CheckFramebufferStatus, "glCheckFramebufferStatus")
+				&& Load(gl.BlitFramebuffer, "glBlitFramebuffer")
+				&& Load(gl.GenerateMipmap, "glGenerateMipmap")
+				&& Load(gl.GenBuffers, "glGenBuffers")
+				&& Load(gl.DeleteBuffers, "glDeleteBuffers")
+				&& Load(gl.BindBuffer, "glBindBuffer")
+				&& Load(gl.BufferData, "glBufferData")
+				&& Load(gl.MapBuffer, "glMapBuffer")
+				&& Load(gl.UnmapBuffer, "glUnmapBuffer")
+				&& Load(gl.ActiveTexture, "glActiveTexture");
+		}
+
+		GLint Get(GLenum name)
+		{
+			GLint value = 0;
+			glGetIntegerv(name, &value);
+			return value;
+		}
+
+		// Puts back what the game was using.
+		class Bindings
+		{
+		public:
+			Bindings()
+				: read(Get(READ_FRAMEBUFFER_BINDING))
+				, draw(Get(DRAW_FRAMEBUFFER_BINDING))
+				, buffer(Get(PIXEL_PACK_BUFFER_BINDING))
+			{
+				glPushAttrib(GL_ALL_ATTRIB_BITS);
+				glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+			}
+
+			~Bindings()
+			{
+				gl.BindFramebuffer(READ_FRAMEBUFFER, read);
+				gl.BindFramebuffer(DRAW_FRAMEBUFFER, draw);
+				gl.BindBuffer(PIXEL_PACK_BUFFER, buffer);
+				glPopClientAttrib();
+				glPopAttrib();
+			}
+
+			const GLuint read, draw, buffer;
+		};
+	}
+
+	Capture::~Capture()
+	{
+		Release();
+	}
+
+	bool Capture::Fail(const std::string& text)
+	{
+		error = text;
+		return false;
+	}
+
+	void Capture::Release()
+	{
+		// They went away together with the old context.
+		if (context && context == CurrentContext()) {
+			for (const auto image : { &player, &picture }) {
+				gl.DeleteFramebuffers(1, &image->framebuffer);
+				glDeleteTextures(1, &image->texture);
+			}
+			gl.DeleteBuffers(BUFFERS, buffers);
+		}
+		context = nullptr;
+		player = picture = {};
+		std::fill(std::begin(buffers), std::end(buffers), 0);
+		width = height = 0;
+		has_picture = false;
+		next = waiting = 0;
+	}
+
+	bool Capture::MakeImage(Image& image)
+	{
+		glGenTextures(1, &image.texture);
+		glBindTexture(GL_TEXTURE_2D, image.texture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, BGRA, GL_UNSIGNED_BYTE, nullptr);
+
+		gl.GenFramebuffers(1, &image.framebuffer);
+		gl.BindFramebuffer(DRAW_FRAMEBUFFER, image.framebuffer);
+		gl.FramebufferTexture2D(DRAW_FRAMEBUFFER, COLOR_ATTACHMENT0, GL_TEXTURE_2D, image.texture, 0);
+		return gl.CheckFramebufferStatus(DRAW_FRAMEBUFFER) == FRAMEBUFFER_COMPLETE;
+	}
+
+	bool Capture::Prepare(int new_width, int new_height)
+	{
+		if (context && context == CurrentContext() && width == new_width && height == new_height)
+			return true;
+		Release();
+		if (new_width <= 0 || new_height <= 0 || !CurrentContext())
+			return Fail("there is nothing to record");
+		if (!LoadFunctions())
+			return Fail("the graphics driver doesn't have the needed functions of OpenGL");
+
+		const Bindings bindings;
+		context = CurrentContext();
+		width = new_width;
+		height = new_height;
+		gl.ActiveTexture(TEXTURE0);
+		if (!MakeImage(player) || !MakeImage(picture)) {
+			Release();
+			return Fail("the graphics driver couldn't make a picture of this size");
+		}
+
+		gl.GenBuffers(BUFFERS, buffers);
+		for (const auto buffer : buffers) {
+			gl.BindBuffer(PIXEL_PACK_BUFFER, buffer);
+			gl.BufferData(PIXEL_PACK_BUFFER, static_cast<ptrdiff_t>(width) * height * 4, nullptr, STREAM_READ);
+		}
+		return true;
+	}
+
+	// This also works if the game draws with antialiasing.
+	void Capture::CopyTo(const Image& image)
+	{
+		const Bindings bindings;
+		glDisable(GL_SCISSOR_TEST);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		// The game draws there, so that's where to copy from.
+		gl.BindFramebuffer(READ_FRAMEBUFFER, bindings.draw);
+		gl.BindFramebuffer(DRAW_FRAMEBUFFER, image.framebuffer);
+		gl.BlitFramebuffer(window[0], window[1], window[0] + width, window[1] + height, 0, 0, width, height,
+			GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	}
+
+	void Capture::Draw(const Image& image, const int rectangle[4], bool smaller, int border)
+	{
+		glPushAttrib(GL_ALL_ATTRIB_BITS);
+		const GLuint program = gl.UseProgram ? Get(CURRENT_PROGRAM) : 0;
+		if (program)
+			gl.UseProgram(0);
+
+		for (int i = std::min(std::max(Get(MAX_TEXTURE_UNITS), 1), 8) - 1; i >= 0; --i) {
+			gl.ActiveTexture(TEXTURE0 + i);
+			for (const auto target : { static_cast<GLenum>(GL_TEXTURE_1D), static_cast<GLenum>(GL_TEXTURE_2D), TEXTURE_3D, TEXTURE_CUBE_MAP })
+				glDisable(target);
+			for (const auto coordinate : { GL_TEXTURE_GEN_S, GL_TEXTURE_GEN_T, GL_TEXTURE_GEN_R, GL_TEXTURE_GEN_Q })
+				glDisable(coordinate);
+		}
+		for (const auto capability : { GL_SCISSOR_TEST, GL_BLEND, GL_ALPHA_TEST, GL_DEPTH_TEST, GL_STENCIL_TEST, GL_CULL_FACE,
+			GL_FOG, GL_LIGHTING, GL_COLOR_LOGIC_OP, GL_POLYGON_STIPPLE, GL_POLYGON_OFFSET_FILL })
+			glDisable(capability);
+		glDepthMask(GL_FALSE);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+
+		if (border > 0) {
+			glEnable(GL_SCISSOR_TEST);
+			glScissor(rectangle[0] - border, rectangle[1] - border, rectangle[2] + 2 * border, rectangle[3] + 2 * border);
+			glClearColor(0, 0, 0, 1);
+			glClear(GL_COLOR_BUFFER_BIT);
+			glDisable(GL_SCISSOR_TEST);
+		}
+
+		glEnable(GL_TEXTURE_2D);
+		glBindTexture(GL_TEXTURE_2D, image.texture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, smaller ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
+		glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+		glViewport(rectangle[0], rectangle[1], rectangle[2], rectangle[3]);
+
+		for (const auto matrix : { GL_TEXTURE, GL_PROJECTION, GL_MODELVIEW }) {
+			glMatrixMode(matrix);
+			glPushMatrix();
+			glLoadIdentity();
+		}
+		glBegin(GL_QUADS);
+		for (const auto corner : { 0, 1, 3, 2 }) {
+			const float x = static_cast<float>(corner & 1), y = static_cast<float>(corner >> 1);
+			glTexCoord2f(x, y);
+			glVertex2f(2 * x - 1, 2 * y - 1);
+		}
+		glEnd();
+		for (const auto matrix : { GL_MODELVIEW, GL_PROJECTION, GL_TEXTURE }) {
+			glMatrixMode(matrix);
+			glPopMatrix();
+		}
+
+		if (program)
+			gl.UseProgram(program);
+		glPopAttrib();
+	}
+
+	bool Capture::SavePlayer(const int new_window[4])
+	{
+		if (!Prepare(new_window[2], new_window[3]))
+			return false;
+		std::copy(new_window, new_window + 4, window);
+		CopyTo(player);
+		return true;
+	}
+
+	bool Capture::TakePicture(int count)
+	{
+		if (!context || context != CurrentContext())
+			return Fail("the game's window was made again");
+
+		CopyTo(picture);
+		Draw(player, window, false, 0);
+
+		const Bindings bindings;
+		gl.ActiveTexture(TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, picture.texture);
+		// The picture in the corner is smaller, and without these it would flicker.
+		gl.GenerateMipmap(GL_TEXTURE_2D);
+		has_picture = true;
+
+		// Fetch() makes room before this.
+		if (waiting == BUFFERS)
+			return Fail("a picture was lost");
+		gl.BindFramebuffer(READ_FRAMEBUFFER, picture.framebuffer);
+		gl.BindBuffer(PIXEL_PACK_BUFFER, buffers[next]);
+		glPixelStorei(GL_PACK_ALIGNMENT, 4);
+		glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+		glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+		glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+		glPixelStorei(GL_PACK_SWAP_BYTES, GL_FALSE);
+		glReadPixels(0, 0, width, height, BGRA, GL_UNSIGNED_BYTE, nullptr);
+		counts[next] = count;
+		next = (next + 1) % BUFFERS;
+		++waiting;
+		return true;
+	}
+
+	void Capture::DrawPicture(const int rectangle[4], int border)
+	{
+		if (has_picture && context == CurrentContext())
+			Draw(picture, rectangle, true, border);
+	}
+
+	bool Capture::Fetch(std::vector<uint8_t>& pixels, int& count, bool flush)
+	{
+		if (waiting == 0 || (!flush && waiting < BUFFERS) || context != CurrentContext())
+			return false;
+
+		const int index = (next - waiting + BUFFERS) % BUFFERS;
+		--waiting;
+		const Bindings bindings;
+		gl.BindBuffer(PIXEL_PACK_BUFFER, buffers[index]);
+		const auto data = gl.MapBuffer(PIXEL_PACK_BUFFER, READ_ONLY);
+		if (!data)
+			return Fail("the graphics driver didn't give the picture");
+		pixels.resize(static_cast<size_t>(width) * height * 4);
+		std::memcpy(pixels.data(), data, pixels.size());
+		gl.UnmapBuffer(PIXEL_PACK_BUFFER);
+		count = counts[index];
+		return true;
+	}
+}
