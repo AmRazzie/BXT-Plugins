@@ -6,6 +6,7 @@
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include <psapi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -23,10 +24,55 @@ using namespace camera;
 		} \
 	} while (0)
 
+// Megabytes that this process can still use, and what it uses.
+static void PrintMemory(const char* when)
+{
+	PROCESS_MEMORY_COUNTERS memory = { sizeof(memory) };
+	GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));
+	MEMORYSTATUSEX status = { sizeof(status) };
+	GlobalMemoryStatusEx(&status);
+	std::cout << when << ": " << memory.PagefileUsage / 1048576 << " MB used, at most " << memory.PeakPagefileUsage / 1048576 << ", "
+		<< status.ullAvailVirtual / 1048576 << " MB of addresses free" << std::endl;
+}
+
+// The size of a big window.
+static bool BigVideo(const std::filesystem::path& path, int width, int height, int fps)
+{
+	VideoFormat format;
+	format.width = width;
+	format.height = height;
+	format.fps = fps;
+	format.sound_rate = 44100;
+	std::vector<uint8_t> pixels(width * height * 4);
+	for (size_t i = 0; i < pixels.size(); ++i)
+		pixels[i] = static_cast<uint8_t>((i * 7919) >> 9);
+	VideoWriter writer(MakeMp4Encoder, path, width, format);
+	for (int i = 0; i < fps; ++i) {
+		writer.AddSound(std::vector<int16_t>(44100 / fps * 2));
+		writer.Add(pixels, 1);
+		if (i == fps / 2)
+			PrintMemory("Halfway");
+	}
+	const bool finished = writer.Finish();
+	std::error_code error;
+	std::cout << width << "x" << height << " " << fps << ": " << (finished ? "ok" : writer.Error()) << ", "
+		<< std::filesystem::file_size(path, error) << " bytes" << std::endl;
+	std::filesystem::remove(path, error);
+	return finished;
+}
+
 int main(int, char** argv)
 {
 	const auto path = std::filesystem::absolute(argv[0]).parent_path() / "camera-test.mp4";
 	std::filesystem::remove(path);
+
+	PrintMemory("Start");
+	bool big = true;
+	for (const auto& size : { std::pair<int, int>{ 1920, 1080 }, { 2560, 1440 } })
+		for (const int fps : { 30, 60 })
+			big = BigVideo(path, size.first, size.second, fps) && big;
+	PrintMemory("End");
+	REQUIRE(big);
 
 	// White on the top, and black on the bottom. The source is a pixel bigger than the video.
 	const int width = 641, height = 361;

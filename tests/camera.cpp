@@ -653,6 +653,7 @@ static void TestPlugin()
 	add("client:V_CalcRefdef", GameCalcRefdef);
 	add("client:CL_IsThirdPerson", GameZero);
 	add("client:HUD_Init", GameNothing);
+	add("client:HUD_Shutdown", GameNothing);
 	add("client:HUD_VidInit", GameNothing);
 	add("client:HUD_Redraw", GameRedraw);
 	add("client:HUD_Frame", GameFrame);
@@ -714,7 +715,7 @@ static void TestPlugin()
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
 	static const auto api = MakeApi();
 	CHECK(bxt_plugin_main(&api, nullptr));
-	CHECK(fake.detours.size() == 20);
+	CHECK(fake.detours.size() == 21);
 
 	// Nothing changes without a camera.
 	CHECK(DrawFrame() == 1 && weapons == 1 && particles == 1 && triangles == 1 && seen_fov == 90);
@@ -1406,6 +1407,11 @@ static void TestRecording(const std::filesystem::path& folder)
 	fake.console.clear();
 	Command("bxt_camera_record");
 	Command("bxt_camera_record");
+	// Closing the game also stops it.
+	Command("bxt_camera_record");
+	fake.console.clear();
+	Detour<void __cdecl()>("client:HUD_Shutdown")();
+	CHECK(Printed("The recording stopped") || Printed("Saved the video"));
 	CHECK(Printed("The recording stopped because the camera's view was never drawn."));
 	std::filesystem::remove(videos);
 }

@@ -155,12 +155,12 @@ namespace camera
 			if (!picture.sound.empty()) {
 				if (encoder->WriteSound(picture.sound))
 					continue;
-				fail("the sound couldn't be written, maybe the disk is full");
+				fail("the sound couldn't be written, " + encoder->Error());
 				return;
 			}
 			ToNv12(picture.pixels, source_width, format, converted);
 			if (!encoder->Write(converted, picture.count)) {
-				fail("the video couldn't be written, maybe the disk is full");
+				fail("the video couldn't be written, " + encoder->Error());
 				return;
 			}
 			const std::lock_guard<std::mutex> lock(mutex);
@@ -168,6 +168,6 @@ namespace camera
 				old_buffers.push_back(std::move(picture.pixels));
 		}
 		if (!encoder->Finish())
-			fail("the video couldn't be finished, maybe the disk is full");
+			fail("the video couldn't be finished, " + encoder->Error());
 	}
 }

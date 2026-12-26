@@ -45,6 +45,13 @@ namespace camera
 			T* pointer = nullptr;
 		};
 
+		std::string ErrorText(HRESULT result, const char* step)
+		{
+			char text[128];
+			std::snprintf(text, sizeof(text), "error 0x%08lX at %s", static_cast<unsigned long>(result), step);
+			return text;
+		}
+
 		class Mp4Encoder : public Encoder
 		{
 		public:
@@ -120,7 +127,16 @@ namespace camera
 
 			bool Finish() override
 			{
-				return SendSound(sound_samples + static_cast<LONGLONG>(sound.size() / 2)) && SUCCEEDED(writer->Finalize());
+				return SendSound(sound_samples + static_cast<LONGLONG>(sound.size() / 2)) && Check(writer->Finalize(), "Finalize");
+			}
+
+			std::string Error() const override
+			{
+				if (failed_result == E_OUTOFMEMORY || failed_result == MF_E_INSUFFICIENT_BUFFER)
+					return "the game is out of memory";
+				if (failed_result == HRESULT_FROM_WIN32(ERROR_DISK_FULL))
+					return "the disk is full";
+				return ErrorText(failed_result, failed_step);
 			}
 
 		private:
@@ -138,24 +154,33 @@ namespace camera
 				return WriteSample(sound_stream, buffer, start * SECOND / format.sound_rate, sound_samples * SECOND / format.sound_rate);
 			}
 
-			static bool MakeBuffer(const void* from, size_t bytes, Com<IMFMediaBuffer>& buffer)
+			bool Check(HRESULT result, const char* step)
+			{
+				if (SUCCEEDED(result))
+					return true;
+				failed_result = result;
+				failed_step = step;
+				return false;
+			}
+
+			bool MakeBuffer(const void* from, size_t bytes, Com<IMFMediaBuffer>& buffer)
 			{
 				BYTE* data;
 				const auto size = static_cast<DWORD>(bytes);
-				if (FAILED(MFCreateMemoryBuffer(size, &buffer)) || FAILED(buffer->Lock(&data, nullptr, nullptr)))
+				if (!Check(MFCreateMemoryBuffer(size, &buffer), "making a buffer") || !Check(buffer->Lock(&data, nullptr, nullptr), "Lock"))
 					return false;
 				std::memcpy(data, from, size);
-				return SUCCEEDED(buffer->Unlock()) && SUCCEEDED(buffer->SetCurrentLength(size));
+				return Check(buffer->Unlock(), "Unlock") && Check(buffer->SetCurrentLength(size), "SetCurrentLength");
 			}
 
 			bool WriteSample(DWORD to, Com<IMFMediaBuffer>& buffer, LONGLONG start, LONGLONG end)
 			{
 				Com<IMFSample> sample;
-				return SUCCEEDED(MFCreateSample(&sample))
-					&& SUCCEEDED(sample->AddBuffer(buffer.Get()))
-					&& SUCCEEDED(sample->SetSampleTime(start))
-					&& SUCCEEDED(sample->SetSampleDuration(end - start))
-					&& SUCCEEDED(writer->WriteSample(to, sample.Get()));
+				return Check(MFCreateSample(&sample), "making a sample")
+					&& Check(sample->AddBuffer(buffer.Get()), "AddBuffer")
+					&& Check(sample->SetSampleTime(start), "SetSampleTime")
+					&& Check(sample->SetSampleDuration(end - start), "SetSampleDuration")
+					&& Check(writer->WriteSample(to, sample.Get()), to == stream ? "WriteSample" : "WriteSample for sound");
 			}
 
 			HRESULT SetSoundType(Com<IMFMediaType>& type, const GUID& subtype)
@@ -193,6 +218,8 @@ namespace camera
 			DWORD stream = 0, sound_stream = 0;
 			LONGLONG frame = 0, sound_samples = 0;
 			std::vector<int16_t> sound; // Waits for its picture.
+			HRESULT failed_result = S_OK;
+			const char* failed_step = "";
 		};
 	}
 
@@ -207,10 +234,7 @@ namespace camera
 		auto encoder = std::make_unique<Mp4Encoder>();
 		HRESULT result = S_OK;
 		if (const auto step = encoder->Start(path, format, result)) {
-			char text[128];
-			std::snprintf(text, sizeof(text), "Windows couldn't start the video, error 0x%08lX at %s",
-				static_cast<unsigned long>(result), step);
-			error = text;
+			error = "Windows couldn't start the video, " + ErrorText(result, step);
 			return nullptr;
 		}
 		return encoder;

@@ -32,6 +32,8 @@ namespace camera
 		virtual bool WriteSound(const std::vector<int16_t>& samples) = 0;
 		// Without this, the file can't be played.
 		virtual bool Finish() = 0;
+		// What went wrong, after one of these returned false.
+		virtual std::string Error() const { return "maybe the disk is full"; }
 	};
 
 	using MakeEncoder = std::function<std::unique_ptr<Encoder>(const std::filesystem::path&, const VideoFormat&, std::string& error)>;

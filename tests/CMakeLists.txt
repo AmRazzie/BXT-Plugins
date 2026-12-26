@@ -15,7 +15,7 @@ if (WIN32)
 	# Makes a real video and reads it back.
 	add_executable(camera-video-tests camera_video.cpp ${camera}/mp4.cpp ${camera}/video.cpp)
 	target_include_directories(camera-video-tests PRIVATE ${camera})
-	target_link_libraries(camera-video-tests PRIVATE mfplat mfreadwrite mfuuid ole32)
+	target_link_libraries(camera-video-tests PRIVATE mfplat mfreadwrite mfuuid ole32 psapi)
 	target_compile_definitions(camera-video-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
 	add_test(NAME camera-video COMMAND camera-video-tests)
 endif()

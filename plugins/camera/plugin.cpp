@@ -92,6 +92,8 @@ namespace
 		std::map<int, std::string> held; // The keys and their commands.
 	}
 
+	void StopRecording();
+
 	void Print(const std::string& text)
 	{
 		api->print(plugin, (text + '\n').c_str());
@@ -101,6 +103,7 @@ namespace
 	void (__cdecl* next_V_CalcRefdef)(ref_params_t*);
 	int (__cdecl* next_CL_IsThirdPerson)();
 	void (__cdecl* next_HUD_Init)();
+	void (__cdecl* next_HUD_Shutdown)();
 	void (__cdecl* next_HUD_VidInit)();
 	void (__cdecl* next_HUD_Redraw)(float, int);
 	void (__cdecl* next_HUD_Frame)(double);
@@ -270,6 +273,14 @@ namespace
 		// Asks the engine for the view of the camera after this one.
 		view->EndPlayerView(*params);
 		player_params::current = params;
+	}
+
+	void __cdecl HUD_Shutdown()
+	{
+		// When the game closes, the plugin is unloaded only after Windows has stopped all other threads, which is too late
+		// for finishing a video.
+		StopRecording();
+		next_HUD_Shutdown();
 	}
 
 	void __cdecl HUD_VidInit()
@@ -1001,6 +1012,7 @@ namespace
 		FUNCTION("client", V_CalcRefdef, "there is no picture"),
 		FUNCTION("client", CL_IsThirdPerson, nullptr),
 		FUNCTION("client", HUD_Init, nullptr),
+		FUNCTION("client", HUD_Shutdown, nullptr),
 		FUNCTION("client", HUD_VidInit, nullptr),
 		FUNCTION("client", HUD_Redraw, "there is no picture"),
 		FUNCTION("client", HUD_Frame, nullptr),
