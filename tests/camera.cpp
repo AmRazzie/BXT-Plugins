@@ -462,6 +462,11 @@ static int __cdecl GameClientKey(int, int, const char*) { return 1; }
 static int mouse_x = 0, mouse_y = 0;
 namespace camera
 {
+	std::string PointerText()
+	{
+		return "";
+	}
+
 	bool MovePointer(int, int, int& x, int& y)
 	{
 		x = std::exchange(mouse_x, 0);
