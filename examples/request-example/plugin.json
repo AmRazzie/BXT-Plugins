@@ -1,0 +1,6 @@
+{
+	"version": "1.0",
+	"author": "BunnymodXT-Plugin",
+	"description": "Hooks the same game function as offer-example, and shows the number it offers.",
+	"api": 5
+}
