@@ -317,10 +317,10 @@ namespace camera
 		return everywhere.data();
 	}
 
-	void Camera::AddedEntity(int index, bool far)
+	void Camera::AddedEntity(int index, bool for_demo)
 	{
-		++(far ? far_count : extra_count);
-		if (far && !last_extra[index])
+		++(for_demo ? far_count : extra_count);
+		if (for_demo && !last_extra[index])
 			++new_count;
 		extra.set(index);
 	}

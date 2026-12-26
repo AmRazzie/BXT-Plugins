@@ -113,7 +113,7 @@ namespace camera
 		unsigned char* CheckEntity(int index, bool added, unsigned char* player_set);
 		// The same for entities that are only for a demo, if CheckEntity() didn't add it.
 		unsigned char* CheckFarEntity(int index);
-		void AddedEntity(int index, bool far = false);
+		void AddedEntity(int index, bool for_demo = false);
 		// Puts everything in the level into the demos that are being recorded, also without a camera.
 		void SetDemoEverything(bool enabled) { demo_everything = enabled; }
 		bool SendsEverything();
