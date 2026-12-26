@@ -60,12 +60,12 @@ A demo only has what the game sent to you while you recorded it, and nothing can
 While a demo plays, you can also fly the camera with `bxt_camera_control`, and move in the demo:
 
 ```
-bind SPACE "bxt_camera_demo_pause"
+bind p "bxt_camera_demo_pause"
 bind RIGHTARROW "bxt_camera_demo_forward"
 bind LEFTARROW "bxt_camera_demo_back 10"
 ```
 
-- The camera can still move while the demo is paused. Jump and duck also move it, so choose other keys than these if you control the camera with them.
+- The camera can still move while the demo is paused.
 - To go back, the demo starts again and quickly goes to the right place, so it loads the level again and takes longer in long demos. Start the demo with `playdemo <name>` for this.
 - A video that you record waits while the demo is paused or moves to another place.
 - Your keys work while a demo plays, instead of opening the menu.
