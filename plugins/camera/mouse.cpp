@@ -1,41 +1,20 @@
 #include "mouse.hpp"
 
-#ifdef _WIN32
-
-#define NOMINMAX
-#define WIN32_LEAN_AND_MEAN
-#include <Windows.h>
-
 namespace camera
 {
-	bool ReadMouse(int& x, int& y)
+	bool StillPointer::Correct(int& x, int& y, double now)
 	{
-		const HWND window = GetForegroundWindow();
-		DWORD process = 0;
-		RECT area;
-		POINT pointer;
-		if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId()
-			|| !GetClientRect(window, &area) || !GetCursorPos(&pointer))
-			return false;
-		POINT middle = { area.right / 2, area.bottom / 2 };
-		if (!ClientToScreen(window, &middle))
-			return false;
-		x = pointer.x - middle.x;
-		y = pointer.y - middle.y;
-		if (x || y)
-			SetCursorPos(middle.x, middle.y);
-		return true;
+		constexpr double LONG_ENOUGH = 0.25;
+		if (since < 0 || x != last_x || y != last_y) {
+			last_x = x;
+			last_y = y;
+			since = now;
+		} else if (now - since >= LONG_ENOUGH) {
+			still_x = x;
+			still_y = y;
+		}
+		x -= still_x;
+		y -= still_y;
+		return x || y;
 	}
 }
-
-#else
-
-namespace camera
-{
-	bool ReadMouse(int&, int&)
-	{
-		return false;
-	}
-}
-
-#endif

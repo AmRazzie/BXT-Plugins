@@ -1,4 +1,4 @@
-add_plugin(camera camera.cpp capture.cpp game.cpp mouse.cpp mp4.cpp plugin.cpp playback.cpp recording.cpp saved.cpp sound.cpp video.cpp)
+add_plugin(camera camera.cpp capture.cpp game.cpp mouse.cpp mp4.cpp plugin.cpp playback.cpp pointer.cpp recording.cpp saved.cpp sound.cpp video.cpp)
 if (WIN32)
 	# Some versions of Windows don't have these, and then only recording doesn't work.
 	target_link_options(camera PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)

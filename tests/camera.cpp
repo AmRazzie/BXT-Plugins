@@ -425,7 +425,7 @@ static struct
 {
 	ref_params_t params;
 	double other_time, time;
-	ref_params_t recorded; // From the demo.
+	unsigned char screen_code[256], render_code[16];
 } engine;
 static auto& params = engine.params;
 static double frame_time;
@@ -443,12 +443,12 @@ static int __cdecl GameFilterTime(float passed)
 static void __cdecl GameExecute() {}
 static void __cdecl GameAddText(const char*) {}
 static int key_saw_demo = -1;
-static bool console_open = false;
+static bool console_open = false, tells_game = true;
 static void __cdecl GameKey(int key, int down)
 {
 	key_saw_demo = demo_playing;
-	if (!console_open)
-		Detour<int __cdecl(int, int, const char*)>("client:HUD_Key_Event")(down, key, "");
+	if (!console_open && tells_game)
+		Detour<int __cdecl(int, int, const char*)>("client:HUD_Key_Event")(down, key, key == 'w' ? "+forward" : key == 'd' ? "+moveright" : "");
 	if (key == '`' && down)
 		console_open = !console_open;
 }
@@ -456,13 +456,15 @@ static int __cdecl GameClientKey(int, int, const char*) { return 1; }
 static int mouse_x = 0, mouse_y = 0;
 namespace camera
 {
-	bool ReadMouse(int& x, int& y)
+	bool MovePointer(int, int, int& x, int& y)
 	{
 		x = std::exchange(mouse_x, 0);
 		y = std::exchange(mouse_y, 0);
 		return true;
 	}
 }
+static void __cdecl GameRenderView();
+static void (__cdecl* const render_view)() = GameRenderView;
 static std::vector<uint8_t> FilterCode()
 {
 	std::vector<uint8_t> code(700, 0x90);
@@ -564,7 +566,7 @@ static bxt_api MakeApi()
 	};
 	api.hook = [](bxt_plugin*, void* target, void* detour, void** original) {
 		++fake.hook_count;
-		*original = target;
+		*original = target == engine.render_code ? reinterpret_cast<void*>(render_view) : target;
 		fake.hooks[target] = detour;
 		return 1;
 	};
@@ -578,6 +580,8 @@ static bxt_api MakeApi()
 	api.run = [](bxt_plugin*, const char* command) { fake.ran = command; };
 	api.game_function = [](bxt_plugin*, const char* name) -> void* {
 		static auto code = FilterCode();
+		if (std::string(name) == "engine:SCR_UpdateScreen")
+			return engine.screen_code;
 		return std::string(name) == "engine:Host_FilterTime" ? code.data() : fake.functions[name];
 	};
 	return api;
@@ -587,22 +591,14 @@ static bxt_api MakeApi()
 static enum { ALL_VIEWS, ONE_IN_DEMOS_LATE, ONE_IN_DEMOS, ALWAYS_ONE } engine_views;
 static int views;
 static bool draw_hud;
-// Whether the engine copies the view in the demo when it draws, or when it reads the demo.
-static bool copies_when_drawing;
 
-static void __cdecl GameUpdateScreen()
+static void __cdecl GameRenderView()
 {
-	fake.visible.clear();
-	params.viewport[0] = params.viewport[1] = 0;
-	params.viewport[2] = 640;
-	params.viewport[3] = 480;
-	views = 0;
-	if (!demo_playing)
-		params.simorg[0] = 999;
-	else if (copies_when_drawing)
-		std::copy(engine.recorded.simvel, engine.recorded.viewheight, params.simvel);
 	const bool one = engine_views == ALWAYS_ONE || (engine_views == ONE_IN_DEMOS && demo_playing);
 	do {
+		// In a demo, this only changes with its packets.
+		if (!demo_playing)
+			params.simorg[0] = 999;
 		Detour<void __cdecl(ref_params_t*)>("client:V_CalcRefdef")(&params);
 		if (!params.onlyClientDraw) {
 			Detour<void __cdecl()>("engine:R_SetFrustum")();
@@ -613,8 +609,23 @@ static void __cdecl GameUpdateScreen()
 		Detour<int __cdecl()>("engine:V_FadeAlpha")();
 		++views;
 	} while (params.nextView && views < 10 && !one && !(engine_views == ONE_IN_DEMOS_LATE && demo_playing));
-	if (one)
-		params.nextView = 0;
+}
+
+static void __cdecl GameUpdateScreen()
+{
+	fake.visible.clear();
+	params.viewport[0] = params.viewport[1] = 0;
+	params.viewport[2] = 640;
+	params.viewport[3] = 480;
+	views = 0;
+	// Like the address after a call on the stack.
+	engine.screen_code[100] = 0xE8;
+	const auto distance = static_cast<int32_t>(engine.render_code - &engine.screen_code[105]);
+	std::memcpy(&engine.screen_code[101], &distance, 4);
+	volatile uintptr_t after_call[2] = { reinterpret_cast<uintptr_t>(&engine.screen_code[105]), 0 };
+	const auto hook = fake.hooks.find(engine.render_code);
+	(hook != fake.hooks.end() ? reinterpret_cast<void (__cdecl*)()>(hook->second) : GameRenderView)();
+	after_call[1] = after_call[0];
 	if (draw_hud) {
 		Detour<void __cdecl(float, int)>("client:HUD_Redraw")(0, 0);
 		fake.events[BXT_EVENT_HUD](nullptr, "", nullptr);
@@ -678,6 +689,8 @@ static void TestPlugin()
 		std::copy(wave.begin(), wave.end(), data);
 		return data;
 	};
+	fake.client.GetWindowCenterX = fake.client.GetWindowCenterY = [] { return 100; };
+	fake.client.Key_LookupBinding = [](const char* command) -> const char* { return std::string(command) == "+forward" ? "w" : nullptr; };
 	fake.client.IsSpectateOnly = [] { return 0; };
 	fake.client.COM_FreeFile = [](void* data) { delete[] static_cast<byte*>(data); };
 	add("engine:S_StartDynamicSound", GameStartSound);
@@ -961,8 +974,11 @@ static void TestPlayback()
 	// The camera flies while the demo is paused, and the engine's time stands still.
 	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
 	fake.angles[1] = 20;
+	// The keys in the demo don't move it.
+	const auto press = Detour<void __cdecl(int, int)>("engine:Key_Event");
 	keys = {};
-	keys.forwardmove = 1000;
+	keys.sidemove = 1000;
+	press('w', 1);
 	Command("bxt_camera_control");
 	Command("bxt_camera_demo_pause");
 	fake.drawn.clear();
@@ -978,10 +994,11 @@ static void TestPlayback()
 	fake.console.clear();
 	Command("bxt_camera_control");
 	CHECK(!Printed("bxt_camera_set 0.00 0.00 0.00") && Printed("bxt_camera_set"));
+	press('w', 0);
 
 	// This game turned the camera itself, so the pointer isn't used.
-	const auto press = Detour<void __cdecl(int, int)>("engine:Key_Event");
 	press('w', 1);
+	press('w', 0);
 	mouse_x = 100;
 	Command("bxt_camera_control");
 	DemoFrame();
@@ -1049,20 +1066,17 @@ static void TestPlayback()
 	CHECK(client_time > 101.9 && client_time < 102.4);
 
 	// Engines that draw fewer views in demos.
-	bool learned = false;
+	// The player moves in every packet, but not all frames have one.
 	const auto draws_after = [&](int frames) {
+		static float position = 0;
 		int drawn = 0;
 		for (int i = 0; i <= frames; ++i) {
-			// The player moves in every packet, but not all frames have one.
-			if (i % 2 == 0 || !learned) {
-				engine.recorded.simorg[0] += 1;
-				if (!copies_when_drawing)
-					params.simorg[0] = engine.recorded.simorg[0];
-			}
+			if (i % 2 == 0)
+				params.simorg[0] = ++position;
 			drawn = DrawFrame();
-			CHECK(seen_origin == engine.recorded.simorg[0]);
+			CHECK(seen_origin == position);
 		}
-		CHECK(demo_playing == 1 && fake.drawn.find("Load") == std::string::npos);
+		CHECK(demo_playing == 1);
 		return drawn;
 	};
 	CHECK(draws_after(10) == 3);
@@ -1070,23 +1084,10 @@ static void TestPlayback()
 	CHECK(draws_after(2) == 1);
 	CHECK(draws_after(5) == 3);
 	engine_views = ONE_IN_DEMOS;
-	CHECK(draws_after(10) == 3);
-	learned = true;
-	CHECK(draws_after(10) == 3);
+	CHECK(draws_after(7) == 3);
 	CHECK(draws_after(5) == 3 && !Printed("This game doesn't draw the camera"));
-	engine_views = ALWAYS_ONE;
-	CHECK(draws_after(10) == 1 && Printed("This game doesn't draw the camera"));
-
-	// One that has the player's view somewhere else.
-	fake.events[BXT_EVENT_UNLOAD](nullptr, "", nullptr);
-	engine_views = ONE_IN_DEMOS;
-	copies_when_drawing = true;
-	learned = false;
-	CHECK(draws_after(30) == 3);
-	learned = true;
-	CHECK(draws_after(10) == 3);
 	Command("bxt_camera_status");
-	CHECK(Printed("Method in demos: 3, source: 2"));
+	CHECK(Printed("Method in demos: 2, V_RenderView: yes"));
 
 	// The mouse, without help from the game.
 	game_turns = false;
@@ -1121,18 +1122,45 @@ static void TestPlayback()
 	DrawFrame();
 	CHECK(mouse_x == 100);
 	press('w', 1);
+	press('w', 0);
 	DrawFrame();
 	CHECK(mouse_x == 100);
 	press('`', 1);
 	DrawFrame();
 	CHECK(mouse_x == 100);
 	press('w', 1);
+	press('w', 0);
 	DrawFrame();
 	CHECK(mouse_x == 0);
 	Command("bxt_camera_control");
 	CHECK(place().find("bxt_camera_set 0.00 0.00 0.00 89.00 -124.00") != std::string::npos);
 	game_turns = true;
 
+	// The game moves the pointer to another place.
+	StillPointer still;
+	int moved = 0;
+	for (int i = 0; i < 200; ++i) {
+		int x = 3 + (i >= 100 && i % 2), y = 0;
+		if (still.Correct(x, y, i * 0.01))
+			moved += x;
+	}
+	CHECK(moved >= 70 && moved <= 80 + 50);
+
+	engine_views = ALWAYS_ONE;
+	CHECK(draws_after(10) == 3 && !Printed("This game doesn't draw the camera"));
+
+	// An engine that doesn't tell the game about keys.
+	fake.events[BXT_EVENT_UNLOAD](nullptr, "", nullptr);
+	tells_game = false;
+	Command("bxt_camera_control");
+	DrawFrame();
+	press('w', 1);
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	DrawFrame();
+	press('w', 0);
+	Command("bxt_camera_control");
+	CHECK(place().find("bxt_camera_set 0.00") == std::string::npos);
+	tells_game = true;
 	engine_views = ALL_VIEWS;
 	CHECK(draws_after(5) == 3);
 

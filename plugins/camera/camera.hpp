@@ -99,8 +99,8 @@ namespace camera
 		// Whether the engine ignored that the camera wanted a view after the player's one.
 		bool WasIgnored() const { return last_frame.requested && !last_frame.camera_view; }
 		bool Active() const { return active; }
-		// Whether there was a view since NewFrame().
-		bool FrameDone() const { return !first_view || last_frame.restored; }
+		// Whether the views after the player's one are done.
+		bool Finished() const { return last_frame.restored; }
 		bool WasDrawn() const { return last_frame.camera_view; }
 		// What happened in the last frame, for finding problems.
 		std::string Status() const;
