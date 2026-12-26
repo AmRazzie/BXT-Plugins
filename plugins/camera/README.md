@@ -1,6 +1,6 @@
 # Camera
 
-Place cameras anywhere in the level and see what happens there in a corner of your screen while you play. You can fly them around, switch between them, save their places, use them in demos, and record the view to a video. The camera also shows monsters and objects that are too far away for the game to normally send them to you.
+Place cameras anywhere in the level and see what happens there in a corner of your screen while you play. You can fly them around, switch between them, let them follow you or a monster, save their places, use them in demos, and record the view to a video. The camera also shows monsters and objects that are too far away for the game to normally send them to you.
 
 - [Installing](#installing)
 - [Getting started](#getting-started)
@@ -65,6 +65,8 @@ bind KP_MINUS "bxt_camera_zoom_out"
 | `bxt_camera_zoom_in`, `bxt_camera_zoom_out` | Zooms in and out by one step. |
 | `bxt_camera_save <name>` | Saves the selected camera's position, angles and zoom. Saving with the same name again replaces it. |
 | `bxt_camera_load <name>` | Puts the selected camera where it was saved. Without a name, it lists the saved cameras of the map. |
+| `bxt_camera_save_all` | Saves all cameras of the map, with the names they have in the list. |
+| `bxt_camera_load_all` | Brings back all saved cameras of the map. Cameras with the same name move there, and the others are added. |
 | `bxt_camera_status` | Prints what the camera did in the last frame. It helps to find out why something doesn't work. |
 
 ### Multiple cameras
@@ -75,6 +77,16 @@ bind KP_MINUS "bxt_camera_zoom_out"
 | `bxt_camera_select <name>` | Selects a camera, by its name or its number in the list. |
 | `bxt_camera_next`, `bxt_camera_previous` | Selects the next camera, or the one before. |
 | `bxt_camera_list` | Lists the cameras of the map. |
+
+### Following
+
+| Command | What it does |
+| --- | --- |
+| `bxt_camera_follow player` | The selected camera stays in its place, and turns to look at you. |
+| `bxt_camera_follow aim` | The same with the monster or object that you are looking at. |
+| `bxt_camera_follow <number>` | The same with the entity that has this number. |
+| `bxt_camera_follow <...> behind` | The camera also moves, and stays behind you or the entity. |
+| `bxt_camera_follow off` | The camera stays where it is now. |
 
 ### Videos and demos
 
@@ -101,6 +113,14 @@ bind KP_MINUS "bxt_camera_zoom_out"
 | `bxt_camera_player` | `1` | Whether the camera shows you. |
 | `bxt_camera_far_entities` | `1` | Whether the camera shows entities, such as monsters and doors, outside the area you could see from your position. |
 | `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
+
+### Following
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `bxt_camera_follow_distance` | `150` | How far `behind` stays away. |
+| `bxt_camera_follow_height` | `40` | How much higher `behind` is than what it follows. |
+| `bxt_camera_follow_smooth` | `0.2` | How smoothly the camera follows, in seconds. `0` follows every movement exactly. |
 
 ### Recording
 
@@ -134,6 +154,17 @@ When you select another camera, its name is shown in the picture for a moment. T
 
 If you only use `bxt_camera_place`, there's just one camera, and you don't need any of this.
 
+### Following
+
+Every camera can follow something else. `bxt_camera_list` shows what each one does.
+
+- **`look`** is the default. You can still fly the camera with `bxt_camera_control`, and it keeps looking at the target.
+- **`behind`** goes where the target goes. You can't control the camera then. It moves closer if there's a wall in between, but doors and other moving parts don't count as walls. Placing or loading the camera stops it.
+- With `aim`, stand in front of a monster, look at it, and run `bxt_camera_follow aim`. While you control the camera, it's what the camera looks at.
+- If the target is gone, for example because a monster was removed, the camera stays where it was.
+- The server also sends the target when it's far away from you and the camera. In a demo, the camera can only follow what's in the demo.
+- What a camera follows isn't saved with it.
+
 ### Controlling the camera
 
 With `bxt_camera_control`, you use your normal keys and mouse: the movement keys fly where the camera looks, jump goes up, duck goes down, and the walk key slows down. The camera goes through walls. A bigger picture makes it easier, for example `bxt_camera_size 1` or `bxt_camera_switch`.
@@ -142,7 +173,7 @@ The player stands still in the meantime, and keeps ducking if they were ducking 
 
 ### Saved cameras
 
-The saved cameras are in `cameras.txt` in the plugin's folder, one on each line, so you can also edit, delete and share them. The plugin makes the file when you save the first one. Every map has its own names, so you can use the same name on many maps.
+The saved cameras are in `cameras.txt` in the plugin's folder, one on each line, so you can also edit, delete and share them. The plugin makes the file when you save the first one. `bxt_camera_save_all` and `bxt_camera_load_all` are for all cameras of a map at once. Every map has its own names, so you can use the same name on many maps.
 
 ## Recording videos
 

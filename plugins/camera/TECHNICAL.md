@@ -8,6 +8,7 @@ This page explains the inside of the [camera](README.md) for people who want to 
 - [Drawing the second view](#drawing-the-second-view)
 - [Showing what's far away](#showing-whats-far-away)
 - [Controlling the camera](#controlling-the-camera)
+- [Following](#following)
 - [Recording pictures](#recording-pictures)
 - [Recording sound](#recording-sound)
 - [Demos](#demos)
@@ -30,6 +31,7 @@ The plugin doesn't have a renderer. The engine can already draw more than one vi
 | [`plugin.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/plugin.cpp) | Commands, variables, and all functions of the game that are hooked. |
 | [`camera.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/camera.cpp) | The state of the views in a frame, and which entities the camera needs. It doesn't call the game directly, so it can be tested without it. |
 | [`cameras.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras.cpp) | The list of cameras on a map, and moving smoothly between them. |
+| [`follow.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/follow.cpp) | Turns and moves a camera with a target. |
 | [`game.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game.cpp) | What `camera.cpp` and `sound.cpp` need from the game. |
 | [`capture.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/capture.cpp) | Copies pictures from the graphics card, with OpenGL. |
 | [`recording.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/recording.cpp) | Puts pictures, sound and time together for a video. |
@@ -122,6 +124,16 @@ The engine calls `CL_CreateMove` to turn keys and mouse into a command for the s
 2. It takes the new angles for the camera, and gives the player's angles back.
 3. It moves the camera with the movement from the command.
 4. It removes the movement and the buttons from the command, except for ducking, before the server gets it.
+
+## Following
+
+The camera's position is calculated right before its view is drawn, in the second call of `V_CalcRefdef`. At that time the player and all entities are already where they are in this frame, also in a demo, so the camera is never a frame behind them.
+
+- **Smoothness:** Monsters move in steps of a tenth of a second, and the player's view shakes while walking. So the camera follows a smooth version of the target. A normal average would always be late, and a fast target would leave the picture. So the plugin takes the average, and the average of that, and uses the difference between them to make up for the delay. This is known as a double exponential moving average.
+- **Walls:** For `behind`, the plugin follows a line from the target to the camera through the tree of planes that the level is made of, until it gets into a wall. The camera goes there right away, and slowly back when there's room again. Doors aren't in that tree.
+- **Finding the target:** `aim` checks the entities that the game gave to the engine in the last frame. It takes the one closest to the middle of the view, if there's no wall in between. Parts of the level, such as doors, are only used if there's nothing else, because they can be very big.
+- **The right entity:** The game uses the number of a removed entity again. So the plugin also remembers the model of the target, and stops if it's another one.
+- **Far targets:** `AddToFullPack` gets a PVS with every leaf for the target, so the server always sends it.
 
 ## Recording pictures
 

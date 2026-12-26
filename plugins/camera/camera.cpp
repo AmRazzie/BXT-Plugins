@@ -75,6 +75,20 @@ namespace camera
 			ForgetEntities();
 	}
 
+	bool Camera::IsCameraNext(const ref_params_t& params) const
+	{
+		return requested && params.nextView && pass == Pass::PLAYER;
+	}
+
+	void Camera::Move(const Vec3& origin, const Vec3& angles, float fov)
+	{
+		for (const auto changed : { &view, &drawn }) {
+			changed->origin = origin;
+			changed->angles = angles;
+			changed->fov = fov;
+		}
+	}
+
 	bool Camera::BeginView(ref_params_t& params, bool third_person)
 	{
 		if (!requested || !params.nextView) {
@@ -318,7 +332,7 @@ namespace camera
 		extra_count = far_count = new_count = 0;
 		everything = player_set && SendsEverything();
 		has_set = active && view.far_entities && player_set && game.VisibleSet(view.origin, player_set, set);
-		own_count = has_set || everything ? game.CountVisible(player_set) : 0;
+		own_count = has_set || everything || (active && view.target) ? game.CountVisible(player_set) : 0;
 		near_count = own_count;
 		if (has_set && everything) {
 			// What the camera shows is more important than the rest.
@@ -335,12 +349,13 @@ namespace camera
 			BeginPacket(player_set);
 		last_index = index;
 
-		if (added || !has_set || index <= 0 || index >= MAX_ENTITIES)
+		const bool is_target = active && player_set && index == view.target;
+		if (added || !(has_set || is_target) || index <= 0 || index >= MAX_ENTITIES)
 			return nullptr;
 		// The player's own entities must never be left out because of the camera.
 		if (own_count + extra_count + PACKET_RESERVE >= MAX_PACKET_ENTITIES)
 			return nullptr;
-		return set.data();
+		return is_target ? everywhere.data() : set.data();
 	}
 
 	unsigned char* Camera::CheckFarEntity(int index)

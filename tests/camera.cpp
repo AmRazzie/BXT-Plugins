@@ -15,6 +15,8 @@
 
 #include "camera.hpp"
 #include "cameras.hpp"
+#include "follow.hpp"
+#include "game.hpp"
 #include "camera_fakes.hpp"
 #include "mouse.hpp"
 #include "playback.hpp"
@@ -1051,6 +1053,209 @@ static void TestCameras()
 	fov = "90";
 }
 
+static void TestFollow()
+{
+	using Mode = Follow::Mode;
+	const auto free = [](const Vec3&, const Vec3&) { return 1.0f; };
+	Follower follower;
+	Target target;
+	target.center = { 100, 100, 0 };
+	FollowSettings settings;
+	settings.distance = 100;
+	settings.height = 0;
+
+	// Turning towards it.
+	Place place;
+	follower.Step(Mode::LOOK, target, settings, 0.01, free, place);
+	CHECK(Near(place.angles.y, 45) && Near(place.angles.x, 0) && place.origin.x == 0);
+	follower.Reset();
+	target.center = { 0, -100, 100 };
+	follower.Step(Mode::LOOK, target, settings, 0.01, free, place);
+	CHECK(Near(place.angles.y, -90) && Near(place.angles.x, -45));
+
+	// Behind something that goes steadily, it isn't late, and small steps are smooth.
+	follower.Reset();
+	double last_x = 0, most = 0, least = 1000;
+	for (int i = 0; i <= 300; ++i) {
+		target.center = { static_cast<float>(i / 10 * 30), 0, 0 };
+		follower.Step(Mode::BEHIND, target, settings, 0.01, free, place);
+		if (i > 200) {
+			most = std::max(most, place.origin.x - last_x);
+			least = std::min(least, place.origin.x - last_x);
+		}
+		last_x = place.origin.x;
+	}
+	CHECK(least > 0 && most < 8);
+	CHECK(std::abs(last_x + 100 - 900) < 20 && Near(place.angles.y, 0));
+
+	// The shorter way around, and a teleport.
+	target.yaw = 170;
+	target.center = { 5000, 0, 0 };
+	follower.Step(Mode::BEHIND, target, settings, 0.01, free, place);
+	CHECK(place.origin.x > 5090 && std::abs(place.angles.y - 170) < 0.1);
+	target.yaw = -170;
+	for (int i = 0; i < 300; ++i) {
+		follower.Step(Mode::BEHIND, target, settings, 0.01, free, place);
+		CHECK(std::abs(place.angles.y) > 169.9);
+	}
+	CHECK(std::abs(place.angles.y + 170) < 0.1);
+
+	// A wall halfway, and then it slowly goes back.
+	const auto wall = [](const Vec3&, const Vec3&) { return 0.5f; };
+	target.yaw = 0;
+	follower.Reset();
+	settings.smooth = 0;
+	follower.Step(Mode::BEHIND, target, settings, 0.01, wall, place);
+	CHECK(Near(place.origin.x, 4956));
+	follower.Step(Mode::BEHIND, target, settings, 0.01, free, place);
+	CHECK(place.origin.x < 4956 && place.origin.x > 4940);
+	for (int i = 0; i < 300; ++i)
+		follower.Step(Mode::BEHIND, target, settings, 0.01, free, place);
+	CHECK(std::abs(place.origin.x - 4900) < 0.1);
+
+	place = {};
+	target.radius = 10;
+	target.center = { 100, 10, 0 };
+	CHECK(Near(MissAngle(place, target), 0));
+	target.center = { 100, 110, 0 };
+	CHECK(Near(MissAngle(place, target), 45));
+	target.center = { -100, 0, 0 };
+	CHECK(MissAngle(place, target) == 180);
+
+	// In the game. A monster is in front of the player, who looks at 0 22 3 from 11 0 0.
+	const auto old_entities = fake.entities;
+	const auto monster_model = std::make_unique<model_t>(), door_model = std::make_unique<model_t>();
+	std::strcpy(monster_model->name, "models/zombie.mdl");
+	monster_model->type = mod_studio;
+	std::strcpy(door_model->name, "*5");
+	door_model->type = mod_brush;
+	for (int i = 0; i < 3; ++i) {
+		door_model->mins[i] = -200;
+		door_model->maxs[i] = 200;
+	}
+	auto& monster = fake.entities[8];
+	auto& door = fake.entities[9];
+	monster.index = 8;
+	door.index = 9;
+	monster.model = monster_model.get();
+	door.model = door_model.get();
+	const auto show = [&] {
+		const auto add = Detour<int __cdecl(int, cl_entity_t*, char*)>("client:HUD_AddEntity");
+		add(ET_NORMAL, &monster, monster_model->name);
+		add(ET_NORMAL, &door, door_model->name);
+	};
+	monster.curstate.maxs[2] = 72;
+	monster.curstate.mins[0] = -16;
+	monster.curstate.maxs[0] = 16;
+	const auto command = [](const char* name, std::vector<const char*> args = {}) {
+		fake.console.clear();
+		Command(name, args);
+	};
+	command("bxt_camera_follow", { "player" });
+	CHECK(Printed("There's no camera on this map"));
+	command("bxt_camera_set", { "11", "-100", "0", "0", "0" });
+	command("bxt_camera_follow");
+	CHECK(Printed("Usage: bxt_camera_follow") && Printed("doesn't follow anything"));
+	command("bxt_camera_follow", { "player", "around" });
+	CHECK(Printed("Usage: bxt_camera_follow"));
+	command("bxt_camera_follow", { "2000" });
+	CHECK(Printed("Entity 2000 isn't near you or the camera now."));
+
+	command("bxt_camera_follow", { "player" });
+	CHECK(Printed("The camera looks at the player."));
+	const auto angles = [] {
+		DrawFrame();
+		DrawFrame();
+		fake.console.clear();
+		Command("bxt_camera_list");
+		return fake.console;
+	};
+	CHECK(angles().find("(selected), looks at the player") != std::string::npos);
+	// It looks up along the y axis now, which is what controlling it prints at the end.
+	command("bxt_camera_control");
+	command("bxt_camera_control");
+	CHECK(Printed("bxt_camera_set 11.00 -100.00 0.00 -0.00 90.00") || Printed("bxt_camera_set 11.00 -100.00 0.00 0.00 90.00"));
+
+	command("bxt_camera_follow", { "aim" });
+	CHECK(Printed("There's nothing where you are looking."));
+	DrawFrame();
+	const double yaw = 22 * 3.14159265 / 180;
+	for (auto* entity : { &monster, &door }) {
+		entity->origin[0] = static_cast<float>(11 + 300 * std::cos(yaw));
+		entity->origin[1] = static_cast<float>(300 * std::sin(yaw));
+	}
+	monster.origin[2] = -36;
+	show();
+	DrawFrame();
+	command("bxt_camera_follow", { "aim", "behind" });
+	CHECK(Printed("The camera moves behind entity 8 (models/zombie.mdl)."));
+	DrawFrame();
+	DrawFrame();
+	CHECK(drawn_origins.size() == 3 && std::abs(drawn_origins[1] - (monster.origin[0] - 150)) < 0.1);
+	command("bxt_camera_control");
+	CHECK(Printed("you can't control it"));
+	// The monster is gone, and something else gets its number.
+	const float before = drawn_origins[1];
+	monster.origin[0] += 100;
+	monster.model = door_model.get();
+	DrawFrame();
+	CHECK(drawn_origins[1] == before);
+	monster.model = monster_model.get();
+	// The server also sends it when nobody is near it.
+	const auto pack = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");
+	fake.cvars["bxt_camera_far_entities"] = "0";
+	DrawFrame();
+	entity_state_t state{};
+	pack(&state, 1, &fake.edicts[1], &fake.edicts[1], 0, 0, player_pvs);
+	CHECK(pack(&state, 7, &fake.edicts[7], &fake.edicts[1], 0, 0, player_pvs) == 0);
+	Detour<int __cdecl(int, cl_entity_t*, char*)>("client:HUD_AddEntity")(ET_NORMAL, &fake.entities[7], nullptr);
+	DrawFrame();
+	command("bxt_camera_follow", { "7" });
+	CHECK(Printed("looks at entity 7"));
+	DrawFrame();
+	pack(&state, 1, &fake.edicts[1], &fake.edicts[1], 0, 0, player_pvs);
+	CHECK(pack(&state, 7, &fake.edicts[7], &fake.edicts[1], 0, 0, player_pvs) == 1);
+	show();
+	DrawFrame();
+	command("bxt_camera_follow", { "8", "behind" });
+	fake.cvars["bxt_camera_far_entities"] = "1";
+
+	// Placing it somewhere stops moving behind something.
+	command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	command("bxt_camera_list");
+	CHECK(!Printed("moves behind"));
+	show();
+	DrawFrame();
+	command("bxt_camera_follow", { "9" });
+	CHECK(Printed("looks at entity 9 (*5)"));
+	command("bxt_camera_follow", { "off" });
+	CHECK(Printed("doesn't follow anything now"));
+
+	// Walls: everything with x below 100 is empty, and the rest is solid.
+	Recording recording(MakeMp4Encoder);
+	static const auto api = MakeApi();
+	BxtGame game(&api, nullptr, recording);
+	CHECK(game.Trace({ 0, 0, 0 }, { 200, 0, 0 }) == 1);
+	dclipnode_t nodes[] = { { 0, { CONTENTS_SOLID, 1 } }, { 1, { CONTENTS_EMPTY, CONTENTS_SOLID } } };
+	mplane_t planes[2]{};
+	planes[0].normal[0] = 1;
+	planes[0].dist = 100;
+	planes[1].normal[2] = 1;
+	planes[1].dist = -50;
+	fake.model.hulls[0].clipnodes = nodes;
+	fake.model.hulls[0].planes = planes;
+	fake.model.hulls[0].lastclipnode = 1;
+	CHECK(Near(game.Trace({ 0, 0, 0 }, { 200, 0, 0 }), 0.5));
+	CHECK(game.Trace({ 0, 0, 0 }, { 99, 500, 0 }) == 1);
+	CHECK(Near(game.Trace({ 0, 0, 0 }, { 0, 0, -200 }), 0.25));
+	CHECK(Near(game.Trace({ 0, 0, 150 }, { 200, 0, -250 }), 0.5));
+	CHECK(game.Trace({ 150, 0, 0 }, { 0, 0, 0 }) == 1);
+	fake.model.hulls[0] = {};
+	fake.entities = old_entities;
+	command("bxt_camera_remove");
+	DrawFrame();
+}
+
 static void TestClockFinder()
 {
 	double values[4] = { 1, 1, 1, 1 };
@@ -1902,6 +2107,7 @@ int main(int, char** argv)
 	TestZoom();
 	TestControl();
 	TestCameras();
+	TestFollow();
 	TestDemo();
 	TestClockFinder();
 	TestPlayback();

@@ -12,12 +12,29 @@ namespace camera
 		Vec3 origin, angles;
 	};
 
+	// What a camera does with a player, a monster or something else.
+	struct Follow
+	{
+		enum class Mode
+		{
+			OFF,
+			LOOK, // Turns towards it.
+			BEHIND, // Also moves behind it.
+		} mode = Mode::OFF;
+		int entity = 0; // 0 is the player.
+		std::string model; // Of the entity.
+	};
+
 	struct PlacedCamera
 	{
 		int id; // Not used by any other camera, also on other maps.
 		std::string name;
 		Place place;
 		float fov;
+		Follow follow = {};
+
+		// It stays there.
+		void Put(const Place& new_place);
 	};
 
 	// The cameras of a map. If there are any, one of them is always selected.

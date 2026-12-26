@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <memory>
 #include <string>
 #include <utility>
@@ -63,6 +64,9 @@ namespace
 		bxt_cvar* demo_everything;
 		bxt_cvar* speed;
 		bxt_cvar* select_time;
+		bxt_cvar* follow_distance;
+		bxt_cvar* follow_height;
+		bxt_cvar* follow_smooth;
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
 		bxt_cvar* record_sound;
@@ -77,7 +81,8 @@ namespace
 
 	// The player's view in the last frame.
 	Place player_view;
-	double view_seconds = 0; // How long the last frame was in the game.
+	double view_seconds = 0; // How long the game went on since the camera was moved.
+	Vec3 player_head; // The same, but it's also right in third person.
 	// The engine's variable, if the parameters of V_CalcRefdef() are one and not on the stack.
 	ref_params_t* engine_params;
 	bool told_missing = false;
@@ -99,6 +104,9 @@ namespace
 
 	// What the camera showed in the last frame, if it showed something.
 	std::optional<Glide::View> shown;
+	Follower follower;
+	int follower_camera = 0; // The camera that it was used for.
+	std::set<int> visible, last_visible; // The entities that the game gave to the engine in this frame and in the last one.
 	Glide glide;
 	double selected_at = -100; // For showing the name of the camera.
 	constexpr double NAME_SECONDS = 2;
@@ -196,6 +204,21 @@ namespace
 		return next_CL_IsThirdPerson();
 	}
 
+	void SetPlayerView(const ref_params_t& params)
+	{
+		player_view = {
+			{ params.vieworg[0], params.vieworg[1], params.vieworg[2] },
+			{ params.viewangles[0], params.viewangles[1], params.viewangles[2] },
+		};
+		player_head = player_view.origin;
+		if (ThirdPerson())
+			player_head = { params.simorg[0] + params.viewheight[0], params.simorg[1] + params.viewheight[1],
+				params.simorg[2] + params.viewheight[2] };
+	}
+
+	// Moves the selected camera right before it's drawn, when everything else is already where it should be.
+	void MoveCamera();
+
 	void FindEngineParams(ref_params_t* params)
 	{
 		size_t size = 0;
@@ -264,10 +287,7 @@ namespace
 			if (!current || (current != engine_params && reinterpret_cast<uintptr_t>(current) < reinterpret_cast<uintptr_t>(&here)))
 				return;
 			view->KeepRequest(*current);
-			player_view = {
-				{ current->vieworg[0], current->vieworg[1], current->vieworg[2] },
-				{ current->viewangles[0], current->viewangles[1], current->viewangles[2] },
-			};
+			SetPlayerView(*current);
 			current = nullptr;
 		}
 
@@ -284,15 +304,15 @@ namespace
 	void __cdecl V_CalcRefdef(ref_params_t* params)
 	{
 		player_params::current = nullptr;
+		if (view->IsCameraNext(*params))
+			MoveCamera();
 		if (view->BeginView(*params, ThirdPerson()))
 			return;
 
 		next_V_CalcRefdef(params);
-		view_seconds = params->paused ? 0 : params->frametime;
-		player_view = {
-			{ params->vieworg[0], params->vieworg[1], params->vieworg[2] },
-			{ params->viewangles[0], params->viewangles[1], params->viewangles[2] },
-		};
+		if (!params->paused)
+			view_seconds += params->frametime;
+		SetPlayerView(*params);
 
 		if (!engine_params)
 			FindEngineParams(params);
@@ -313,6 +333,9 @@ namespace
 	{
 		view->ForgetEntities();
 		shown.reset();
+		follower.Reset();
+		visible.clear();
+		last_visible.clear();
 		if (game->PlayingDemo()) {
 			mixer->Reset();
 			playback.NewLevel();
@@ -329,6 +352,9 @@ namespace
 		player_params::current = nullptr;
 		view->EndFrame();
 		view->NewFrame();
+		if (!visible.empty())
+			last_visible = std::move(visible);
+		visible.clear();
 		// A demo that is recorded gets this with every packet, and would play without the player's view.
 		if (engine_params)
 			engine_params->onlyClientDraw = 0;
@@ -370,6 +396,8 @@ namespace
 	int __cdecl HUD_AddEntity(int type, cl_entity_t* entity, char* model_name)
 	{
 		const int added = next_HUD_AddEntity(type, entity, model_name);
+		if (added && type != ET_TEMPENTITY && entity->index > 0)
+			visible.insert(entity->index);
 		if (!view->IsOnlyForCamera(type, entity))
 			return added;
 		if (added)
@@ -1144,7 +1172,7 @@ namespace
 			return;
 		auto& list = cameras[map];
 		if (const auto placed = list.Selected())
-			placed->place = place;
+			placed->Put(place);
 		else
 			AddCamera(list, list.FreeName(), place);
 		glide.Stop();
@@ -1260,6 +1288,14 @@ namespace
 		MoveDemo(argc, argv, -1, "Usage: bxt_camera_demo_back [seconds]");
 	}
 
+	std::string FollowText(const Follow& follow)
+	{
+		if (follow.mode == Follow::Mode::OFF)
+			return "";
+		return (follow.mode == Follow::Mode::LOOK ? "looks at " : "moves behind ")
+			+ (follow.entity ? "entity " + std::to_string(follow.entity) + " (" + follow.model + ")" : "the player");
+	}
+
 	void StopControl()
 	{
 		if (!control::enabled)
@@ -1279,6 +1315,10 @@ namespace
 		}
 		if (!FindCamera())
 			return;
+		if (Selected()->follow.mode == Follow::Mode::BEHIND) {
+			Print("This camera " + FollowText(Selected()->follow) + ", so you can't control it. bxt_camera_follow off stops that.");
+			return;
+		}
 		if (!Enabled(cvars.show)) {
 			Print("The camera's view is hidden, bxt_camera 1 shows it.");
 			return;
@@ -1364,6 +1404,8 @@ namespace
 			std::snprintf(place, sizeof(place), " at %.0f %.0f %.0f, field of view %g", camera.place.origin.x, camera.place.origin.y,
 				camera.place.origin.z, camera.fov);
 			text += "\n" + std::to_string(++number) + ". " + camera.name + place + (&camera == list.Selected() ? " (selected)" : "");
+			const auto follow = FollowText(camera.follow);
+			text += follow.empty() ? "" : ", " + follow;
 		}
 		Print(text);
 	}
@@ -1667,6 +1709,118 @@ namespace
 		Print("Recording the camera's view. Run bxt_camera_record again to stop.");
 	}
 
+	bool FindTarget(int entity, Target& target)
+	{
+		if (entity != 0)
+			return game->FindTarget(entity, target);
+		target = {};
+		target.center = player_head;
+		target.yaw = player_view.angles.y;
+		return true;
+	}
+
+	void MoveCamera()
+	{
+		const double now = Now();
+		static double last = now;
+		const double real = std::min(now - last, 0.25), passed = view_seconds;
+		last = now;
+		view_seconds = 0;
+		const auto placed = Selected();
+		if (!placed)
+			return;
+		UpdateFov();
+
+		if (placed->follow.mode != Follow::Mode::OFF) {
+			if (std::exchange(follower_camera, placed->id) != placed->id)
+				follower.Reset();
+			Target target;
+			// If it's gone, the camera stays where it is.
+			if (FindTarget(placed->follow.entity, target) && target.model == placed->follow.model) {
+				const FollowSettings settings = { Number(cvars.follow_distance, 0, 5000), Number(cvars.follow_height, -5000, 5000),
+					Number(cvars.follow_smooth, 0, 10) };
+				follower.Step(placed->follow.mode, target, settings, passed,
+					[](const Vec3& from, const Vec3& to) { return game->Trace(from, to); }, placed->place);
+			}
+		} else {
+			follower_camera = 0;
+		}
+		// In a video, this has the time of the video.
+		shown = glide.Step({ placed->place, placed->fov }, recording->Active() ? passed : real);
+		view->Move(shown->place.origin, shown->place.angles, shown->fov);
+	}
+
+	// What is in the middle of this view, or 0. Parts of the level only count if there's nothing else.
+	int FindAimed(const Place& from)
+	{
+		constexpr float MOST_DEGREES = 3;
+		int best = 0;
+		float best_score = 0;
+		for (const int entity : last_visible) {
+			Target target;
+			const auto player = game->LocalPlayer();
+			if ((player && player->index == entity) || !game->FindTarget(entity, target))
+				continue;
+			const float miss = MissAngle(from, target);
+			if (miss > MOST_DEGREES || (!target.brush && game->Trace(from.origin, target.center) < 1))
+				continue;
+			const float x = target.center.x - from.origin.x, y = target.center.y - from.origin.y, z = target.center.z - from.origin.z;
+			const float score = (target.brush ? 1000000 : 0) + miss * 10000 + std::sqrt(x * x + y * y + z * z);
+			if (!best || score < best_score) {
+				best = entity;
+				best_score = score;
+			}
+		}
+		return best;
+	}
+
+	void BXT_CALL FollowCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+	{
+		const auto placed = FindCamera();
+		if (!placed)
+			return;
+		const auto usage = [&] {
+			Print("Usage: bxt_camera_follow <player | aim | entity number> [look | behind], or bxt_camera_follow off");
+			const auto text = FollowText(placed->follow);
+			Print(text.empty() ? "This camera doesn't follow anything." : "This camera " + text + ".");
+		};
+		const std::string what = argc > 0 ? argv[0] : "", how = argc > 1 ? argv[1] : "look";
+		if (argc == 1 && what == "off") {
+			placed->follow = {};
+			Print("The camera doesn't follow anything now.");
+			return;
+		}
+		char* end;
+		const long number = std::strtol(what.c_str(), &end, 10);
+		const bool is_number = !what.empty() && !*end && number > 0 && number < 4096;
+		if (argc < 1 || argc > 2 || (how != "look" && how != "behind") || (what != "player" && what != "aim" && !is_number)) {
+			usage();
+			return;
+		}
+
+		Follow follow;
+		follow.mode = how == "look" ? Follow::Mode::LOOK : Follow::Mode::BEHIND;
+		if (what != "player") {
+			follow.entity = is_number ? static_cast<int>(number) : FindAimed(control::enabled ? placed->place : player_view);
+			Target target;
+			if (follow.entity == 0) {
+				Print("There's nothing where you are looking.");
+				return;
+			}
+			// Other numbers could be too big for the engine.
+			if (!last_visible.count(follow.entity) || !game->FindTarget(follow.entity, target)) {
+				Print("Entity " + std::to_string(follow.entity) + " isn't near you or the camera now.");
+				return;
+			}
+			follow.model = target.model;
+		}
+		placed->follow = follow;
+		follower.Reset();
+		if (shown)
+			glide.Start(*shown, Number(cvars.select_time, 0, 60));
+		Print("The camera " + FollowText(follow) + ".");
+	}
+
 	void BXT_CALL Hud(bxt_plugin*, const char*, void*)
 	{
 		bxt_screen screen;
@@ -1675,17 +1829,13 @@ namespace
 			api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
 				playback.Moving() ? "Moving in the demo" : "The demo is paused", nullptr);
 		const bool show = Enabled(cvars.show);
-		const double now = Now();
-		static double last = now;
-		const double passed = recording->Active() ? view_seconds : std::min(now - last, 0.25);
-		last = now;
-		view_seconds = 0;
 		UpdateFov();
 		const auto placed = show || recording->Active() ? Selected() : nullptr;
 		if ((!show || !placed) && !playback.Moving())
 			StopControl();
 		if (!placed) {
 			view->Set(nullptr);
+			view_seconds = 0;
 			shown.reset();
 			glide.Stop();
 			if (recording->Active())
@@ -1693,10 +1843,17 @@ namespace
 			return;
 		}
 
+		// Then the keys and the mouse don't do anything.
+		if (placed->follow.mode == Follow::Mode::BEHIND)
+			StopControl();
+
 		CameraView settings;
 		settings.corner = show;
-		// In a video, this follows the time of the video.
-		shown = glide.Step({ placed->place, placed->fov }, passed);
+		// MoveCamera() changes these before they are drawn, but the server already needs to know what's near the camera.
+		if (!shown)
+			shown = Glide::View{ placed->place, placed->fov };
+		if (placed->follow.mode != Follow::Mode::OFF)
+			settings.target = placed->follow.entity;
 		settings.origin = shown->place.origin;
 		settings.angles = shown->place.angles;
 
@@ -1733,7 +1890,7 @@ namespace
 			write("Controlling the camera");
 		if (recording->Active())
 			write("Recording " + Time(recording->Seconds()));
-		if (now - selected_at < NAME_SECONDS && cameras[Map()].All().size() > 1)
+		if (Now() - selected_at < NAME_SECONDS && cameras[Map()].All().size() > 1)
 			write("Camera: " + placed->name);
 	}
 
@@ -1835,6 +1992,9 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !cvar(cvars.demo_everything, "bxt_camera_demo_everything", "0")
 		|| !cvar(cvars.speed, "bxt_camera_speed", "1")
 		|| !cvar(cvars.select_time, "bxt_camera_select_time", "0")
+		|| !cvar(cvars.follow_distance, "bxt_camera_follow_distance", "150")
+		|| !cvar(cvars.follow_height, "bxt_camera_follow_height", "40")
+		|| !cvar(cvars.follow_smooth, "bxt_camera_follow_smooth", "0.2")
 		|| !cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 		|| !cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 		|| !cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
@@ -1850,6 +2010,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !api->command(plugin, "bxt_camera_next", NextCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_previous", PreviousCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_list", ListCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_follow", FollowCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_speed_up", SpeedUpCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_speed_down", SpeedDownCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_status", StatusCommand, nullptr)

@@ -130,6 +130,68 @@ namespace camera
 		return true;
 	}
 
+	bool BxtGame::FindTarget(int index, Target& target)
+	{
+		const auto client = Client();
+		const auto entity = client ? client->GetEntityByIndex(index) : nullptr;
+		if (!EntityOrigin(index, target.center))
+			return false;
+		target.yaw = entity->angles[1];
+		target.model.assign(entity->model->name, strnlen(entity->model->name, sizeof(entity->model->name)));
+		target.brush = entity->model->type == mod_brush;
+		const float* mins = entity->curstate.mins;
+		const float* maxs = entity->curstate.maxs;
+		if (target.brush) {
+			mins = entity->model->mins;
+			maxs = entity->model->maxs;
+		} else if (maxs[2] > mins[2]) {
+			// The origin of most monsters is at their feet.
+			target.center.z += (mins[2] + maxs[2]) / 2;
+		} else if (entity->curstate.movetype == MOVETYPE_STEP) {
+			target.center.z += 32;
+		}
+		target.radius = std::max({ (maxs[0] - mins[0]) / 2, (maxs[1] - mins[1]) / 2, (maxs[2] - mins[2]) / 2, 8.0f });
+		return true;
+	}
+
+	namespace
+	{
+		// Returns where the line gets into something solid, or 1. The line is only the part between two fractions of it.
+		float TraceNode(const hull_t& hull, int node, float start, float end, const Vec3& from, const Vec3& way, int depth)
+		{
+			if (node < 0)
+				return node == CONTENTS_SOLID || node == CONTENTS_SKY ? start : 1;
+			if (node < hull.firstclipnode || node > hull.lastclipnode || depth > 4096)
+				return 1;
+			const auto& split = hull.clipnodes[node];
+			const auto& plane = hull.planes[split.planenum];
+			const float distance = from.x * plane.normal[0] + from.y * plane.normal[1] + from.z * plane.normal[2] - plane.dist;
+			const float change = way.x * plane.normal[0] + way.y * plane.normal[1] + way.z * plane.normal[2];
+			const float at_start = distance + change * start, at_end = distance + change * end;
+			const int side = at_start < 0;
+			if ((at_end < 0) == (side == 1))
+				return TraceNode(hull, split.children[side], start, end, from, way, depth + 1);
+			const float middle = std::min(std::max(-distance / change, start), end);
+			const float first = TraceNode(hull, split.children[side], start, middle, from, way, depth + 1);
+			return first < 1 ? first : TraceNode(hull, split.children[!side], middle, end, from, way, depth + 1);
+		}
+	}
+
+	float BxtGame::Trace(const Vec3& from, const Vec3& to)
+	{
+		const auto client = Client();
+		const auto world = client ? client->GetEntityByIndex(0) : nullptr;
+		if (!world || !world->model)
+			return 1;
+		const auto& hull = world->model->hulls[0];
+		if (!hull.clipnodes || !hull.planes)
+			return 1;
+		const Vec3 way = { to.x - from.x, to.y - from.y, to.z - from.z };
+		const float free = TraceNode(hull, hull.firstclipnode, 0, 1, from, way, 0);
+		// If it starts in a wall, there's nothing better.
+		return free > 0 ? free : 1;
+	}
+
 	void BxtGame::GetViewport(int viewport[4])
 	{
 		glGetIntegerv(GL_VIEWPORT, viewport);

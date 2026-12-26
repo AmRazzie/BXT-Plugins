@@ -28,6 +28,7 @@ namespace camera
 		bool player = true; // Show the player.
 		bool far_entities = true;
 		bool far_effects = true;
+		int target = 0; // An entity that the server should always send, or 0.
 	};
 
 	// Draws a second view of the level in a part of the screen.
@@ -85,6 +86,9 @@ namespace camera
 		// nullptr removes the camera.
 		void Set(const CameraView* view);
 
+		// Whether the next view will be the camera's one. Until it begins, Move() can still change where it is.
+		bool IsCameraNext(const ref_params_s& params) const;
+		void Move(const Vec3& origin, const Vec3& angles, float fov);
 		// Called when the engine asks for the next view. Returns true if it's not the player's view, and then everything
 		// is already filled in.
 		bool BeginView(ref_params_s& params, bool third_person);

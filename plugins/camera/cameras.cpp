@@ -8,6 +8,13 @@
 
 namespace camera
 {
+	void PlacedCamera::Put(const Place& new_place)
+	{
+		place = new_place;
+		if (follow.mode == Follow::Mode::BEHIND)
+			follow = {};
+	}
+
 	std::string CameraList::FreeName() const
 	{
 		for (int number = 1;; ++number) {
@@ -34,7 +41,7 @@ namespace camera
 	{
 		const auto same = std::find_if(all.begin(), all.end(), [&](const PlacedCamera& camera) { return SameName(camera.name, name); });
 		if (same != all.end()) {
-			same->place = place;
+			same->Put(place);
 			same->fov = fov;
 			return;
 		}

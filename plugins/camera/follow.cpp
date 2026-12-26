@@ -1,0 +1,108 @@
+#include "follow.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace camera
+{
+	namespace
+	{
+		constexpr double DEGREES = 180 / 3.14159265358979323846;
+		// In one frame. Then it was moved by a teleporter or something like that.
+		constexpr float TELEPORT = 300;
+		constexpr float WALL_MARGIN = 6;
+		// Seconds until the camera is back after a wall.
+		constexpr double RETURN_SECONDS = 0.3;
+
+		Vec3 Minus(const Vec3& a, const Vec3& b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
+		float Length(const Vec3& a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
+
+		void LookAt(Place& place, const Vec3& point)
+		{
+			const auto way = Minus(point, place.origin);
+			const float flat = std::sqrt(way.x * way.x + way.y * way.y);
+			if (flat < 0.01f && std::abs(way.z) < 0.01f)
+				return;
+			place.angles.x = static_cast<float>(-std::atan2(way.z, flat) * DEGREES);
+			// Straight up or down, every direction is right.
+			if (flat >= 0.01f)
+				place.angles.y = static_cast<float>(std::atan2(way.y, way.x) * DEGREES);
+			place.angles.z = 0;
+		}
+
+		// How much of the rest is done after this time.
+		double Part(double passed, double seconds)
+		{
+			return seconds > 0.001 ? 1 - std::exp(-passed / seconds) : 1;
+		}
+	}
+
+	double Follower::Smooth::Step(double value, double part)
+	{
+		first += (value - first) * part;
+		second += (first - second) * part;
+		return 2 * first - second;
+	}
+
+	void Follower::Step(Follow::Mode mode, const Target& target, const FollowSettings& settings, double passed, const Trace& trace,
+		Place& place)
+	{
+		if (mode == Follow::Mode::OFF)
+			return;
+		const float now[] = { target.center.x, target.center.y, target.center.z };
+		const bool jumped = !started || Length(Minus(target.center, last)) > TELEPORT;
+		if (jumped) {
+			for (int i = 0; i < 3; ++i)
+				center[i].Set(now[i]);
+			yaw.Set(target.yaw);
+			reach = 1;
+		}
+		started = true;
+		last = target.center;
+
+		const double part = Part(passed, settings.smooth / 2);
+		float smooth[3];
+		for (int i = 0; i < 3; ++i)
+			smooth[i] = static_cast<float>(center[i].Step(now[i], part));
+		const Vec3 focus = { smooth[0], smooth[1], smooth[2] };
+		if (mode == Follow::Mode::LOOK) {
+			LookAt(place, focus);
+			return;
+		}
+
+		// The shorter way around.
+		yaw.Step(yaw.first + std::remainder(target.yaw - yaw.first, 360.0), part);
+		const double direction = yaw.second / DEGREES;
+		const Vec3 way = { static_cast<float>(-std::cos(direction) * settings.distance),
+			static_cast<float>(-std::sin(direction) * settings.distance), settings.height };
+		const float length = Length(way);
+		const auto at = [&](double amount) {
+			const auto scale = static_cast<float>(amount);
+			return Vec3{ focus.x + way.x * scale, focus.y + way.y * scale, focus.z + way.z * scale };
+		};
+		double free = trace ? trace(focus, at(1)) : 1;
+		if (free < 1 && length > 0)
+			free = std::max(free - WALL_MARGIN / length, 0.0);
+		// Away from a wall at once, and slowly back.
+		reach = free < reach || jumped ? free : reach + (free - reach) * Part(passed, RETURN_SECONDS);
+		place.origin = at(reach);
+		// It looks the same way when it's close, and not at the target from above.
+		Place far_place = { at(1), place.angles };
+		LookAt(far_place, focus);
+		place.angles = far_place.angles;
+	}
+
+	float MissAngle(const Place& view, const Target& target)
+	{
+		const float angles[] = { view.angles.x, view.angles.y, view.angles.z };
+		float forward[3], right[3], up[3];
+		AngleVectors(angles, forward, right, up);
+		const auto way = Minus(target.center, view.origin);
+		const float along = way.x * forward[0] + way.y * forward[1] + way.z * forward[2];
+		if (along <= 0)
+			return 180;
+		const float length = Length(way);
+		const float beside = std::sqrt(std::max(length * length - along * along, 0.0f));
+		return static_cast<float>(std::atan2(std::max(beside - target.radius, 0.0f), along) * DEGREES);
+	}
+}

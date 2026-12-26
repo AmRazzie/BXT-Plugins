@@ -4,6 +4,7 @@
 #include <hlsdk.hpp>
 
 #include "camera.hpp"
+#include "follow.hpp"
 #include "recording.hpp"
 #include "sound.hpp"
 
@@ -32,6 +33,10 @@ namespace camera
 		bool BeginVideoPicture(const int window[4]) override { return recording.Begin(window); }
 		bool LoadFile(const std::string& path, std::vector<uint8_t>& file) override;
 		bool EntityOrigin(int entity, Vec3& origin) override;
+		// Returns false if the entity isn't there now.
+		bool FindTarget(int entity, Target& target);
+		// How much of the way is free, from 0 to 1. Only the level counts, without doors and other moving parts.
+		float Trace(const Vec3& from, const Vec3& to);
 		void EndVideoPicture(const CameraView& view) override { recording.End(view); }
 
 		cl_enginefunc_t* Client() const;
