@@ -8,6 +8,7 @@ if (WIN32)
 	ExternalProject_Add(video-encoder
 		SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/encoder"
 		BINARY_DIR "${CMAKE_BINARY_DIR}/video-encoder"
+		CMAKE_GENERATOR "${CMAKE_GENERATOR}"
 		CMAKE_GENERATOR_PLATFORM x64
 		CMAKE_ARGS "-DOUTPUT=${CMAKE_BINARY_DIR}/bxt_plugins/camera"
 		BUILD_ALWAYS ON
