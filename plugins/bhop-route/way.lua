@@ -322,12 +322,12 @@ local function steps(place, goals, max_fall, stops_of, known, add)
 
 		local straight = direction.x == 0 or direction.y == 0
 		if not clear then
-			-- Whether there's nothing in front of the player's knees, also when moving a bit to the side.
-			local knees = origin - UP * ((if hull == "duck" then level.DUCK_HEIGHT else level.STAND_HEIGHT) - KNEE_HEIGHT)
-			local function open(offset)
-				return level.trace(knees + offset, knees + offset + across * 1.5, "point").fraction == 1
+			-- Whether a line forward from the player's knees or from the middle doesn't hit anything.
+			local knees = (if hull == "duck" then level.DUCK_HEIGHT else level.STAND_HEIGHT) - KNEE_HEIGHT
+			local function open(from, distance)
+				return level.trace(from, from + direction * distance, "point").fraction == 1
 			end
-			if straight and open(vector.zero) then
+			if straight and open(origin - UP * knees, STEP * 1.5) then
 				-- Low places have no room for lifting the player over steps.
 				clear, landed = move(origin, across, 1, "walk", 0, "stand")
 				if not clear then
@@ -342,7 +342,7 @@ local function steps(place, goals, max_fall, stops_of, known, add)
 					end
 					local sign = math.sign(offset)
 					if open_sides[sign] == nil then
-						open_sides[sign] = open(side * (sign * (level.HALF_WIDTH - 1)))
+						open_sides[sign] = open(origin + side * (sign * (level.HALF_WIDTH - 1)), STEP)
 					end
 					if not open_sides[sign] then
 						continue
@@ -360,7 +360,7 @@ local function steps(place, goals, max_fall, stops_of, known, add)
 				clear, landed = move(origin, across, JUMP_HEIGHT, "jump", JUMP_COST, "stand")
 			end
 			-- Next to walls the rest is a lot of work, and it finds nearly the same places as the straight directions.
-			if not clear and (straight or hull == "duck") then
+			if not clear then
 				clear, landed = move(origin, across, STEP_HEIGHT, "duck", 0, "duck")
 			end
 			if not clear and hull == "stand" then
