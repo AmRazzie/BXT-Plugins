@@ -32,6 +32,8 @@ namespace camera
 		bool HasName(const std::string& name) const;
 		// Also selects it. Another one can't have the same name.
 		PlacedCamera& Add(const std::string& name, const Place& place, float fov);
+		// Changes the camera with this name, or adds it to the end. The selected one stays the same.
+		void Set(const std::string& name, const Place& place, float fov);
 		// By the name, or otherwise by the number in the list, which starts with 1. Returns false if there's no such camera.
 		bool Select(const std::string& name);
 		// Selects the next one or the one before, and continues at the other end.

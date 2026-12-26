@@ -30,6 +30,20 @@ namespace camera
 		return all.back();
 	}
 
+	void CameraList::Set(const std::string& name, const Place& place, float fov)
+	{
+		const auto same = std::find_if(all.begin(), all.end(), [&](const PlacedCamera& camera) { return SameName(camera.name, name); });
+		if (same != all.end()) {
+			same->place = place;
+			same->fov = fov;
+			return;
+		}
+		const auto old = selected;
+		const bool empty = all.empty();
+		Add(name, place, fov);
+		selected = empty ? 0 : old;
+	}
+
 	bool CameraList::Select(const std::string& name)
 	{
 		for (size_t i = 0; i < all.size(); ++i)

@@ -67,7 +67,7 @@ namespace camera
 		return cameras;
 	}
 
-	bool SavedCameras::Save(const SavedCamera& camera) const
+	bool SavedCameras::Save(const std::vector<SavedCamera>& cameras) const
 	{
 		std::error_code error;
 		const bool exists = std::filesystem::exists(path, error);
@@ -79,20 +79,22 @@ namespace camera
 		if (!exists)
 			lines.push_back(HEADER);
 
-		std::ostringstream text;
-		text.imbue(std::locale::classic());
-		text << std::quoted(camera.map) << ' ' << std::quoted(camera.name) << std::fixed << std::setprecision(2);
-		for (const auto value : camera.values)
-			text << ' ' << value;
+		for (const auto& camera : cameras) {
+			std::ostringstream text;
+			text.imbue(std::locale::classic());
+			text << std::quoted(camera.map) << ' ' << std::quoted(camera.name) << std::fixed << std::setprecision(2);
+			for (const auto value : camera.values)
+				text << ' ' << value;
 
-		const auto same = std::find_if(lines.begin(), lines.end(), [&](const std::string& line) {
-			SavedCamera other;
-			return Parse(line, other) && SameName(other.map, camera.map) && SameName(other.name, camera.name);
-		});
-		if (same != lines.end())
-			*same = text.str();
-		else
-			lines.push_back(text.str());
+			const auto same = std::find_if(lines.begin(), lines.end(), [&](const std::string& line) {
+				SavedCamera other;
+				return Parse(line, other) && SameName(other.map, camera.map) && SameName(other.name, camera.name);
+			});
+			if (same != lines.end())
+				*same = text.str();
+			else
+				lines.push_back(text.str());
+		}
 
 		// The old file stays if something goes wrong in the middle.
 		auto temporary = path;

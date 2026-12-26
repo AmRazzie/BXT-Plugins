@@ -24,8 +24,8 @@ namespace camera
 		static bool ValidName(const std::string& name);
 
 		std::vector<SavedCamera> All() const;
-		// Replaces the camera with the same map and name. Returns false if the file couldn't be written.
-		bool Save(const SavedCamera& camera) const;
+		// Replaces cameras with the same map and name. Returns false if the file couldn't be written.
+		bool Save(const std::vector<SavedCamera>& cameras) const;
 
 	private:
 		std::vector<std::string> Lines() const;

@@ -1083,10 +1083,39 @@ namespace
 		return map;
 	}
 
+	void SetFov(float fov)
+	{
+		char text[32];
+		std::snprintf(text, sizeof(text), "%g", fov);
+		api->cvar_set(plugin, cvars.fov, text);
+	}
+
+	// Every camera has its own field of view, and bxt_camera_fov is the one of the selected camera. This is called before
+	// another one gets selected, and in every frame because the map can also change.
+	int fov_owner = 0;
+
+	void UpdateFov()
+	{
+		const auto placed = Selected();
+		if (placed && placed->id != fov_owner)
+			SetFov(placed->fov);
+		else if (placed)
+			placed->fov = Number(cvars.fov, MIN_FOV, MAX_FOV);
+		fov_owner = placed ? placed->id : 0;
+	}
+
+	// The same, but the camera's own one is right and not the variable.
+	void ShowFov()
+	{
+		fov_owner = 0;
+		UpdateFov();
+	}
+
 	PlacedCamera* FindCamera()
 	{
 		if (LoadedMap().empty())
 			return nullptr;
+		UpdateFov();
 		const auto placed = Selected();
 		if (!placed)
 			Print("There's no camera on this map. bxt_camera_place places one.");
@@ -1099,26 +1128,6 @@ namespace
 		std::snprintf(text, sizeof(text), "%s To put it here again: bxt_camera_set %.2f %.2f %.2f %.2f %.2f", what.c_str(),
 			placed.origin.x, placed.origin.y, placed.origin.z, placed.angles.x, placed.angles.y);
 		Print(text);
-	}
-
-	void SetFov(float fov)
-	{
-		char text[32];
-		std::snprintf(text, sizeof(text), "%g", fov);
-		api->cvar_set(plugin, cvars.fov, text);
-	}
-
-	// Every camera has its own field of view, and bxt_camera_fov is the one of the selected camera. This is called before
-	// another one gets selected, and in every frame because the map can also change.
-	void UpdateFov()
-	{
-		static int owner = 0;
-		const auto placed = Selected();
-		if (placed && placed->id != owner)
-			SetFov(placed->fov);
-		else if (placed)
-			placed->fov = Number(cvars.fov, MIN_FOV, MAX_FOV);
-		owner = placed ? placed->id : 0;
 	}
 
 	void AddCamera(CameraList& list, const std::string& name, const Place& place)
@@ -1365,7 +1374,6 @@ namespace
 		if (!old)
 			return;
 		const int old_id = old->id;
-		UpdateFov();
 		const auto name = JoinName(argc, argv);
 		if (!cameras[Map()].Select(name)) {
 			Print(name.empty() ? "Usage: bxt_camera_select <name>" : "There's no camera with the name \"" + name + "\" on this map.");
@@ -1385,7 +1393,6 @@ namespace
 			Print("There's only one camera on this map. bxt_camera_add adds another one.");
 			return;
 		}
-		UpdateFov();
 		list.Step(direction);
 		ShowSelected();
 	}
@@ -1404,7 +1411,6 @@ namespace
 	{
 		if (!FindCamera())
 			return;
-		UpdateFov();
 		PrintCameras();
 	}
 
@@ -1413,7 +1419,6 @@ namespace
 		if (!FindCamera())
 			return;
 		StopControl();
-		UpdateFov();
 		cameras[Map()].RemoveSelected();
 		glide.Stop();
 		UpdateFov();
@@ -1438,6 +1443,33 @@ namespace
 		ChangeSpeed(-1);
 	}
 
+	SavedCamera ToSaved(const std::string& name, const PlacedCamera& camera)
+	{
+		const auto& place = camera.place;
+		return { Map(), name, { place.origin.x, place.origin.y, place.origin.z, place.angles.x, place.angles.y, camera.fov } };
+	}
+
+	Glide::View FromSaved(const SavedCamera& camera)
+	{
+		float values[6];
+		for (int i = 0; i < 6; ++i)
+			values[i] = static_cast<float>(camera.values[i]);
+		return { { { values[0], values[1], values[2] }, { values[3], values[4], 0 } }, std::min(std::max(values[5], MIN_FOV), MAX_FOV) };
+	}
+
+	std::string Names(const std::vector<SavedCamera>& all)
+	{
+		std::string names;
+		for (const auto& camera : all)
+			names += (names.empty() ? "" : ", ") + camera.name;
+		return names;
+	}
+
+	std::string NotSaved()
+	{
+		return "Nothing was saved, because this file couldn't be written: " + saved->Path().u8string();
+	}
+
 	void BXT_CALL SaveCommand(bxt_plugin*, int argc, const char* const* argv, void*)
 	{
 		const auto name = JoinName(argc, argv);
@@ -1448,10 +1480,43 @@ namespace
 		const auto placed = FindCamera();
 		if (!placed)
 			return;
-		const bool ok = saved->Save({ Map(), name, { placed->place.origin.x, placed->place.origin.y, placed->place.origin.z,
-			placed->place.angles.x, placed->place.angles.y, Number(cvars.fov, MIN_FOV, MAX_FOV) } });
-		Print(ok ? "Saved the camera \"" + name + "\" for " + Map() + "."
-			: "The camera wasn't saved, because this file couldn't be written: " + saved->Path().u8string());
+		const bool ok = saved->Save({ ToSaved(name, *placed) });
+		Print(ok ? "Saved the camera \"" + name + "\" for " + Map() + "." : NotSaved());
+	}
+
+	void BXT_CALL SaveAllCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		if (!FindCamera())
+			return;
+		std::vector<SavedCamera> all;
+		for (const auto& camera : cameras[Map()].All())
+			all.push_back(ToSaved(camera.name, camera));
+		Print(saved->Save(all) ? "Saved all cameras of " + Map() + ": " + Names(all) : NotSaved());
+	}
+
+	void BXT_CALL LoadAllCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		const auto map = LoadedMap();
+		if (map.empty())
+			return;
+		auto all = saved->All();
+		all.erase(std::remove_if(all.begin(), all.end(), [&](const SavedCamera& camera) { return !SameName(camera.map, map); }), all.end());
+		if (all.empty()) {
+			Print("There are no saved cameras for " + map + ".");
+			return;
+		}
+		StopControl();
+		UpdateFov();
+		auto& list = cameras[map];
+		for (const auto& camera : all) {
+			const auto loaded = FromSaved(camera);
+			list.Set(camera.name, loaded.place, loaded.fov);
+		}
+		ShowFov();
+		glide.Stop();
+		selected_at = Now();
+		Print("Loaded all cameras of " + map + ": " + Names(all));
+		TellMissing();
 	}
 
 	void BXT_CALL LoadCommand(bxt_plugin*, int argc, const char* const* argv, void*)
@@ -1470,11 +1535,9 @@ namespace
 				continue;
 			}
 			if (same_name) {
-				float values[6];
-				for (int i = 0; i < 6; ++i)
-					values[i] = static_cast<float>(camera.values[i]);
-				PlaceSelected({ { values[0], values[1], values[2] }, { values[3], values[4], 0 } });
-				SetFov(std::min(std::max(values[5], MIN_FOV), MAX_FOV));
+				const auto loaded = FromSaved(camera);
+				PlaceSelected(loaded.place);
+				SetFov(loaded.fov);
 				return;
 			}
 			names += (names.empty() ? "" : ", ") + camera.name;
@@ -1799,6 +1862,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !api->command(plugin, "bxt_camera_demo_back", DemoBackCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_save", SaveCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_load", LoadCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_save_all", SaveAllCommand, nullptr)
+		|| !api->command(plugin, "bxt_camera_load_all", LoadAllCommand, nullptr)
 		|| !api->command(plugin, "bxt_camera_record", RecordCommand, nullptr))
 		return 0;
 

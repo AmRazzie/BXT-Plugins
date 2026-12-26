@@ -1403,9 +1403,43 @@ static void TestSaved(const std::filesystem::path& file)
 	const std::string text((std::istreambuf_iterator<char>(stream)), {});
 	CHECK(text.find("my notes") != std::string::npos && text.find("c1a0 broken 1 2") != std::string::npos);
 	stream.close();
+
+	// All of them at once, with the ones that are already there.
+	Command("bxt_camera_add", { "second" });
+	Command("bxt_camera_set", { "1", "2", "3", "4", "5" });
+	fake.cvars["bxt_camera_fov"] = "33";
+	fake.console.clear();
+	Command("bxt_camera_save_all");
+	CHECK(Printed("Saved all cameras of c1a0: 1, second\n"));
+	const auto together = SavedCameras(file).All();
+	CHECK(together.size() == 4 && together[2].name == "1" && together[2].values[0] == 9 && together[3].values[5] == 33);
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	fake.cvars["bxt_camera_fov"] = "90";
+	Command("bxt_camera_previous");
+	Command("bxt_camera_remove");
+	fake.console.clear();
+	Command("bxt_camera_load_all");
+	CHECK(Printed("Loaded all cameras of c1a0: big door, 1, second\n") && fake.cvars["bxt_camera_fov"] == "33");
+	fake.console.clear();
+	Command("bxt_camera_list");
+	CHECK(Printed("1. second at 1 2 3, field of view 33 (selected)\n2. big door at 9 9 9") && Printed("3. 1 at 9 9 9"));
+	for (int i = 0; i < 3; ++i)
+		Command("bxt_camera_remove");
+	Command("bxt_camera_load_all");
+	fake.console.clear();
+	Command("bxt_camera_list");
+	CHECK(Printed("1. big door at 9 9 9, field of view 45 (selected)"));
+	fake.level = "maps/c2a1.bsp";
+	fake.console.clear();
+	Command("bxt_camera_save_all");
+	Command("bxt_camera_load_all");
+	CHECK(Printed("There's no camera on this map") && Printed("There are no saved cameras for c2a1."));
+	fake.level = "maps/c1a0.bsp";
+	for (int i = 0; i < 2; ++i)
+		Command("bxt_camera_remove");
 	std::filesystem::remove(file);
 
-	CHECK(!SavedCameras(file.parent_path() / "no such folder" / "cameras.txt").Save(all[0]));
+	CHECK(!SavedCameras(file.parent_path() / "no such folder" / "cameras.txt").Save(all));
 }
 
 static void TestVideo()
