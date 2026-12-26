@@ -2780,7 +2780,7 @@ static void TestMenu()
 	fake.level = "maps/tl_b.bsp";
 	demo_start = 1;
 	StartDemo();
-	for (int i = 0; i < 100; ++i)
+	for (int i = 0; i < 150; ++i)
 		DemoFrame();
 	Command("bxt_camera_demo_menu");
 	draw();
