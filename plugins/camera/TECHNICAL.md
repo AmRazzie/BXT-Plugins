@@ -252,6 +252,8 @@ While a demo plays, the engine opens the menu for every key. The plugin sets the
 
 Some engines also ask for the player's movement in demos, and then the camera uses the mouse as described above. If an engine doesn't, the plugin reads the mouse pointer itself.
 
+A demo that starts while a level loads has the command `-mlook`, which turns off looking up and down with the mouse until the player uses `+mlook`. The plugin doesn't let a demo do that.
+
 ## Differences between versions of the game
 
 The plugin has no list of versions. It checks what the game does, so it can also work in versions that nobody has tested:

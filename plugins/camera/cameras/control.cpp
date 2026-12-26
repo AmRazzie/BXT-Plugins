@@ -46,6 +46,33 @@ namespace camera
 				placed.origin.z += (forward[2] * cmd.forwardmove + right[2] * cmd.sidemove + vertical) * time;
 			}
 
+			// Without mouse look, the game uses the mouse to walk instead of looking up and down. The player may not use
+			// it, or something turned it off with -mlook, so it's always on for the time of this.
+			struct MouseLook
+			{
+				struct Button
+				{
+					int down[2], state;
+				};
+
+				Button* button = nullptr;
+				int old = 0;
+
+				MouseLook()
+				{
+					if (const auto find = reinterpret_cast<Button* (__cdecl*)(const char*)>(api->symbol(plugin, "client", "KB_Find")))
+						button = find("in_mlook");
+					if (button)
+						old = std::exchange(button->state, button->state | 1);
+				}
+
+				~MouseLook()
+				{
+					if (button)
+						button->state = old;
+				}
+			};
+
 			void Turn(cl_enginefunc_t& client, Place& placed, float frame_time, usercmd_t* cmd)
 			{
 				// The game turns the camera as if it was the player, with the same sensitivity and limits.
@@ -53,7 +80,10 @@ namespace camera
 				float player[3], turned[] = { angles.x, angles.y, 0 };
 				client.GetViewAngles(player);
 				client.SetViewAngles(turned);
-				original(frame_time, cmd, 1);
+				{
+					const MouseLook look;
+					original(frame_time, cmd, 1);
+				}
 				client.GetViewAngles(turned);
 				client.SetViewAngles(player);
 				angles = { turned[0], turned[1], 0 };

@@ -447,7 +447,8 @@ static int __cdecl GameFilterTime(float passed)
 	return filter_runs;
 }
 static void __cdecl GameExecute() {}
-static void __cdecl GameAddText(const char*) {}
+static std::string added_text;
+static void __cdecl GameAddText(const char* text) { added_text += text; }
 static int key_saw_demo = -1;
 static bool console_open = false, tells_game = true;
 static void __cdecl GameKey(int key, int down)
@@ -462,11 +463,6 @@ static int __cdecl GameClientKey(int, int, const char*) { return 1; }
 static int mouse_x = 0, mouse_y = 0;
 namespace camera
 {
-	std::string PointerText()
-	{
-		return "";
-	}
-
 	bool MovePointer(int, int, int& x, int& y)
 	{
 		x = std::exchange(mouse_x, 0);
@@ -492,11 +488,14 @@ static std::vector<uint8_t> FilterCode()
 static usercmd_t keys;
 static bool game_turns = true;
 static const float* game_turns_by = nullptr;
+// The mouse look of the game, which turns off with -mlook.
+static struct { int down[2], state; } mouse_look = { {}, 4 };
+static void* __cdecl GameFindKey(const char* name) { return std::string(name) == "in_mlook" ? &mouse_look : nullptr; }
 static void __cdecl GameCreateMove(float, usercmd_t* cmd, int active)
 {
 	if (active && game_turns)
 		fake.angles[1] += 5;
-	for (int i = 0; active && game_turns_by && i < 2; ++i)
+	for (int i = mouse_look.state & 1 ? 0 : 1; active && game_turns_by && i < 2; ++i)
 		fake.angles[i] += game_turns_by[i];
 	*cmd = keys;
 	for (int i = 0; i < 3; ++i)
@@ -573,6 +572,7 @@ static bxt_api MakeApi()
 	api.symbol = [](bxt_plugin*, const char*, const char* name) -> void* {
 		if (std::string(name) == "HUD_TempEntUpdate") return reinterpret_cast<void*>(GameEffects);
 		if (std::string(name) == "Demo_ReadBuffer") return reinterpret_cast<void*>(GameReadBuffer);
+		if (std::string(name) == "KB_Find") return reinterpret_cast<void*>(GameFindKey);
 		if (std::string(name) == "CL_CreateMove") return reinterpret_cast<void*>(GameCreateMove);
 		return nullptr;
 	};
@@ -1608,15 +1608,15 @@ static void TestTimes()
 		times.Read(1000);
 		CHECK(!times.Done());
 		times.ReadAll();
-		const auto near = [](double a, double b) { return std::abs(a - b) < 0.02; };
+		const auto same = [](double a, double b) { return std::abs(a - b) < 0.02; };
 		const auto& levels = times.Levels();
-		CHECK(times.Done() && near(times.Length(), 30) && levels.size() == 2);
+		CHECK(times.Done() && same(times.Length(), 30) && levels.size() == 2);
 		if (levels.size() != 2)
 			return;
-		CHECK(levels[0].map == "tl_a" && levels[0].start == 0 && levels[1].map == "tl_b" && near(levels[1].start, 10));
-		CHECK(near(times.InLevel(0, 3), 103) && near(times.InLevel(0, 5.5), 105) && near(times.InLevel(0, 8), 107));
-		CHECK(near(times.InDemo(0, 103), 3) && near(times.InDemo(0, 107), 8) && near(times.InDemo(0, 0), 0) && near(times.InDemo(0, 500), 10));
-		CHECK(near(times.InLevel(1, 15), 6) && near(times.InDemo(1, 6), 15) && near(times.InDemo(1, 0), 10));
+		CHECK(levels[0].map == "tl_a" && levels[0].start == 0 && levels[1].map == "tl_b" && same(levels[1].start, 10));
+		CHECK(same(times.InLevel(0, 3), 103) && same(times.InLevel(0, 5.5), 105) && same(times.InLevel(0, 8), 107));
+		CHECK(same(times.InDemo(0, 103), 3) && same(times.InDemo(0, 107), 8) && same(times.InDemo(0, 0), 0) && same(times.InDemo(0, 500), 10));
+		CHECK(same(times.InLevel(1, 15), 6) && same(times.InDemo(1, 6), 15) && same(times.InDemo(1, 0), 10));
 		CHECK(times.LevelAt(9.9) == 0 && times.LevelAt(10.1) == 1 && times.LevelAt(1000) == 1);
 		CHECK(times.Find("tl_b", 1, 3) == 1 && times.Find("tl_b", 0, 3) == 1 && times.Find("tl_b", 0, 300) == 2 && times.Find("c1a0", 0, 3) == 2);
 	}
@@ -1709,6 +1709,11 @@ static void TestPlayback()
 	add_text("playdemo \"my demo\"\n");
 	add_text("playdemo test\n");
 	StartDemo();
+	// The demo can't turn off the mouse look, but the player can.
+	added_text.clear();
+	for (const auto text : { "-mlook", "\n", "-mlook\n", "-mlook 45\n", "-moveleft\n" })
+		add_text(text);
+	CHECK(added_text == "\n-mlook 45\n-moveleft\n");
 	const auto is = [](double time) { return std::abs(client_time - time) < 0.02; };
 	for (int i = 0; i < 1000; ++i)
 		DemoFrame();
@@ -2391,7 +2396,7 @@ static void TestMenu()
 	draw();
 	// To the top left corner of the screen, and then to the slider of the distance in the fifth row.
 	point(-1000, -1000);
-	CHECK(fake.angles[0] == 7 && fake.angles[1] == 8 && cmd.viewangles[1] == 8 && cmd.forwardmove == 100);
+	CHECK(fake.angles[0] == 7 && fake.angles[1] == 8 && cmd.viewangles[1] == 8 && cmd.forwardmove == 100 && mouse_look.state == 4);
 	// The picture is at the top left, so the menu is at the bottom right: 604 x 448, from 28 24.
 	point(400, 64 + 4 * 24 + 10);
 	key(K_MWHEELUP);

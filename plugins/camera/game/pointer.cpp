@@ -19,15 +19,8 @@ namespace camera
 		if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId()
 			|| !GetWindowRect(window, &area) || !GetCursorPos(&pointer))
 			return false;
-		// The game can keep the pointer in a part of the window. In the middle of that, it can move in all directions.
-		RECT allowed, both;
-		if (GetClipCursor(&allowed) && IntersectRect(&both, &area, &allowed))
-			area = both;
 		POINT middle = { middle_x, middle_y };
-		const LONG room_x = (area.right - area.left) / 4, room_y = (area.bottom - area.top) / 4;
-		RECT inside = area;
-		InflateRect(&inside, -room_x, -room_y);
-		if (!PtInRect(&inside, middle))
+		if (!PtInRect(&area, middle))
 			middle = { (area.left + area.right) / 2, (area.top + area.bottom) / 2 };
 		x = pointer.x - last.x;
 		y = pointer.y - last.y;
@@ -38,23 +31,6 @@ namespace camera
 			last = middle;
 		return true;
 	}
-
-	std::string PointerText()
-	{
-		const auto text = [](const RECT& area) {
-			return std::to_string(area.left) + " " + std::to_string(area.top) + " to " + std::to_string(area.right) + " " + std::to_string(area.bottom);
-		};
-		POINT pointer = {};
-		RECT window = {}, allowed = {};
-		CURSORINFO info = {};
-		info.cbSize = sizeof(info);
-		GetCursorPos(&pointer);
-		GetWindowRect(GetForegroundWindow(), &window);
-		GetClipCursor(&allowed);
-		GetCursorInfo(&info);
-		return "pointer: " + std::to_string(pointer.x) + " " + std::to_string(pointer.y) + ", window: " + text(window)
-			+ ", allowed: " + text(allowed) + ", visible: " + (info.flags & CURSOR_SHOWING ? "yes" : "no");
-	}
 }
 
 #else
@@ -64,11 +40,6 @@ namespace camera
 	bool MovePointer(int, int, int&, int&)
 	{
 		return false;
-	}
-
-	std::string PointerText()
-	{
-		return "";
 	}
 }
 

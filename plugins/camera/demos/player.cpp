@@ -175,6 +175,10 @@ namespace camera
 			void __cdecl Cbuf_AddText(const char* text)
 			{
 				const std::string command = text ? text : "";
+				// When a level loads, the game lets go of all keys, and that's also in the demo. Mouse look isn't a key for
+				// most players, so it would stay off for the menu, the camera, and the game after the demo.
+				if (command.substr(0, command.find_first_of("\r\n")) == "-mlook" && game->PlayingDemo())
+					return;
 				if (command.compare(0, 9, "playdemo ") == 0) {
 					const auto start = command.find_first_not_of(" \t\"", 9);
 					const bool quoted = start != std::string::npos && command[start - 1] == '"';
