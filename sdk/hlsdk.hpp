@@ -18,6 +18,7 @@ typedef unsigned long long steamid_t;
 #include "HLSDK/dlls/extdll.h"
 #include "HLSDK/cl_dll/wrect.h"
 #include "HLSDK/common/ref_params.h"
+#include "HLSDK/common/usercmd.h"
 #include "HLSDK/common/com_model.h"
 #include "HLSDK/common/cl_entity.h"
 #include "HLSDK/common/demo_api.h"

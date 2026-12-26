@@ -21,24 +21,23 @@ namespace camera
 		{
 			std::copy(from, from + N, to);
 		}
+	}
 
-		// Same as in the engine.
-		void AngleVectors(const float angles[3], float forward[3], float right[3], float up[3])
-		{
-			const double to_radians = 3.14159265358979323846 / 180;
-			const double sp = std::sin(angles[0] * to_radians), cp = std::cos(angles[0] * to_radians);
-			const double sy = std::sin(angles[1] * to_radians), cy = std::cos(angles[1] * to_radians);
-			const double sr = std::sin(angles[2] * to_radians), cr = std::cos(angles[2] * to_radians);
-			const double vectors[3][3] = {
-				{ cp * cy, cp * sy, -sp },
-				{ -sr * sp * cy + cr * sy, -sr * sp * sy - cr * cy, -sr * cp },
-				{ cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp },
-			};
-			for (int i = 0; i < 3; ++i) {
-				forward[i] = static_cast<float>(vectors[0][i]);
-				right[i] = static_cast<float>(vectors[1][i]);
-				up[i] = static_cast<float>(vectors[2][i]);
-			}
+	void AngleVectors(const float angles[3], float forward[3], float right[3], float up[3])
+	{
+		const double to_radians = 3.14159265358979323846 / 180;
+		const double sp = std::sin(angles[0] * to_radians), cp = std::cos(angles[0] * to_radians);
+		const double sy = std::sin(angles[1] * to_radians), cy = std::cos(angles[1] * to_radians);
+		const double sr = std::sin(angles[2] * to_radians), cr = std::cos(angles[2] * to_radians);
+		const double vectors[3][3] = {
+			{ cp * cy, cp * sy, -sp },
+			{ -sr * sp * cy + cr * sy, -sr * sp * sy - cr * cy, -sr * cp },
+			{ cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp },
+		};
+		for (int i = 0; i < 3; ++i) {
+			forward[i] = static_cast<float>(vectors[0][i]);
+			right[i] = static_cast<float>(vectors[1][i]);
+			up[i] = static_cast<float>(vectors[2][i]);
 		}
 	}
 

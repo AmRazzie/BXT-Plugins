@@ -13,8 +13,31 @@ If you have the older camera with a `main.lua`, delete that file. A plugin can't
 | `bxt_camera_place` | Places the camera where you are, looking where you look. Use it again to move the camera. |
 | `bxt_camera_set <x> <y> <z> <pitch> <yaw>` | Places the camera at an exact position. `bxt_camera_place` prints this command, so you can copy it to a config file. |
 | `bxt_camera_remove` | Removes the camera. |
+| `bxt_camera_control` | Lets you fly the camera around instead of moving the player. Use it again to stop. |
+| `-bxt_camera_fov`, `+bxt_camera_fov` | Zooms in and out by one step. |
+| `bxt_camera_save <name>` | Saves the camera's position, angles and zoom. Saving with the same name again replaces it. |
+| `bxt_camera_load <name>` | Puts the camera where it was saved. Without a name, it lists the saved cameras of the map. |
 
-Every map has its own camera. It stays when you load a save or come back to the map, until you close the game or reload the plugin.
+Every map has its own camera. It stays when you load a save or come back to the map, until you close the game or reload the plugin. Save it to keep it for longer.
+
+### Controlling the camera
+
+Use your normal keys and mouse: the movement keys fly where the camera looks, jump goes up, duck goes down, and the walk key slows down. The camera goes through walls. The player stands still in the meantime, and keeps ducking if they were ducking before, but monsters can still attack them. It also stops when you load a save, change the map, or hide or remove the camera.
+
+A bigger picture makes it easier, for example `bxt_camera_size 1`.
+
+### Zooming
+
+The commands are made for keys, and one press is one step:
+
+```
+bind KP_PLUS "-bxt_camera_fov"
+bind KP_MINUS "+bxt_camera_fov"
+```
+
+### Saved cameras
+
+The cameras are in `cameras.txt` in the plugin's folder, one on each line, so you can also edit, delete and share them. Keep the file when you update the plugin. Every map has its own names, so you can use the same name on many maps.
 
 ## Settings
 
@@ -24,6 +47,7 @@ Every map has its own camera. It stays when you load a save or come back to the 
 | `bxt_camera_size` | `0.3` | Size of the picture, as a part of the screen from `0.05` to `1`. |
 | `bxt_camera_position` | `topleft` | `topleft`, `topright`, `bottomleft` or `bottomright`. |
 | `bxt_camera_fov` | `90` | Field of view of the camera, from `10` to `150`. |
+| `bxt_camera_fov_step` | `5` | How much one step of zooming changes `bxt_camera_fov`. |
 | `bxt_camera_player` | `1` | Whether the camera shows you. |
 | `bxt_camera_far_entities` | `1` | Whether the camera shows entities outside the area you could see from your position. |
 | `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
@@ -38,4 +62,4 @@ Every map has its own camera. It stays when you load a save or come back to the 
 - The camera doesn't show what Bunnymod XT and other plugins draw in the world, such as triggers.
 - Drawing twice can use more of the game's random numbers, so don't use the camera while making or playing a TAS.
 - If this version of the game doesn't have something that the camera needs, `bxt_camera_place` says in the console what won't work.
-- Far effects don't work on Linux yet, because Bunnymod XT can't hook other functions of the game there.
+- Far effects and `bxt_camera_control` don't work on Linux yet, because Bunnymod XT can't hook other functions of the game there.
