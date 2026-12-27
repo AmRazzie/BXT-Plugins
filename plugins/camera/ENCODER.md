@@ -1,8 +1,9 @@
 # The video encoder
 
-`video-encoder.exe` makes the videos of the [camera](README.md). This page tells what it does, why it's there, how to choose the way a video is made, and what its messages mean.
+`video-encoder.exe` makes the videos of the [camera](README.md), or [ffmpeg](#using-ffmpeg-instead) if you have it. This page tells what it does, why it's there, how to choose the way a video is made, and what its messages mean.
 
 - [In short](#in-short)
+- [Using ffmpeg instead](#using-ffmpeg-instead)
 - [Why it's a separate program](#why-its-a-separate-program)
 - [What it does on your computer](#what-it-does-on-your-computer)
 - [Choosing the encoder](#choosing-the-encoder)
@@ -19,6 +20,31 @@
 - It doesn't have an encoder of its own. It asks Windows for one: the encoder of your graphics card, such as NVENC, or the one that comes with Windows.
 - It runs only while you record, has no window, and closes by itself.
 - It doesn't use the internet, and it installs nothing.
+
+## Using ffmpeg instead
+
+[ffmpeg](https://ffmpeg.org) is a well-known free program for videos. The plugin uses it if you put `ffmpeg.exe` in the folder of the camera, next to `plugin.dll`:
+
+1. Download **ffmpeg-release-essentials.zip** from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/), which the page of ffmpeg links to for Windows.
+2. Open it, and copy only `ffmpeg.exe` from the folder `bin` to `bxt_plugins/camera`.
+3. Record as always. The console shows "made by ffmpeg with NVIDIA NVENC" or another encoder.
+
+`bxt_camera_record_ffmpeg 0` goes back to `video-encoder.exe`, for example to compare them. If you use ffmpeg, you can delete `video-encoder.exe`.
+
+| | `video-encoder.exe` | `ffmpeg.exe` |
+| --- | --- | --- |
+| Size | 0.2 MB, a part of the download | About 100 MB, downloaded by you |
+| Who made it | This plugin | The ffmpeg project, and gyan.dev built it |
+| Known to antivirus programs | No, so they can warn about it | Usually |
+| Graphics cards | The encoders in Windows | NVENC of NVIDIA, AMF of AMD and Quick Sync of Intel, without Windows in between |
+| Processor | The encoder of Windows | x264 and x265, which look better at the same size |
+| Drivers | Older ones work too | A new version of ffmpeg can need a new driver, and the console tells which one |
+
+All settings on this page work with both. The same number for the quality doesn't look exactly the same. With ffmpeg, `100` is hardly different from the game and makes very big files, and `70` to `80` is a good start.
+
+ffmpeg gets the pictures and the sound from the plugin, writes only the video, and closes when you stop. If the game crashes, it still finishes the video. It has its own license, the GPL, so it isn't in the download of the plugin.
+
+The rest of this page is about `video-encoder.exe`, except for the settings.
 
 ## Why it's a separate program
 
@@ -152,6 +178,8 @@ The console shows these after "The recording stopped because", or after the name
 | "Windows error 5 at starting video-encoder.exe" | Windows or an antivirus program doesn't allow it. |
 | "video-encoder.exe is from another version of the plugin" | Copy the whole folder of the plugin again. |
 
+With ffmpeg, the messages are its own ones, such as "The minimum required Nvidia driver for nvenc is ...". Then update the driver, or use an older version of ffmpeg.
+
 Other messages have a number such as `0x80070003`, which is an error of Windows, and the step that failed. Send the whole line when you report a problem.
 
 ## For developers
@@ -164,6 +192,8 @@ Other messages have a number such as `0x80070003`, which is an error of Windows,
 | [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp) | Chooses the encoder and writes the MP4 file, with the sink writer of Media Foundation. |
 | [`encoder_pipe.hpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/encoder_pipe.hpp) | The messages between the plugin and the program. |
 | [`encoder_process.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/encoder_process.cpp) | The plugin's side, which starts the program and sends the messages. |
+| [`process.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/process.cpp) | Starts a program with pipes to it. |
+| [`ffmpeg.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/ffmpeg.cpp) | Starts `ffmpeg.exe`, and sends it the pictures and the sound. |
 | [`encoder/CMakeLists.txt`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/encoder/CMakeLists.txt) | Builds the program, because it's 64-bit and the plugin is 32-bit. |
 
 The plugin starts the program like this, where the encoder is `0` for `auto`, `1` for `gpu`, `2` for `nvenc` and `3` for `cpu`:
@@ -182,4 +212,6 @@ It then writes messages to the program's standard input. Each has three 32-bit n
 
 The program answers on its standard output with `ok` and the name of the encoder when it's ready, and with `ok` when the file is finished. Any other line is an error, and then it closes.
 
-`cmake -B build -A Win32` and `cmake --build build --config Release` in the main folder build the plugin and the program into `build/bxt_plugins/camera`. The tests make real videos and read them back, but only with the processor, because the computers of GitHub don't have a graphics card.
+ffmpeg gets everything through its standard input too, but as a Matroska video that isn't compressed. That format can be written without knowing how long the video gets, and it has pictures and sound in one stream. With one pipe for the pictures and another one for the sound, ffmpeg can wait for more sound while the plugin waits for ffmpeg to take a picture, and then nothing goes on. Before a graphics card is used, ffmpeg has to encode 10 grey pictures without making a file.
+
+`cmake -B build -A Win32` and `cmake --build build --config Release` in the main folder build the plugin and the program into `build/bxt_plugins/camera`. The tests make real videos and read them back, also with ffmpeg if the variable `BXT_FFMPEG` has the path of `ffmpeg.exe`, but only with the processor, because the computers of GitHub don't have a graphics card.

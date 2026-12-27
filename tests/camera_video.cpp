@@ -61,97 +61,9 @@ static bool BigVideo(const MakeEncoder& make_encoder, const std::filesystem::pat
 	return finished;
 }
 
-int main(int, char** argv)
+// Makes a video and reads it back.
+static int CheckVideo(const MakeEncoder& make_encoder, const std::filesystem::path& path)
 {
-	const auto path = std::filesystem::absolute(argv[0]).parent_path() / "camera-test.mp4";
-	std::filesystem::remove(path);
-
-	PrintMemory("Start");
-	const auto other_program = [](const std::filesystem::path& to, const VideoFormat& format, std::string& error) {
-		return MakeProcessEncoder(PROGRAM, to, format, error);
-	};
-	REQUIRE(BigVideo(other_program, path, 2560, 1440, 60));
-	PrintMemory("End");
-	REQUIRE(BigVideo(MakeMp4Encoder, path, 2560, 1440, 30));
-
-	// The file is also finished when the game closes, and errors come from the other program.
-	{
-		std::string error;
-		VideoFormat small_format;
-		small_format.width = small_format.height = 320;
-		{
-			const auto encoder = other_program(path, small_format, error);
-			REQUIRE(encoder);
-			REQUIRE(encoder->Write(std::vector<uint8_t>(320 * 320 * 3 / 2), 60));
-		}
-		uintmax_t size = 0;
-		for (int i = 0; i < 100 && size < 1000; ++i) {
-			Sleep(50);
-			std::error_code ignored;
-			size = std::filesystem::file_size(path, ignored);
-			if (ignored)
-				size = 0;
-		}
-		std::cout << "Closed early: " << size << " bytes" << std::endl;
-		REQUIRE(size >= 1000);
-		Sleep(500); // Until it's closed.
-		REQUIRE(!other_program(path.parent_path() / "no such folder" / "test.mp4", small_format, error));
-		std::cout << error << std::endl;
-		REQUIRE(error.find("making the file") != std::string::npos);
-	}
-
-	// There's no graphics card here, or at least not always.
-	{
-		const auto make = [&](VideoFormat::Encoder kind, bool h265, int quality, std::string& name, std::string& error) -> uintmax_t {
-			VideoFormat format;
-			format.width = 640;
-			format.height = 360;
-			format.encoder = kind;
-			format.h265 = h265;
-			format.quality = quality;
-			name.clear();
-			{
-				const auto encoder = other_program(path, format, error);
-				if (!encoder)
-					return 0;
-				name = encoder->Name();
-				std::vector<uint8_t> picture(640 * 360 * 3 / 2);
-				unsigned random = 1;
-				for (int i = 0; i < 60; ++i) {
-					for (auto& value : picture)
-						value = static_cast<uint8_t>(100 + ((random = random * 1103515245 + 12345) >> 26));
-					if (!encoder->Write(picture, 1)) {
-						error = encoder->Error();
-						return 0;
-					}
-				}
-				if (!encoder->Finish()) {
-					error = encoder->Error();
-					return 0;
-				}
-			}
-			std::error_code ignored;
-			const auto size = std::filesystem::file_size(path, ignored);
-			REQUIRE(!std::filesystem::exists(path.parent_path() / "camera-test.test.mp4"));
-			return size;
-		};
-		using Kind = VideoFormat::Encoder;
-		std::string name, error;
-		for (const bool h265 : { false, true })
-			for (const auto kind : { Kind::AUTO, Kind::GPU, Kind::NVENC, Kind::CPU }) {
-				const auto size = make(kind, h265, 0, name, error);
-				std::cout << "Encoder " << static_cast<int>(kind) << (h265 ? " H.265: " : " H.264: ")
-					<< (size ? name + ", " + std::to_string(size) + " bytes" : error) << std::endl;
-				REQUIRE(size || !error.empty());
-				REQUIRE(size || h265 || (kind != Kind::AUTO && kind != Kind::CPU));
-				if (kind == Kind::CPU && size)
-					REQUIRE(name == "the processor");
-			}
-		const auto low = make(Kind::CPU, false, 20, name, error), high = make(Kind::CPU, false, 90, name, error);
-		std::cout << "Quality 20: " << low << " bytes, 90: " << high << " bytes" << std::endl;
-		REQUIRE(low > 0 && high > 2 * low);
-	}
-
 	// White on the top, and black on the bottom. The source is a pixel bigger than the video.
 	const int width = 641, height = 361;
 	std::vector<uint8_t> pixels(width * height * 4);
@@ -163,7 +75,7 @@ int main(int, char** argv)
 	format.width = 640;
 	format.height = 360;
 	format.sound_rate = 44100;
-	VideoWriter writer(other_program, path, width, format);
+	VideoWriter writer(make_encoder, path, width, format);
 	// Ten seconds, with a tone that starts after half of them.
 	int written = 0;
 	for (int i = 0; i < 400; ++i) {
@@ -263,4 +175,179 @@ int main(int, char** argv)
 	MFShutdown();
 	std::filesystem::remove(path);
 	return 0;
+}
+
+// Only if there's a path to ffmpeg.exe, which isn't a part of the plugin.
+static int TestFfmpeg(const std::filesystem::path& path)
+{
+	const auto program = _wgetenv(L"BXT_FFMPEG");
+	if (!program) {
+		std::cout << "Without BXT_FFMPEG there are no tests with ffmpeg.exe." << std::endl;
+		return 0;
+	}
+	const auto with_ffmpeg = [&](const std::filesystem::path& to, const VideoFormat& format, std::string& error) {
+		return MakeFfmpegEncoder(program, to, format, error);
+	};
+	REQUIRE(CheckVideo(with_ffmpeg, path) == 0);
+	REQUIRE(BigVideo(with_ffmpeg, path, 2560, 1440, 60));
+
+	using Kind = VideoFormat::Encoder;
+	std::string error;
+	uintmax_t sizes[2] = {};
+	for (const bool h265 : { false, true })
+		for (const auto kind : { Kind::AUTO, Kind::GPU, Kind::NVENC, Kind::CPU })
+			for (const int quality : { 0, 20, 90 }) {
+				VideoFormat format;
+				format.width = 640;
+				format.height = 360;
+				format.fps = 240;
+				format.sound_rate = 44100;
+				format.encoder = kind;
+				format.h265 = h265;
+				format.quality = quality;
+				const auto encoder = with_ffmpeg(path, format, error);
+				std::cout << "ffmpeg " << static_cast<int>(kind) << (h265 ? " H.265: " : " H.264: ") << (encoder ? encoder->Name() : error) << std::endl;
+				REQUIRE(encoder || !error.empty());
+				REQUIRE(encoder || kind == Kind::GPU || kind == Kind::NVENC);
+				if (!encoder)
+					break; // The quality doesn't matter then.
+				std::vector<uint8_t> picture(640 * 360 * 3 / 2);
+				unsigned random = 1;
+				for (int i = 0; i < 60; ++i) {
+					for (auto& value : picture)
+						value = static_cast<uint8_t>(100 + ((random = random * 1103515245 + 12345) >> 26));
+					REQUIRE(encoder->WriteSound(std::vector<int16_t>(44100 / 240 * 2)) && encoder->Write(picture, 1));
+				}
+				const bool finished = encoder->Finish();
+				std::cout << encoder->Error() << std::endl;
+				REQUIRE(finished);
+				if (kind == Kind::CPU && !h265 && quality)
+					sizes[quality > 50] = std::filesystem::file_size(path);
+			}
+	std::cout << "Quality 20: " << sizes[0] << " bytes, 90: " << sizes[1] << " bytes" << std::endl;
+	REQUIRE(sizes[0] > 0 && sizes[1] > 2 * sizes[0]);
+
+	// A folder that isn't there, names with other letters and spaces, and the game closes early.
+	VideoFormat small_format;
+	small_format.width = small_format.height = 320;
+	small_format.encoder = Kind::CPU;
+	const std::vector<uint8_t> picture(320 * 320 * 3 / 2, 100);
+	{
+		const auto encoder = with_ffmpeg(path.parent_path() / "no such folder" / "test.mp4", small_format, error);
+		REQUIRE(encoder);
+		bool works = true;
+		for (int i = 0; i < 100 && works; ++i)
+			works = encoder->Write(picture, 1);
+		REQUIRE(!(works && encoder->Finish()));
+		std::cout << encoder->Error() << std::endl;
+		REQUIRE(encoder->Error().find("No such file") != std::string::npos);
+	}
+	const auto other = path.parent_path() / L"k\u00e4mera \u65e5 100% 'a'.mp4";
+	{
+		const auto encoder = with_ffmpeg(other, small_format, error);
+		REQUIRE(encoder && encoder->Write(picture, 60));
+	}
+	REQUIRE(std::filesystem::file_size(other) >= 1000);
+	std::filesystem::remove(other);
+	std::filesystem::remove(path);
+	// A file that isn't a program.
+	REQUIRE(!MakeFfmpegEncoder(PROGRAM L".txt", path, small_format, error));
+	std::cout << error << std::endl;
+	REQUIRE(error.find("starting ffmpeg.exe") != std::string::npos);
+	return 0;
+}
+
+int main(int, char** argv)
+{
+	const auto path = std::filesystem::absolute(argv[0]).parent_path() / "camera-test.mp4";
+	std::filesystem::remove(path);
+
+	PrintMemory("Start");
+	const auto other_program = [](const std::filesystem::path& to, const VideoFormat& format, std::string& error) {
+		return MakeProcessEncoder(PROGRAM, to, format, error);
+	};
+	REQUIRE(BigVideo(other_program, path, 2560, 1440, 60));
+	PrintMemory("End");
+	REQUIRE(BigVideo(MakeMp4Encoder, path, 2560, 1440, 30));
+
+	// The file is also finished when the game closes, and errors come from the other program.
+	{
+		std::string error;
+		VideoFormat small_format;
+		small_format.width = small_format.height = 320;
+		{
+			const auto encoder = other_program(path, small_format, error);
+			REQUIRE(encoder);
+			REQUIRE(encoder->Write(std::vector<uint8_t>(320 * 320 * 3 / 2), 60));
+		}
+		uintmax_t size = 0;
+		for (int i = 0; i < 100 && size < 1000; ++i) {
+			Sleep(50);
+			std::error_code ignored;
+			size = std::filesystem::file_size(path, ignored);
+			if (ignored)
+				size = 0;
+		}
+		std::cout << "Closed early: " << size << " bytes" << std::endl;
+		REQUIRE(size >= 1000);
+		Sleep(500); // Until it's closed.
+		REQUIRE(!other_program(path.parent_path() / "no such folder" / "test.mp4", small_format, error));
+		std::cout << error << std::endl;
+		REQUIRE(error.find("making the file") != std::string::npos);
+	}
+
+	// There's no graphics card here, or at least not always.
+	{
+		const auto make = [&](VideoFormat::Encoder kind, bool h265, int quality, std::string& name, std::string& error) -> uintmax_t {
+			VideoFormat format;
+			format.width = 640;
+			format.height = 360;
+			format.encoder = kind;
+			format.h265 = h265;
+			format.quality = quality;
+			name.clear();
+			{
+				const auto encoder = other_program(path, format, error);
+				if (!encoder)
+					return 0;
+				name = encoder->Name();
+				std::vector<uint8_t> picture(640 * 360 * 3 / 2);
+				unsigned random = 1;
+				for (int i = 0; i < 60; ++i) {
+					for (auto& value : picture)
+						value = static_cast<uint8_t>(100 + ((random = random * 1103515245 + 12345) >> 26));
+					if (!encoder->Write(picture, 1)) {
+						error = encoder->Error();
+						return 0;
+					}
+				}
+				if (!encoder->Finish()) {
+					error = encoder->Error();
+					return 0;
+				}
+			}
+			std::error_code ignored;
+			const auto size = std::filesystem::file_size(path, ignored);
+			REQUIRE(!std::filesystem::exists(path.parent_path() / "camera-test.test.mp4"));
+			return size;
+		};
+		using Kind = VideoFormat::Encoder;
+		std::string name, error;
+		for (const bool h265 : { false, true })
+			for (const auto kind : { Kind::AUTO, Kind::GPU, Kind::NVENC, Kind::CPU }) {
+				const auto size = make(kind, h265, 0, name, error);
+				std::cout << "Encoder " << static_cast<int>(kind) << (h265 ? " H.265: " : " H.264: ")
+					<< (size ? name + ", " + std::to_string(size) + " bytes" : error) << std::endl;
+				REQUIRE(size || !error.empty());
+				REQUIRE(size || h265 || (kind != Kind::AUTO && kind != Kind::CPU));
+				if (kind == Kind::CPU && size)
+					REQUIRE(name == "the processor");
+			}
+		const auto low = make(Kind::CPU, false, 20, name, error), high = make(Kind::CPU, false, 90, name, error);
+		std::cout << "Quality 20: " << low << " bytes, 90: " << high << " bytes" << std::endl;
+		REQUIRE(low > 0 && high > 2 * low);
+	}
+
+	REQUIRE(CheckVideo(other_program, path) == 0);
+	return TestFfmpeg(path);
 }

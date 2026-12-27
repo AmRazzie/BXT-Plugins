@@ -110,6 +110,7 @@ namespace camera
 		fake_video.quality = format.quality;
 		fake_video.encoder = static_cast<int>(format.encoder);
 		fake_video.h265 = format.h265;
+		fake_video.ffmpeg = format.ffmpeg;
 		fake_video.sound_rate = format.sound_rate;
 		fake_video.frames = fake_video.loudest = 0;
 		fake_video.sound = 0;

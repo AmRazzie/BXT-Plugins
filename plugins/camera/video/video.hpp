@@ -22,6 +22,7 @@ namespace camera
 		// AUTO uses the graphics card if it can, with an NVIDIA card first, and otherwise the processor.
 		enum class Encoder { AUTO, GPU, NVENC, CPU } encoder = Encoder::AUTO;
 		bool h265 = false; // Otherwise H.264.
+		bool ffmpeg = true; // With ffmpeg.exe if the player has it.
 		int quality = 0; // From 1 to 100 for the same quality all the time, or 0 for using the bitrate.
 	};
 
@@ -48,6 +49,9 @@ namespace camera
 	std::unique_ptr<Encoder> MakeMp4Encoder(const std::filesystem::path& path, const VideoFormat& format, std::string& error);
 	// The same, but in another program, video-encoder.exe. If the game closes, it still finishes the file.
 	std::unique_ptr<Encoder> MakeProcessEncoder(const std::filesystem::path& program, const std::filesystem::path& path,
+		const VideoFormat& format, std::string& error);
+	// The same with ffmpeg.exe, which the player can download.
+	std::unique_ptr<Encoder> MakeFfmpegEncoder(const std::filesystem::path& program, const std::filesystem::path& path,
 		const VideoFormat& format, std::string& error);
 
 	// From BGRA with the bottom row first, to the format that encoders use. The source can be a pixel bigger.
