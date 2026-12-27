@@ -3982,10 +3982,10 @@ static void TestLists()
 	actions.buttons = actions.controls = "";
 	actions.timeline = { 60, 600, { { 0, "c1a0" }, { 200, "c1a1" }, { 400, "c1a2" } } };
 	draw();
-	const auto small = menu.Buttons();
-	CHECK(small.width == 264 && small.x > 1600 && has("Demos\n") && has("Attach\n") && shows(0) && shows(6) && !shows(7) && has("1:00\n") && has("10:00\n"));
+	const auto demo_menu = menu.Buttons();
+	CHECK(demo_menu.width == 264 && demo_menu.x > 1600 && has("Demos\n") && has("Attach\n") && shows(0) && shows(6) && !shows(7) && has("1:00\n") && has("10:00\n"));
 	CHECK(!has("Freecam") && !has("Cameras") && menu.Detached() && !menu.TabDetached() && menu.DemosDetached());
-	const auto over_small = [&](int x, int y) { point(static_cast<float>(small.x + x), static_cast<float>(small.y + y)); };
+	const auto over_small = [&](int x, int y) { point(static_cast<float>(demo_menu.x + x), static_cast<float>(demo_menu.y + y)); };
 	over_small(60, 40 + 24 * 2 + 5);
 	CHECK(menu.PointsAtDemos());
 	key(K_MWHEELDOWN);
@@ -4268,14 +4268,14 @@ static void TestFreecam(const std::filesystem::path& file)
 		return fake.console;
 	};
 	const auto x = [] { DrawFrame(); return drawn_origins.at(1); };
-	const auto near = [](float a, float b) { return std::abs(a - b) < 0.1f; };
+	const auto is_at = [](float a, float b) { return std::abs(a - b) < 0.1f; };
 
 	// Without any camera. It starts at the player, who gets their view back.
 	fake.console.clear();
 	Command("bxt_camera_freecam");
 	CHECK(Printed("You fly a temporary camera."));
 	DrawFrame();
-	CHECK(DrawFrame() == 3 && near(x(), 11) && seen_fov == 90);
+	CHECK(DrawFrame() == 3 && is_at(x(), 11) && seen_fov == 90);
 	CHECK(fly(1000) == 0);
 	const float flown = x();
 	CHECK(std::abs(flown - 11) > 100);
@@ -4301,7 +4301,7 @@ static void TestFreecam(const std::filesystem::path& file)
 	wait();
 	DrawFrame();
 	// Then the picture has the selected camera again.
-	CHECK(near(x(), flown));
+	CHECK(is_at(x(), flown));
 	fake.drawn.clear();
 	DrawFrame();
 	CHECK(fake.drawn.find("Freecam") == std::string::npos);
@@ -4310,18 +4310,18 @@ static void TestFreecam(const std::filesystem::path& file)
 	Command("bxt_camera_switch");
 	DrawFrame();
 	Command("bxt_camera_freecam");
-	CHECK(near(x(), flown));
+	CHECK(is_at(x(), flown));
 	fly(-1000);
 	const float back = x();
 	CHECK(std::abs(back - flown) > 100);
 	Command("bxt_camera_freecam");
 	CHECK(std::abs(x() - back) < 50);
 	wait();
-	CHECK(near(x(), flown));
+	CHECK(is_at(x(), flown));
 	// Selecting another camera ends it.
 	Command("bxt_camera_freecam");
 	Command("bxt_camera_next");
-	CHECK(near(x(), further) && fly(1000) != 0 && near(x(), further));
+	CHECK(is_at(x(), further) && fly(1000) != 0 && is_at(x(), further));
 	// Controlling the selected one does that too, and moves that one.
 	Command("bxt_camera_freecam");
 	fake.console.clear();
@@ -4334,7 +4334,7 @@ static void TestFreecam(const std::filesystem::path& file)
 	Command("bxt_camera_place");
 	CHECK(list().find("3. 3 at") != std::string::npos && fake.console.find("(selected)") < fake.console.find("3. 3"));
 	Command("bxt_camera_control");
-	CHECK(near(x(), controlled));
+	CHECK(is_at(x(), controlled));
 	Command("bxt_camera_switch");
 	// A point of a path is where the freecam is, and the camera stays.
 	Command("bxt_camera_freecam");
@@ -4368,7 +4368,7 @@ static void TestFreecam(const std::filesystem::path& file)
 	std::filesystem::remove(file);
 	Detour<void __cdecl()>("client:HUD_VidInit")();
 	DrawFrame();
-	CHECK(fly(1000) != 0 && near(x(), controlled));
+	CHECK(fly(1000) != 0 && is_at(x(), controlled));
 	RemoveCameras();
 	DrawFrame();
 	CHECK(DrawFrame() == 1);
