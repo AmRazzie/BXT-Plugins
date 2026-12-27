@@ -34,7 +34,7 @@ The plugin is made for versions 3248, 4554 and 6153 of the game, and works with 
 | `plugin.json` | The name and version of the plugin. |
 | `README.md`, `CAMERAS.md`, `DEMOS.md`, `ENCODER.md`, `TECHNICAL.md` | These pages. |
 
-To update, run `bxt_plugins_unload camera`, copy the new files over the old ones, and run `bxt_plugins_load camera`. Keep `cameras.txt`, `kinds.txt`, `videos` and `ffmpeg.exe`, which are yours. You can delete `video-encoder.exe`, which old versions used. If you have the very old camera with a `main.lua`, delete that file, because a plugin can't have both.
+To update, run `bxt_plugins_reload camera`, copy the new files over the old ones, and type `y` in the console. Keep `cameras.txt`, `kinds.txt`, `videos` and `ffmpeg.exe`, which are yours. You can delete `video-encoder.exe`, which old versions used. If you have the very old camera with a `main.lua`, delete that file, because a plugin can't have both.
 
 ## Getting started
 
