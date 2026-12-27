@@ -13,11 +13,25 @@ namespace camera
 	bool ReadPosition(const std::string& text, float& x, float& y);
 	std::string PositionText(float x, float y, int digits = 3);
 	float Part(float place, int room);
-	int Place(float part, int room);
+	int PlaceAt(float part, int room);
 
 	// For each group of buttons, the names of the first ones, such as "cameras=place,add controls=view".
 	std::map<std::string, std::vector<std::string>> ReadOrders(const std::string& text);
 	std::string OrdersText(const std::map<std::string, std::vector<std::string>>& orders);
+
+	// The sizes that the player chose, such as "menu=26.5x12 demos=11x7". The width is in rows of a list, and 0 is the normal
+	// one. For groups of buttons it's how many are in a row.
+	struct Size
+	{
+		float width = 0;
+		int rows = 0;
+	};
+	std::map<std::string, Size> ReadSizes(const std::string& text);
+	std::string SizesText(const std::map<std::string, Size>& sizes);
+
+	// Such as "My_menu=1,0.5,0.3,2,view,record": if it's shown, its place, how many buttons are in a row, and these.
+	std::vector<OwnMenu> ReadOwnMenus(const std::string& text);
+	std::string OwnMenusText(const std::vector<OwnMenu>& menus);
 
 	bool Overlap(const Area& a, const Area& b);
 	// How many pixels they share.

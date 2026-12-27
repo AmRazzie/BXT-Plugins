@@ -29,6 +29,8 @@ namespace camera
 	Belongs BelongsNow(Belongs::To to);
 	// Gives the lists the cameras of the demo and its folders, and takes the ones of others away. Called in every frame.
 	void UpdateBelongs();
+	// After a demo got another name. Returns false if the file with the cameras couldn't be written.
+	bool MoveBelongs(const std::string& old_demo, const std::string& new_demo);
 	// These aren't in a list now, because their demo doesn't play or is on another map.
 	extern std::vector<PlacedCamera> unused_cameras;
 	// The player removed these, but they are still in the file.

@@ -102,6 +102,8 @@ namespace camera
 		bxt_cvar* controls_position;
 		bxt_cvar* controls_columns;
 		bxt_cvar* demos_position;
+		bxt_cvar* menu_sizes;
+		bxt_cvar* own_menus;
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
 		bxt_cvar* record_sound;

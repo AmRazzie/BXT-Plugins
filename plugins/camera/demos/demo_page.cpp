@@ -9,6 +9,8 @@
 
 #include "demo.hpp"
 #include "demos.hpp"
+#include "files.hpp"
+#include "scene.hpp"
 #include "saved.hpp"
 #include "times.hpp"
 
@@ -16,6 +18,8 @@ namespace camera
 {
 	namespace
 	{
+		bool just_asked = false;
+
 		// A click shouldn't end the game or another demo by accident, so it needs two.
 		bool Sure(const std::string& what)
 		{
@@ -23,6 +27,7 @@ namespace camera
 			static double asked_at = -100;
 			constexpr double ASK_SECONDS = 5;
 			const bool sure = asked == what && Now() - asked_at <= ASK_SECONDS;
+			just_asked = !sure;
 			asked = sure ? "" : what;
 			asked_at = Now();
 			return sure;
@@ -78,6 +83,17 @@ namespace camera
 			return DemoTree(demos, open, order.column == DemoOrder::NAME && order.reversed);
 		}
 
+		// What the game has open can't be changed, and a folder that plays needs all of its demos.
+		std::string InUse(const std::string& path)
+		{
+			if (game->PlayingDemo() && SameName(CurrentDemo(), path))
+				return "This demo plays now.";
+			const auto playing = demo::PlayingFolder();
+			if (playing.count && (playing.folder.empty() || SameName(path.substr(0, playing.folder.size() + 1), playing.folder + "/")))
+				return "The folder of this demo plays now.";
+			return "";
+		}
+
 		class Part : public MenuPart
 		{
 		public:
@@ -123,6 +139,7 @@ namespace camera
 					Row row{ indent + item.name, nullptr, 0, 0, 1, { "" }, 0, [path](int) { return PlayDemo(path); } };
 					row.columns = { file.map, file.seconds > 0 ? TimeText(file.seconds) : "", plays ? "Playing" : DayText(file.Time(), std::time(nullptr)) };
 					row.plays = plays;
+					row.path = path;
 					const auto end = path.rfind('/');
 					row.play_folder = [path, folder = end == std::string::npos ? "" : path.substr(0, end)] { return PlayFolder(demos, folder, path); };
 					rows.push_back(std::move(row));
@@ -203,6 +220,39 @@ namespace camera
 	void ReadDemos()
 	{
 		last_read = -100;
+	}
+
+	bool DemoAsked()
+	{
+		return std::exchange(just_asked, false);
+	}
+
+	std::string RenameDemo(const std::string& path, const std::string& name)
+	{
+		const auto folder = path.substr(0, path.rfind('/') + 1);
+		if (folder + name == path)
+			return "";
+		auto wrong = InUse(path);
+		if (wrong.empty())
+			wrong = RenameDemoFile(demo::GameFolder(), path, name);
+		if (!wrong.empty())
+			return wrong;
+		ReadDemos();
+		Print("Renamed the demo \"" + path + "\" to \"" + folder + name + "\"." + (MoveBelongs(path, folder + name) ? ""
+			: " Its cameras in the file still belong to the old name, because the file couldn't be written."));
+		return "";
+	}
+
+	std::string DeleteDemo(const std::string& path)
+	{
+		auto wrong = InUse(path);
+		if (!wrong.empty())
+			return wrong;
+		if (!Sure("delete " + path))
+			return "Click again to delete \"" + path + "\".";
+		wrong = DeleteDemoFile(demo::GameFolder(), path);
+		ReadDemos();
+		return wrong.empty() ? "Deleted \"" + path + "\"." : wrong;
 	}
 
 	int ShowDemo(const std::string& name)

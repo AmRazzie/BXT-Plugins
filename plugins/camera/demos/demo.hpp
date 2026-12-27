@@ -23,7 +23,7 @@ namespace camera
 		void StopFolder(); // The demo that plays now continues.
 		bool HasClock();
 		bool Paused();
-		bool AtEnd(); // It's paused there, because the menu is open.
+		bool AtEnd(); // It's paused there, because a menu with the demos is there.
 		bool Moving(); // To another place in the demo.
 		float Seconds(); // How far to go back or forward.
 		// In every new level.

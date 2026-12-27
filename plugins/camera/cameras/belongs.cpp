@@ -90,6 +90,35 @@ namespace camera
 		return { to, to == Belongs::To::DEMO ? demo : end == std::string::npos ? "" : demo.substr(0, end) };
 	}
 
+	bool MoveBelongs(const std::string& old_demo, const std::string& new_demo)
+	{
+		const auto moves = [&](Belongs& belongs) {
+			const bool is_old = belongs.to == Belongs::To::DEMO && SameName(belongs.owner, old_demo);
+			if (is_old)
+				belongs.owner = new_demo;
+			return is_old;
+		};
+		std::vector<SavedCamera> changed;
+		std::vector<CameraKey> old;
+		for (auto camera : saved->All()) {
+			const auto key = camera.Key();
+			if (!moves(camera.belongs))
+				continue;
+			changed.push_back(std::move(camera));
+			old.push_back(key);
+		}
+		if (!changed.empty() && !saved->Save(changed, old))
+			return false;
+		for (auto& camera : unused_cameras) {
+			moves(camera.belongs);
+			if (camera.saved_as)
+				moves(camera.saved_as->belongs);
+		}
+		for (auto& key : removed_cameras)
+			moves(key.belongs);
+		return true;
+	}
+
 	void UpdateBelongs()
 	{
 		const auto demo = CurrentDemo(), map = Map();

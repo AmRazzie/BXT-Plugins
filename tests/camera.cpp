@@ -20,7 +20,9 @@
 #include "demos.hpp"
 #include "follow.hpp"
 #include "game.hpp"
+#include "layout.hpp"
 #include "menu.hpp"
+#include "presets.hpp"
 #include "camera_fakes.hpp"
 #include "ffmpeg.hpp"
 #include "mouse.hpp"
@@ -3505,13 +3507,6 @@ static void TestSaved(const std::filesystem::path& file)
 	CHECK(!SavedCameras(file.parent_path() / "no such folder" / "cameras.txt").Save(all));
 }
 
-// In layout.hpp, which has a function with the name of a struct from here.
-namespace camera
-{
-	std::map<std::string, std::vector<std::string>> ReadOrders(const std::string& text);
-	std::string OrdersText(const std::map<std::string, std::vector<std::string>>& orders);
-}
-
 // The menu without the game, with many demos.
 static void TestLists()
 {
@@ -3527,6 +3522,7 @@ static void TestLists()
 			for (size_t i = 0; i < demos.size(); ++i) {
 				demos[i].name = "demo " + std::to_string(i);
 				demos[i].slider = false;
+				demos[i].path = "runs/" + demos[i].name;
 			}
 			return demos;
 		}
@@ -3604,6 +3600,27 @@ static void TestLists()
 		std::vector<std::string> PlayerKeys() override { return player_keys; }
 		MenuAction run = MenuAction::NONE;
 		void RunInGame(MenuAction action) override { run = action; }
+		bool asked = false;
+		bool Asked() override { return std::exchange(asked, false); }
+		std::string renamed, deleted;
+		std::string RenameDemo(const std::string& path, const std::string& name) override { renamed = path + ">" + name; return ""; }
+		std::string DeleteDemo(const std::string& path) override
+		{
+			asked = deleted != "ask " + path;
+			deleted = asked ? "ask " + path : path;
+			return asked ? "Click again to delete." : "Deleted.";
+		}
+		std::string sizes, own;
+		std::string Sizes() override { return sizes; }
+		void SetSizes(const std::string& new_sizes) override { sizes = new_sizes; }
+		std::string OwnMenus() override { return own; }
+		void SetOwnMenus(const std::string& menus) override { own = menus; }
+		std::vector<std::string> presets;
+		std::string loaded;
+		std::vector<std::string> Presets() override { return presets; }
+		std::string SavePreset(const std::string& name) override { presets.push_back(name); return ""; }
+		std::string LoadPreset(const std::string& name) override { loaded = name; return ""; }
+		std::string RemovePreset(const std::string&) override { presets.clear(); return ""; }
 	} actions;
 	struct : Canvas
 	{
@@ -4287,6 +4304,210 @@ static void TestLists()
 	point(30, 20);
 	key(K_MOUSE1);
 	CHECK(!menu.Typing() && menu.Tab() == MenuTab::CAMERAS);
+
+	// The right mouse button opens a menu for a demo, and the choices are for that one.
+	const auto click_on = [&](const std::string& text, int button = K_MOUSE1) {
+		const auto found = canvas.places.find(text);
+		CHECK(found != canvas.places.end());
+		if (found == canvas.places.end())
+			return;
+		point(found->second.x + 2.0f, found->second.y + 5.0f);
+		key(button);
+	};
+	const int RIGHT = K_MOUSE1 + 1;
+	actions.timeline = {};
+	menu.ShowTab(MenuTab::DEMOS);
+	draw();
+	for (int i = 0; i < 3; ++i)
+		key(K_PGUP);
+	click_on("demo 3", RIGHT);
+	CHECK(has("Rename") && has("Delete") && has("Play from here") && menu.Busy() && actions.played == -1);
+	// It asks first, and stays open for that.
+	click_on("Delete");
+	CHECK(actions.deleted == "ask runs/demo 3" && has("Click again\n") && has("Rename"));
+	click_on("Click again");
+	CHECK(actions.deleted == "runs/demo 3" && !has("Rename") && has("Deleted.") && !menu.Busy());
+	click_on("demo 4", RIGHT);
+	click_on("Rename");
+	CHECK(menu.Typing() && has("demo 4_"));
+	key(K_BACKSPACE);
+	key('5');
+	key(K_ENTER);
+	CHECK(!menu.Typing() && actions.renamed == "runs/demo 4>demo 5" && actions.demo == "runs/demo 5");
+	// A click somewhere else, or Esc, only closes it.
+	for (const int other : { static_cast<int>(K_MOUSE1), static_cast<int>(K_ESCAPE) }) {
+		actions.played = -1;
+		click_on("demo 1", RIGHT);
+		CHECK(has("Rename"));
+		point(500, 5);
+		key(other);
+		CHECK(!has("Rename") && menu.IsOpen() && menu.Tab() == MenuTab::DEMOS && actions.played == -1);
+	}
+	click_on("demo 1", RIGHT);
+	click_on("Play");
+	CHECK(actions.played == 1 && !has("Rename"));
+	// For one camera, which gets selected, and for the list.
+	actions.selected = 0;
+	menu.ShowTab(MenuTab::CAMERAS);
+	draw();
+	point(60, 48 + 24 * 2 + 5);
+	key(RIGHT);
+	CHECK(actions.selected == 2 && has("Rename") && has("Make default") && menu.RightClick());
+	draw();
+	click_on("Lock camera");
+	CHECK(actions.ran == MenuAction::LOCK && !menu.Busy());
+	menu.ShowTab(MenuTab::PATH);
+	draw();
+	point(60, 48 + 24 + 5);
+	key(RIGHT);
+	CHECK(actions.selected == 1 && has("Rename") && has("Remove path"));
+	key('h');
+	CHECK(actions.ran == MenuAction::PICTURE && !has("Rename"));
+	// There's nothing for it on the title.
+	point(500, 5);
+	CHECK(!menu.RightClick());
+
+	// The edges change the size. The other ones stay where they are.
+	canvas.width = 1920;
+	canvas.height = 1080;
+	menu.ShowTab(MenuTab::DEMOS);
+	draw();
+	CHECK(shows(5) && !shows(14));
+	const auto right_edge = [&] { return canvas.places["I"].x + 51; };
+	point(300, canvas.places["Demo menu"].y + 21.0f);
+	menu.KeyDown(K_MOUSE1, false);
+	CHECK(menu.Busy());
+	menu.MoveMouse(0, 24 * 5 + 3);
+	draw();
+	CHECK(actions.sizes == "menu=0.0x17");
+	menu.KeyUp(K_MOUSE1);
+	draw();
+	const auto higher = actions.sizes;
+	CHECK(!menu.Busy() && shows(14) && canvas.places["Cameras"].x == 16);
+	const int first_edge = right_edge();
+	point(first_edge - 1.0f, 200);
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(110, 100);
+	draw();
+	CHECK(actions.sizes != higher && std::abs(right_edge() - first_edge - 110) <= 2);
+	menu.KeyUp(K_MOUSE1);
+	actions.sizes.clear();
+	draw();
+
+	// The player's own menus.
+	menu.ShowTab(MenuTab::OPTIONS);
+	draw();
+	for (int i = 0; i < 100 && !canvas.places.count("New menu"); ++i)
+		key(K_PGUP);
+	CHECK(has("New menu\nMake one\n"));
+	click_on("Make one");
+	CHECK(menu.Typing() && has("Enter makes the menu"));
+	type("my demos");
+	key(K_ENTER);
+	CHECK(actions.own.find("my_demos=1,") == 0 && menu.Detached() && has("Right click here") && has("my demos\n"));
+	click_on("Choose from a list");
+	CHECK(has("Add to \"my demos\"") && has("Demo: Pause") && has("Freecam") && !has("Hold for pointer"));
+	click_on("Demo: Pause");
+	CHECK(actions.own.find(",1,demo_pause") != std::string::npos && has("Add to \"my demos\""));
+	click_on("Place camera");
+	click_on("Save all");
+	key(K_ESCAPE);
+	CHECK(menu.IsOpen() && actions.own.find(",1,demo_pause,place,save") != std::string::npos && !has("Add to"));
+	// While the menu is closed, the buttons work, and their keys do too.
+	const auto stands = [&] { return canvas.places.count("my demos") ? canvas.places["my demos"] : Area(); };
+	menu.Close();
+	menu.Point(true);
+	draw();
+	CHECK(has("my demos") && has("Place camera") && menu.DetachedAction('p', false) == MenuAction::PLACE && menu.DetachedAction('n', false) == MenuAction::NONE);
+	click_on("Place camera");
+	CHECK(actions.run == MenuAction::PLACE);
+	// Wider, by the right edge.
+	const auto piece = menu.Buttons();
+	point(static_cast<float>(piece.x + piece.width - 1), static_cast<float>(piece.y + piece.height / 2));
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(static_cast<float>(piece.width), 0);
+	draw();
+	menu.KeyUp(K_MOUSE1);
+	draw();
+	CHECK(actions.own.find(",2,demo_pause,place,save") != std::string::npos && menu.Buttons().width > 1.8 * piece.width && menu.Buttons().x == piece.x && menu.Buttons().y == piece.y);
+	// And higher, by the top edge, so the bottom stays.
+	const auto low = menu.Buttons();
+	point(static_cast<float>(low.x + low.width / 2), static_cast<float>(low.y));
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(0, -28);
+	draw();
+	menu.KeyUp(K_MOUSE1);
+	draw();
+	CHECK(actions.own.find(",1,demo_pause") != std::string::npos && menu.Buttons().y + menu.Buttons().height == low.y + low.height);
+	// Dragging its top moves it.
+	const auto at = stands();
+	point(at.x + 2.0f, at.y + 2.0f);
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(300, 200);
+	draw();
+	menu.KeyUp(K_MOUSE1);
+	draw();
+	CHECK(std::abs(stands().x - at.x - 300) < 10 && std::abs(stands().y - at.y - 200) < 10);
+	click_on("Save all", RIGHT);
+	CHECK(has("Remove \"Save all\"") && !has("Change the order"));
+	click_on("Remove \"Save all\"");
+	CHECK(actions.own.find("save") == std::string::npos && !has("Save all"));
+	click_on("my demos", RIGHT);
+	click_on("Hide this menu");
+	CHECK(actions.own.find("my_demos=0,") == 0 && !menu.Detached() && !has("Place camera"));
+	menu.Point(false);
+
+	// Its options, the order, and presets.
+	menu.Open();
+	draw();
+	CHECK(has("On the screen\nHidden\n") && has("Demo: Pause\nRemove\n"));
+	click_on("Hidden");
+	CHECK(actions.own.find("my_demos=1,") == 0);
+	// The right mouse button goes back.
+	click_on("Shown", RIGHT);
+	CHECK(actions.own.find("my_demos=0,") == 0);
+	click_on("Hidden");
+	menu.EditOrder();
+	draw();
+	point(canvas.places["Place camera"].x + 2.0f, canvas.places["Place camera"].y + 2.0f);
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(0, -28);
+	menu.KeyUp(K_MOUSE1);
+	key(K_ESCAPE);
+	CHECK(actions.own.find(",place,demo_pause") != std::string::npos);
+	menu.ShowTab(MenuTab::OPTIONS);
+	draw();
+	key(K_PGDN);
+	CHECK(has("What is pinned now\nSave as a preset\n"));
+	click_on("Save as a preset");
+	type("work");
+	key(K_ENTER);
+	CHECK(actions.presets.size() == 1 && has("work\nLoad\n"));
+	click_on("Load");
+	CHECK(actions.loaded == "work" && has("Loaded \"work\"."));
+	click_on("Load", RIGHT);
+	CHECK(has("Replace it"));
+	click_on("Delete it");
+	CHECK(has("Delete \"work\"?") && actions.presets.size() == 1);
+	click_on("Delete it");
+	CHECK(actions.presets.empty() && !menu.Busy());
+	key(K_PGUP);
+	click_on("Delete");
+	click_on("Delete it");
+	CHECK(actions.own.empty() && !has("On the screen") && !menu.Detached());
+
+	// What the variables have.
+	const auto menus = ReadOwnMenus("a_b=1,0.25,0.5,30,view,new_one nothing =1,2 c=0,x");
+	CHECK(menus.size() == 1 && menus[0].name == "a b" && menus[0].columns == 12 && menus[0].buttons.size() == 2);
+	CHECK(OwnMenusText(menus) == "a_b=1,0.2500,0.5000,12,view,new_one" && OwnMenusText({ { "empty" } }) == "empty=1,0.5000,0.3000,1");
+	CHECK(ReadOwnMenus("empty=1,0.5000,0.3000,1").size() == 1);
+	const auto sizes = ReadSizes("menu=26.5x12 demos=0x7 block=x y=-1x3");
+	CHECK(sizes.size() == 2 && sizes.at("menu").rows == 12 && SizesText(sizes) == "demos=0.0x7 menu=26.5x12");
+	const PinPresets file("menus for the tests.txt");
+	CHECK(file.All().empty() && file.Save("one", { { "own", "a \"b\"" }, { "order", "" } }) && file.Save("two", {}) && file.Save("ONE", { { "own", "c" } }));
+	CHECK(file.All().size() == 2 && file.All()[0].first == "one" && file.All()[0].second.at("own") == "c" && file.All()[0].second.size() == 1);
+	CHECK(file.Remove("one") && file.All().size() == 1);
+	std::filesystem::remove("menus for the tests.txt");
 }
 
 // A temporary camera, and what the player can do with it.
@@ -4553,7 +4774,15 @@ static void TestMenu()
 	// The picture is at the top left, so the menu is at the bottom right: 604 x 452, from 28 20.
 	point(400, 64 + 7 * 24 + 10);
 	key(K_MWHEELUP);
-	CHECK(cvars["bxt_camera_follow_distance"] == "160");
+	CHECK(cvars["bxt_camera_follow_distance"] == "155");
+	// The name is next to the slider: a click there is one step up, and a right click one step down.
+	point(-160, 0);
+	key(K_MOUSE1);
+	key(K_MOUSE1);
+	CHECK(cvars["bxt_camera_follow_distance"] == "165");
+	key(K_MOUSE1 + 1);
+	CHECK(cvars["bxt_camera_follow_distance"] == "160" && !drawn("Click again"));
+	point(160, 0);
 	key(K_MOUSE1, 1);
 	const float middle = std::strtof(cvars["bxt_camera_follow_distance"].c_str(), nullptr);
 	CHECK(middle > 50 && middle < 950);
@@ -5055,8 +5284,25 @@ static void TestMenu()
 		DemoFrame();
 	draw();
 	CHECK(client_time > 100.5 && client_time < 101.1 && !drawn("This is the end"));
-	// Without the menu, it goes on to the end.
+	// The small menu with the demos does the same while it's on the screen.
 	key(K_ESCAPE);
+	cvars["bxt_camera_demos_position"] = "0.99 0.5";
+	const auto runs_to_end = [&] {
+		level(true);
+		for (int i = 0; i < 2100; ++i)
+			DemoFrame();
+		return client_time > 21.9;
+	};
+	CHECK(!runs_to_end() && client_time > 20.75 && client_time < 20.95);
+	fake.ran.clear();
+	Command("bxt_camera_demo_pause");
+	CHECK(fake.ran == "playdemo \"other\"");
+	level(false);
+	cvars["bxt_camera_hide_hud"] = "1";
+	CHECK(runs_to_end());
+	cvars["bxt_camera_hide_hud"] = "0";
+	cvars["bxt_camera_demos_position"] = "";
+	// Without a menu, it goes on to the end.
 	level(true);
 	for (int i = 0; i < 2100; ++i)
 		DemoFrame();
@@ -5637,6 +5883,10 @@ static void TestDemo()
 namespace camera
 {
 	extern std::vector<PlacedCamera> unused_cameras;
+	// In pages.hpp, which has a struct with the name of a function from here.
+	bool DemoAsked();
+	std::string RenameDemo(const std::string& path, const std::string& name);
+	std::string DeleteDemo(const std::string& path);
 }
 
 // Cameras that are only there for a demo or a folder.
@@ -5724,6 +5974,32 @@ static void TestBelongs(const std::filesystem::path& file)
 	Command("bxt_camera_save_all");
 	all = SavedCameras(file).All();
 	CHECK(all.size() == 3 && std::none_of(all.begin(), all.end(), [](const SavedCamera& camera) { return camera.name == "door"; }));
+	// They stay with their demo when it gets another name. The one that plays can't be changed.
+	const std::filesystem::path demos = "demos for the tests/runs/easy";
+	std::filesystem::create_directories(demos);
+	WriteDemo(demos / "run_1.dem", true);
+	WriteDemo(demos / "run_4.dem", true);
+	CHECK(RenameDemo("runs/easy/run_1", "best") == "This demo plays now." && DeleteDemo("runs/easy/run_1") == "This demo plays now.");
+	stop();
+	for (const auto name : { "", "a/b", "..", "a:b", " a", "a ", "a\"b" })
+		CHECK(RenameDemo("runs/easy/run_1", name) == "This name can't be used for a file.");
+	CHECK(RenameDemo("runs/easy/run_1", "run_4") == "There's already a demo with this name.");
+	CHECK(RenameDemo("runs/easy/run_5", "x") == "The demo isn't there anymore.");
+	CHECK(RenameDemo("runs/easy/run_1", "run_1") == "" && RenameDemo("runs/easy/run_1", "the best") == "");
+	CHECK(std::filesystem::exists(demos / "the best.dem") && !std::filesystem::exists(demos / "run_1.dem"));
+	play("runs/easy/the best", "c1a0");
+	CHECK(count() == 3 && has("gate"));
+	all = SavedCameras(file).All();
+	CHECK(all.size() == 3 && std::count_if(all.begin(), all.end(), [](const SavedCamera& camera) { return camera.belongs.owner == "runs/easy/the best"; }) == 1);
+	stop();
+	CHECK(RenameDemo("runs/easy/the best", "run_1") == "");
+	// Deleting asks first.
+	DemoAsked();
+	CHECK(DeleteDemo("runs/easy/run_4").find("Click again") == 0 && DemoAsked() && !DemoAsked() && std::filesystem::exists(demos / "run_4.dem"));
+	CHECK(DeleteDemo("runs/easy/run_1").find("Click again") == 0 && DeleteDemo("runs/easy/run_4").find("Click again") == 0);
+	CHECK(DeleteDemo("runs/easy/run_4") == "Deleted \"runs/easy/run_4\"." && !std::filesystem::exists(demos / "run_4.dem") && std::filesystem::exists(demos / "run_1.dem"));
+	std::filesystem::remove_all("demos for the tests/runs");
+	play("runs/easy/run_1", "c1a0");
 	// The same for removing it.
 	Command("bxt_camera_select", { "gate" });
 	fake.console.clear();
@@ -6119,6 +6395,7 @@ static void TestKinds(const std::filesystem::path& file)
 		key(K_MOUSE1 + 1);
 		CHECK(game_key == K_MOUSE1 + 1);
 		key(POINTER, 1);
+		point(-2000, -2000);
 		key(K_MOUSE1 + 1);
 		CHECK(game_key == 0);
 		key(POINTER, 0);
@@ -6132,6 +6409,53 @@ static void TestKinds(const std::filesystem::path& file)
 		key(ends);
 		CHECK(turns_player() && drawn("Search"));
 	}
+	// On a pinned menu, the right click opens the dropdown menu, which goes away with the pointer.
+	Command("bxt_camera_menu");
+	const bool turned_too = std::exchange(game_turns, false);
+	cvars["bxt_camera_own_menus"] = "mine=1,0,0,1,lock,hud";
+	key(POINTER, 1);
+	drawn("");
+	point(-2000, -2000);
+	point(20, 45);
+	key(K_MOUSE1 + 1);
+	CHECK(game_key == 0 && drawn("Remove \"Lock camera\"") && drawn("Hide this menu"));
+	key(POINTER, 0);
+	CHECK(turns_player() && !drawn("Remove \"Lock camera\"") && drawn("Lock camera"));
+	key(POINTER, 1);
+	point(-2000, -2000);
+	point(20, 45);
+	key(K_MOUSE1 + 1);
+	CHECK(drawn("Add a button"));
+	point(5, 2 + 24 + 5);
+	key(K_MOUSE1);
+	CHECK(cvars["bxt_camera_own_menus"].find(",hud") != std::string::npos && cvars["bxt_camera_own_menus"].find("lock") == std::string::npos && drawn("Removed \"Lock camera\""));
+	cvars["bxt_camera_own_menus"] = "";
+	// Renaming a demo of the small menu opens the whole one until that's done.
+	const std::filesystem::path demos = "demos for the tests";
+	std::filesystem::create_directories(demos);
+	WriteDemo(demos / "a.dem", true);
+	cvars["bxt_camera_demos_position"] = "0 0";
+	key(POINTER, 0);
+	drawn("");
+	std::this_thread::sleep_for(std::chrono::milliseconds(600));
+	key(POINTER, 1);
+	CHECK(drawn("|a|") || drawn("a"));
+	point(-2000, -2000);
+	point(20, 45);
+	key(K_MOUSE1 + 1);
+	CHECK(drawn("Delete") && !drawn("Search"));
+	point(5, 2 + 24 * 3 + 5);
+	key(K_MOUSE1);
+	CHECK(drawn("Search") && drawn("a_"));
+	key('b');
+	key(K_ENTER);
+	CHECK(!drawn("Search") && std::filesystem::exists(demos / "ab.dem") && !std::filesystem::exists(demos / "a.dem"));
+	std::filesystem::remove_all(demos);
+	cvars["bxt_camera_demos_position"] = "";
+	key(POINTER, 0);
+	game_turns = turned_too;
+	Command("bxt_camera_menu");
+	CHECK(drawn("Search"));
 	// The pointer also works while the player types.
 	key(POINTER, 1);
 	key('i');
