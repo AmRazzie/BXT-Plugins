@@ -256,7 +256,7 @@ namespace camera
 			const auto client = game->Client();
 			if (!original || !client || !game->PlayingDemo())
 				return;
-			if (MenuOpen()) {
+			if (MenuHasMouse()) {
 				Place pointer = {};
 				TurnInDemo(*client, pointer, now);
 				MoveMenuPointer(*client, pointer.angles);
@@ -280,7 +280,7 @@ namespace camera
 			const auto placed = enabled && active && client ? Selected() : nullptr;
 			const bool demo = game->PlayingDemo();
 			engine_asks = demo && active;
-			if (active && client && MenuOpen()) {
+			if (active && client && MenuHasMouse()) {
 				float player[3];
 				client->GetViewAngles(player);
 				Place pointer = {};

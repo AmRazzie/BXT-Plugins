@@ -93,6 +93,9 @@ namespace camera
 		bxt_cvar* menu_keys;
 		bxt_cvar* game_keys;
 		bxt_cvar* menu_position;
+		bxt_cvar* menu_transparency;
+		bxt_cvar* buttons_position;
+		bxt_cvar* buttons_transparency;
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
 		bxt_cvar* record_sound;

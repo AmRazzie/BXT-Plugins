@@ -15,6 +15,8 @@ namespace camera
 	void BXT_CALL PathMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL OptionsMenuCommand(bxt_plugin*, int, const char* const*, void*);
+	// The mouse is for the menu, or for the detached buttons.
+	bool MenuHasMouse();
 	// Whether a key with this command closes the menu that is open now.
 	bool ClosesMenu(const std::string& command);
 	// The game turned something that looked straight ahead, and the pointer moves by as much as the mouse did for that.
@@ -31,6 +33,8 @@ namespace camera
 		bool Take(int key, int down);
 		// For the menu. The key that opened it also closes it.
 		void Give(int key, bool closes);
+		// A key isn't held anymore. Take() also does this.
+		void Release(int key);
 		// For keys that do something while the menu is closed. Returns false if the game should get it.
 		bool PressInGame(int key, const char* binding);
 	}

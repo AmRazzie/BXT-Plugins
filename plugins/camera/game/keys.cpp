@@ -75,6 +75,8 @@ namespace camera
 				menu_keys::Give(key, binding && ClosesMenu(binding));
 				return 0;
 			}
+			if (!down)
+				menu_keys::Release(key);
 			if (down && menu_keys::PressInGame(key, binding))
 				return 0;
 			if (down && binding && *binding)
