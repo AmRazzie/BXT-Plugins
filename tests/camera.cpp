@@ -3146,11 +3146,15 @@ static void TestPath(const std::filesystem::path& file)
 	key('z');
 	CHECK(drawn("Removed point 2.") && !drawn("Point 2"));
 	key('o');
-	CHECK(drawn("Options for paths") && drawn("Line in the picture"));
+	for (int i = 0; i < 10; ++i)
+		key(K_PGUP);
+	key(K_PGDN);
+	CHECK(drawn("Belongs to") && drawn("Steady in jumps"));
+	key(K_PGDN);
+	CHECK(drawn("Line in the picture"));
 	key(K_DOWNARROW);
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera_path_show_in_picture"] == "1");
-	key(K_TAB);
 	key(K_TAB);
 	CHECK(drawn("Settings of \"m\""));
 	Command("bxt_camera_path_menu");
@@ -3166,6 +3170,7 @@ static void TestPath(const std::filesystem::path& file)
 	Command("bxt_camera_menu");
 	DrawFrame();
 	CHECK(drawn("Path of \"m\""));
+	key(K_TAB);
 	key(K_TAB);
 	key(K_TAB);
 	Command("bxt_camera_menu");
@@ -3510,7 +3515,7 @@ static void TestLists()
 		void SetKeys(const std::string& new_keys) override { keys = new_keys; }
 		double time = 100;
 		double Time() override { return time; }
-		std::string open_keys[TAB_COUNT] = { "f8", "", "f9" };
+		std::string open_keys[TAB_COUNT] = { "f8", "", "f9", "" };
 		std::string OpenKey(MenuTab tab) override { return open_keys[static_cast<int>(tab)]; }
 		void SetOpenKey(MenuTab tab, const std::string& key) override { open_keys[static_cast<int>(tab)] = key; }
 		std::string Position() override { return "0 0"; }
@@ -3540,24 +3545,24 @@ static void TestLists()
 		draw();
 	};
 	draw();
-	// The menu is 604 x 452 at 0 0. The keys that open it also change the tab.
+	// The menu is 624 x 458 at 0 0. The keys that open it also change the tab.
 	key(K_F1 + 8);
 	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0));
 	key(K_F1 + 7);
 	CHECK(menu.Tab() == MenuTab::CAMERAS && !shows(0));
-	point(120, 20);
+	point(90, 20);
 	key(K_MOUSE1);
 	CHECK(menu.Tab() == MenuTab::PATH && !shows(0));
-	point(230, 20);
+	point(140, 20);
 	key(K_MOUSE1);
-	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(8) && !shows(9));
+	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(6) && !shows(7));
 
 	// Dragging the bar, which is at the right side of the list. It doesn't select anything.
-	point(594, 70);
+	point(614, 70);
 	menu.KeyDown(K_MOUSE1, false);
 	menu.MoveMouse(0, 120);
 	draw();
-	CHECK(!shows(0) && shows(619));
+	CHECK(!shows(0) && shows(830));
 	menu.MoveMouse(-300, 1000);
 	draw();
 	CHECK(shows(999) && actions.played == -1);
@@ -3566,20 +3571,20 @@ static void TestLists()
 	draw();
 	CHECK(shows(999));
 	// A click next to the bar goes there, and the wheel scrolls.
-	point(594, 66);
+	point(614, 66);
 	key(K_MOUSE1);
 	CHECK(shows(0));
 	point(300, 200);
 	key(K_MWHEELDOWN);
-	CHECK(!shows(2) && shows(3) && shows(11) && !shows(12));
+	CHECK(!shows(2) && shows(3) && shows(9) && !shows(10));
 	key(K_MWHEELUP);
 	key(K_MWHEELUP);
 	CHECK(shows(0));
 	// The keys go on from the selected one.
 	key(K_PGDN);
-	CHECK(shows(9) && !shows(0));
+	CHECK(shows(7) && !shows(0));
 	key(K_ENTER);
-	CHECK(actions.played == 9);
+	CHECK(actions.played == 7);
 	point(100, 64 + 3 * 24 + 5);
 	key(K_MOUSE1);
 	CHECK(actions.played == 3 || shows(actions.played));
@@ -3597,7 +3602,7 @@ static void TestLists()
 
 	// The timeline is above the buttons. The demo only moves when the mouse button is up.
 	const auto drawn = [&](const char* text) { return canvas.drawn.find(text) != std::string::npos; };
-	const float middle = 302, timeline_y = 448 - 40 - 3 * 28 - 8 - 8 - 24 + 8;
+	const float middle = 312, timeline_y = 272;
 	point(middle, timeline_y);
 	key(K_MOUSE1);
 	CHECK(actions.moved == -1);
@@ -3620,10 +3625,11 @@ static void TestLists()
 	actions.moved = -1;
 	menu.KeyDown(K_MOUSE1, false);
 	key('o');
+	CHECK(menu.Tab() == MenuTab::OPTIONS && drawn("New cameras"));
 	menu.KeyUp(K_MOUSE1);
 	CHECK(actions.moved == -1);
 	key('o');
-	key('o');
+	CHECK(menu.Tab() == MenuTab::DEMOS);
 	draw();
 	menu.KeyDown(K_MOUSE1, false);
 	actions.timeline = {};
@@ -3632,6 +3638,7 @@ static void TestLists()
 	CHECK(actions.moved == -1);
 
 	// The list of cameras has a bar, too.
+	key(K_TAB);
 	key(K_TAB);
 	point(184, 200);
 	key(K_MOUSE1);
@@ -3644,8 +3651,19 @@ static void TestLists()
 	menu.Close();
 	menu.Open();
 	key('o');
-	key('o');
-	key(K_DOWNARROW);
+	key(K_PGDN);
+	CHECK(has("New cameras") && !has("These keys work"));
+	for (int i = 0; i < 10; ++i)
+		key(K_PGDN);
+	CHECK(has("These keys work") && has("On every tab"));
+	// How many times to press the key from the first row. The names for the tabs are skipped.
+	const auto row = [&](int presses) {
+		for (int i = 0; i < 60; ++i)
+			key(K_UPARROW);
+		for (int i = 0; i < presses; ++i)
+			key(K_DOWNARROW);
+	};
+	row(15);
 	key(K_ENTER);
 	CHECK(has("Press a key") && has("Hold Esc"));
 	key(K_ESCAPE);
@@ -3669,17 +3687,14 @@ static void TestLists()
 	CHECK(actions.keys == "add=F fly=NONE" && has("\"Fly it\" has no key anymore."));
 	// The same button on another tab has none either.
 	key(K_TAB);
+	key(K_TAB);
 	CHECK(menu.Tab() == MenuTab::PATH && menu.GameAction('f', false) == MenuAction::ADD && menu.GameAction('n', false) == MenuAction::NONE);
 	CHECK(menu.GameAction(K_INS, false) == MenuAction::PATH_ADD && menu.GameAction('g', false) == MenuAction::PATH_PLAY
 		&& menu.GameAction('q', true) == MenuAction::PREVIOUS_DEMO && menu.GameAction(K_TAB, false) == MenuAction::NONE);
 	// Taking the key of a button that's also on another tab. The one that has the old key there gets the new one.
 	actions.keys = "play_folder=Y";
 	key('o');
-	key('o');
-	key(K_DOWNARROW);
-	key(K_DOWNARROW);
-	key(K_DOWNARROW);
-	key(K_DOWNARROW);
+	row(32);
 	key(K_ENTER);
 	key('v');
 	CHECK(actions.keys == "path_play=V play_folder=Y record=G" && !has("no key"));
@@ -3691,25 +3706,49 @@ static void TestLists()
 	key(K_SPACE);
 	CHECK(actions.keys == "demo_pause=G path_play=SPACE play_folder=SPACE");
 	actions.keys.clear();
+	// Clicks don't do anything on the names of the tabs.
+	row(0);
+	point(300, 48 + 5 * 24 + 5);
+	key(K_MOUSE1);
+	CHECK(!has("Press a key") && has("On every tab"));
 	// The key that opens the tab.
-	key(K_UPARROW);
-	for (int i = 0; i < 40; ++i)
-		key(K_DOWNARROW);
-	key(K_UPARROW);
+	row(2);
 	key(K_ENTER);
 	key(K_F1 + 8);
 	CHECK(has("F9 already opens the menu with the tab \"Demos\".") && actions.open_keys[1].empty());
 	key(K_ENTER);
 	key(K_F1 + 6);
-	CHECK(actions.open_keys[1] == "F7" && has("Open this page"));
+	CHECK(actions.open_keys[1] == "F7" && has("Open the tab Path"));
 	key(K_ENTER);
 	menu.KeyDown(K_ESCAPE, false);
 	actions.time += 1;
 	draw();
 	menu.KeyUp(K_ESCAPE);
-	CHECK(actions.open_keys[1].empty() && has("No key opens this page now.") && menu.IsOpen());
+	CHECK(actions.open_keys[1].empty() && has("No key opens this now.") && menu.IsOpen());
 	key(K_ESCAPE);
 	CHECK(!menu.IsOpen());
+	// It opens with the same page, and the button in the corner closes it.
+	menu.Open();
+	draw();
+	CHECK(menu.Tab() == MenuTab::OPTIONS && has("These keys work"));
+	point(605, 20);
+	key(K_MOUSE1);
+	CHECK(!menu.IsOpen());
+	menu.Open();
+	menu.ShowTab(MenuTab::CAMERAS);
+	draw();
+	actions.keys.clear();
+	// Every tab has these.
+	for (int i = 0; i < TAB_COUNT; ++i) {
+		CHECK(has("Fly it") && has("Record video") && has("Pause") && has("Hide HUD"));
+		CHECK(has("Save all") == (menu.Tab() == MenuTab::CAMERAS || menu.Tab() == MenuTab::PATH));
+		key(K_TAB);
+	}
+	CHECK(menu.Tab() == MenuTab::CAMERAS && !has("Switch now"));
+	key('a');
+	CHECK(has("Switch now") && has("Camera settings") && !has("Move it here"));
+	key('a');
+	CHECK(!has("Switch now") && has("New camera"));
 }
 
 static void TestMenu()
@@ -3861,14 +3900,14 @@ static void TestMenu()
 	point(1000, 1000);
 	point(-60, -70);
 	key(K_MOUSE1);
-	draw();
-	CHECK(!drawn("Cameras"));
+	CHECK(cvars["bxt_camera_hide_hud"] == "1");
+	key(K_MOUSE1);
+	CHECK(cvars["bxt_camera_hide_hud"] == "0");
 
 	// The options.
-	Command("bxt_camera_menu");
 	key('o');
 	draw();
-	CHECK(drawn("Options for cameras") && drawn("Flying speed"));
+	CHECK(drawn("New cameras") && drawn("Flying speed"));
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera"] == "0");
 	key(K_LEFTARROW);
@@ -3880,13 +3919,19 @@ static void TestMenu()
 	cvars["bxt_camera_position"] = "topleft";
 
 	// Other keys for the buttons.
-	key('o');
+	for (int i = 0; i < 10; ++i)
+		key(K_PGDN);
 	draw();
-	CHECK(drawn("Keys for cameras") && !drawn("Open this menu") && drawn("Only in the menu"));
-	key(K_UPARROW);
-	key(K_UPARROW);
-	key(K_DOWNARROW);
-	draw();
+	CHECK(drawn("Open this menu") && drawn("Only in the menu"));
+	// How many times to press the key from the first row.
+	const auto row = [&](int presses) {
+		for (int i = 0; i < 60; ++i)
+			key(K_UPARROW);
+		for (int i = 0; i < presses; ++i)
+			key(K_DOWNARROW);
+		draw();
+	};
+	row(15);
 	key(K_ENTER);
 	draw();
 	CHECK(drawn("Press a key"));
@@ -3903,21 +3948,22 @@ static void TestMenu()
 	key(K_ENTER);
 	key(K_ESCAPE);
 	draw();
-	CHECK(drawn("Keys for cameras") && cvars["bxt_camera_menu_keys"] == "add=P place=F1");
+	CHECK(!drawn("Press a key") && cvars["bxt_camera_menu_keys"] == "add=P place=F1");
+	key('o');
 	key(K_F1);
 	draw();
 	CHECK(drawn("Placed the camera"));
-	for (int i = 0; i < 40; ++i)
-		key(K_DOWNARROW);
+	key('o');
+	row(60);
 	key(K_ENTER);
 	draw();
 	CHECK(cvars["bxt_camera_menu_keys"].empty() && drawn("The buttons have their normal keys again."));
-	// The key for the other tab is on both pages, and can't be used by another button there.
-	key(K_UPARROW);
-	key(K_UPARROW);
+	// The key for the next tab works on all tabs, and can't be used by another button there.
+	row(14);
 	key(K_ENTER);
 	key('b');
 	CHECK(cvars["bxt_camera_menu_keys"] == "record_demo=TAB tab=B");
+	key('b');
 	key('b');
 	draw();
 	CHECK(drawn("Path of"));
@@ -3925,9 +3971,8 @@ static void TestMenu()
 	draw();
 	CHECK(drawn("Demos in the folder of the game"));
 	key('b');
+	key('b');
 	cvars["bxt_camera_menu_keys"] = "";
-	key('o');
-	key('o');
 	cvars["bxt_camera_menu_keys"] = "place=ESCAPE nothing add= what=G add=NOTHING";
 	key('p');
 	draw();
@@ -3940,10 +3985,8 @@ static void TestMenu()
 	CHECK(drawn("Placed the camera"));
 	cvars["bxt_camera_menu_keys"] = "";
 	// The key that opens it.
-	for (int i = 0; i < 40; ++i)
-		key(K_DOWNARROW);
-	key(K_UPARROW);
-	draw();
+	key('o');
+	row(1);
 	CHECK(drawn("Open this menu") && drawn("None"));
 	key(K_ENTER);
 	key('s');
@@ -3952,6 +3995,7 @@ static void TestMenu()
 	key(K_ENTER);
 	key(K_F1 + 8);
 	CHECK(fake.ran == "bind \"F9\" \"bxt_camera_menu\"");
+	key('o');
 	key(K_F1 + 8);
 	draw();
 	CHECK(!drawn("Cameras"));
@@ -3983,6 +4027,7 @@ static void TestMenu()
 	draw();
 	CHECK(!drawn("Cameras"));
 	Command("bxt_camera_menu");
+	key(K_TAB);
 	key(K_TAB);
 	fake.client.Key_LookupBinding = old_binding;
 
@@ -4072,22 +4117,21 @@ static void TestMenu()
 	key(K_MOUSE1, 0);
 	point(100, 100);
 	draw();
-	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.500");
+	CHECK(cvars["bxt_camera_menu_position"] == "0.000 0.364");
 	key(K_ESCAPE);
 	Command("bxt_camera_menu");
 	draw();
 	point(-1000, -1000);
 	point(100, 5);
 	key(K_MOUSE1);
-	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.500");
+	CHECK(cvars["bxt_camera_menu_position"] == "0.000 0.364");
 	key('o');
-	key(K_UPARROW);
-	for (int i = 0; i < 40; ++i)
-		key(K_DOWNARROW);
+	key(K_PGUP);
 	draw();
-	CHECK(drawn("Menu position") && drawn("Yours"));
+	CHECK(drawn("Pointer speed") && drawn("Yours"));
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera_menu_position"].empty());
+	key('o');
 	key(K_ESCAPE);
 
 	// The list of demos.
@@ -4217,6 +4261,7 @@ static void TestMenu()
 	// The page stays the same while another tab is open.
 	key(K_DOWNARROW);
 	key(K_DOWNARROW);
+	key(K_TAB);
 	key(K_TAB);
 	key(K_TAB);
 	key(K_TAB);
@@ -4358,8 +4403,8 @@ static void TestMenu()
 	std::filesystem::remove_all(demos);
 
 	// Sorting.
-	Command("bxt_camera_demo_menu");
-	key('o');
+	Command("bxt_camera_options_menu");
+	key(K_PGUP);
 	draw();
 	CHECK(drawn("Sort demos") && drawn("Newest first"));
 	key(K_UPARROW);
@@ -4372,11 +4417,9 @@ static void TestMenu()
 	key(K_LEFTARROW);
 	key(K_LEFTARROW);
 	CHECK(cvars["bxt_camera_demo_sort"] == "date");
-	key('o');
-	key('o');
-	key(K_ESCAPE);
+	Command("bxt_camera_options_menu");
 	// Recording demos, which have their own folder.
-	Command("bxt_camera_menu");
+	Command("bxt_camera_demo_menu");
 	key('b');
 	CHECK(fake.ran.find("record \"demos/") == 0 && std::filesystem::is_directory(demos / "demos"));
 	fake.recording_demo = true;
@@ -4403,6 +4446,7 @@ static void TestMenu()
 	std::filesystem::remove_all(demos);
 
 	// The other buttons.
+	key(K_TAB);
 	key(K_TAB);
 	key('h');
 	draw();
@@ -5149,11 +5193,15 @@ static void TestKinds(const std::filesystem::path& file)
 	Command("bxt_camera_menu");
 	CHECK(drawn("Settings of"));
 	key('o');
-	key('o');
+	for (int i = 0; i < 10; ++i)
+		key(K_PGDN);
+	for (int i = 0; i < 60; ++i)
+		key(K_UPARROW);
 	key(K_ENTER);
 	CHECK(cvars["bxt_camera_game_keys"] == "1" && drawn("In the menu and the game"));
+	key('o');
 	key(K_ESCAPE);
-	CHECK(!drawn("Keys for cameras"));
+	CHECK(!drawn("These keys work"));
 	fake.console.clear();
 	key('f');
 	CHECK(game_key == 0 && Printed("You control the camera.") && drawn("Controlling the camera"));

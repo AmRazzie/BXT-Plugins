@@ -40,6 +40,7 @@ namespace camera
 		std::vector<std::string> columns;
 		enum class Folder { NO, CLOSED, OPEN } folder = Folder::NO;
 		std::string help; // Shown below the buttons if there's no message.
+		bool heading = false; // Only the name, for the rows below it.
 	};
 
 	// How far the demo is that plays now, in seconds.
@@ -55,12 +56,15 @@ namespace camera
 		std::vector<Level> levels;
 	};
 
-	enum class MenuTab { CAMERAS, PATH, DEMOS };
-	constexpr int TAB_COUNT = 3;
-	enum class MenuPage { MAIN, OPTIONS, KEYS,
+	enum class MenuTab { CAMERAS, PATH, DEMOS, OPTIONS };
+	constexpr int TAB_COUNT = 4;
+	enum class MenuPage { MAIN,
 		KINDS, // What kind of camera to add.
-		AUTO }; // When the next camera gets selected.
-	enum class MenuAction { NONE, TAB, PAGE, CLOSE,
+		AUTO, // When the next camera gets selected.
+		// The tab for options only has these, with a list of them at the side.
+		CAMERA_OPTIONS, NEW_CAMERA_OPTIONS, PATH_OPTIONS, DEMO_OPTIONS, MENU_OPTIONS, KEYS };
+	enum class MenuAction { NONE, TAB, OPTIONS, CLOSE,
+		SETTINGS, // Back to the main page.
 		// For cameras.
 		ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT, AUTO, MOMENT,
 		AUTO_DEFAULTS, AUTO_MAKE_DEFAULT, // The same buttons as above on the page for switching.
@@ -77,14 +81,14 @@ namespace camera
 		virtual std::vector<std::string> Cameras() = 0;
 		virtual int Selected() = 0;
 		virtual void Select(int camera) = 0;
-		// The main pages have the settings of the selected camera, and the demos. The menu has its own ones for the
-		// keys. The page with the kinds has a row for each one, and choosing it adds a camera.
+		// The main pages have the settings of the selected camera, and the demos. The menu has the page with the keys
+		// itself. The page with the kinds has a row for each one, and choosing it adds a camera.
 		virtual std::vector<Setting> Settings(MenuTab tab, MenuPage page) = 0;
 		// Changes a setting, and plays a demo.
 		virtual std::string Set(MenuTab tab, MenuPage page, int setting, float value) = 0;
 		// Plays all demos of a folder in the list, or a demo in the list and the ones after it in its folder.
 		virtual std::string PlayFolder(int setting) = 0;
-		// These are for everything except for TAB, PAGE, CLOSE and PLAY. PLAY_FOLDER is for stopping it.
+		// These are for everything that isn't about the menu itself, and not for PLAY. PLAY_FOLDER is for stopping it.
 		virtual bool Enabled(MenuAction action) = 0;
 		// If the button has another text now, or an empty one.
 		virtual std::string Text(MenuAction action) = 0;
@@ -105,7 +109,7 @@ namespace camera
 		// Whether they also work while the menu is closed.
 		virtual bool KeysInGame() = 0;
 		virtual void SetKeysInGame(bool on) = 0;
-		// The key that opens the menu with this tab, or an empty text.
+		// The key that opens the menu with this tab, or an empty text. The one for CAMERAS opens it with the last tab.
 		virtual std::string OpenKey(MenuTab tab) = 0;
 		// An empty text removes it.
 		virtual void SetOpenKey(MenuTab tab, const std::string& key) = 0;
@@ -184,7 +188,12 @@ namespace camera
 		std::string OpenKeyName(MenuTab tab);
 		void ShowPage(MenuPage page);
 		// The one with the demos doesn't have values, and clicks start or open something.
-		bool ShowsDemos() const { return tab == MenuTab::DEMOS && page == MenuPage::MAIN; }
+		bool ShowsDemos() const { return tab == MenuTab::DEMOS; }
+		// What the list at the side has: the cameras, or the pages of the tab for options.
+		std::vector<std::string> Names() const;
+		int SelectedName() const;
+		void SelectName(int name);
+		void AddKeyRows();
 		void Confirm();
 		void SelectCamera(int camera);
 		void SelectSetting(int setting);
@@ -197,13 +206,16 @@ namespace camera
 		void Wheel(int direction);
 		void DrawTabs(Canvas& canvas, const Area& area);
 		void DrawBar(Canvas& canvas, List& list);
-		void DrawCameras(Canvas& canvas);
+		void DrawNames(Canvas& canvas);
 		// Returns where the columns start.
 		std::vector<int> DrawDemo(Canvas& canvas, const Setting& demo, const Area& area, const Color& name, const Color& columns);
 		// A click on one sorts the list.
 		void DrawHeadings(Canvas& canvas, const Area& area);
 		void DrawSettings(Canvas& canvas);
-		void DrawButtons(Canvas& canvas, Area area);
+		void DrawButton(Canvas& canvas, MenuAction action, const Area& place);
+		void DrawButtons(Canvas& canvas, const Area& area);
+		std::string ButtonText(MenuAction action);
+		std::string ButtonKey(MenuAction action) const;
 		// The time in the demo where the pointer is.
 		double PointedTime() const;
 		void DrawTimeline(Canvas& canvas, const Area& area);
@@ -214,17 +226,26 @@ namespace camera
 		bool naming_kind = false; // The typed name is for a kind of camera, and not for the selected one.
 		bool opened_for_adding = false;
 		MenuTab tab = MenuTab::CAMERAS;
+		MenuTab tab_before_options = MenuTab::CAMERAS;
 		MenuPage page = MenuPage::MAIN;
+		MenuPage options_page = MenuPage::CAMERA_OPTIONS; // The last one.
 		std::vector<std::string> cameras;
 		std::vector<Setting> settings;
 		int camera = 0, setting = 0;
-		int shown_camera = 0; // The selected one in the last frame.
-		List camera_list, setting_list;
+		int shown_name = 0; // The selected one in the last frame.
+		List name_list, setting_list;
 		bool show_setting = false; // The list has to scroll to the selected one.
 		struct { int setting = 0, first = 0; } left_at[TAB_COUNT]; // On the main pages.
 		std::vector<int> keys[TAB_COUNT]; // For each action, or 0.
 		std::map<std::string, std::string> chosen_keys; // The ones that the player changed.
-		std::vector<int> key_rows; // The actions on the page with the keys.
+		// What the rows on the page with the keys are for.
+		struct KeyRow
+		{
+			enum { HEADING, IN_GAME, OPEN, ACTION, RESET } what;
+			MenuTab tab;
+			int action;
+		};
+		std::vector<KeyRow> key_rows;
 		int changed_key = -1; // The row of the key that gets chosen now.
 		double escape_since = -1; // The player holds Esc to remove that key.
 		int dragged = -1; // The setting whose slider moves with the pointer.
@@ -242,7 +263,7 @@ namespace camera
 		std::vector<Area> headings;
 		Timeline timeline;
 		Area timeline_area, timeline_track;
-		Area panel, title, tabs[TAB_COUNT];
+		Area panel, title, close, tabs[TAB_COUNT];
 		int row_height = 1;
 		int screen_width = 0, screen_height = 0;
 		float mouse_x = -1, mouse_y = -1;

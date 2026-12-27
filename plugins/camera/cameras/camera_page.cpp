@@ -128,22 +128,27 @@ namespace camera
 					Switch("Show yourself", cvars.player),
 					Switch("Crosshair", cvars.crosshair, "In the middle", "Where you aim"),
 					{ "Flying speed", cvars.speed, MIN_SPEED, 10, 0.1f },
-					{ "New cameras are for", cvars.default_belongs, 0, 0, 1, { "The map", "The demo", "The folder" },
+					Switch("Mouse turns", cvars.orbit_player, "Only the camera", "You when you move"),
+				};
+			}
+
+			std::vector<Row> Defaults() override
+			{
+				return {
+					{ "Belongs to", cvars.default_belongs, 0, 0, 1, { "The map", "The demo", "The folder" },
 						static_cast<int>(std::find(BELONGS.begin(), BELONGS.end(), LowerText(cvars.default_belongs)) - BELONGS.begin()) % 3, [](int value) {
 							api->cvar_set(plugin, cvars.default_belongs, BELONGS[value].c_str());
 							return std::string();
 						} },
-					Switch("Mouse turns", cvars.orbit_player, "Only the camera", "You when you move"),
-					{ "Default distance", cvars.default_distance, 0, 1000, 5 },
-					{ "Default height", cvars.default_height, -200, 400, 5 },
-					Switch("Default after turn", cvars.default_keep_angle, "Goes back", "Keeps the angle"),
-					{ "Default smoothness", cvars.default_smooth, 0, 2, 0.05f },
-					{ "Default steadiness", cvars.default_steady, 0, 1, 0.1f },
-					Switch("Default up, down", cvars.default_level, "Moves and turns", "Stays level"),
-					Switch("Default start", cvars.default_wait, "Right away", "When it sees it"),
-					StopRow("Default out of view", cvars.default_stop),
-					{ "Default seconds", cvars.default_stop_time, 0, 10, 0.25f },
-					MenuPositionRow(),
+					{ "Distance", cvars.default_distance, 0, 1000, 5 },
+					{ "Height", cvars.default_height, -200, 400, 5 },
+					Switch("After turning", cvars.default_keep_angle, "Goes back", "Keeps the angle"),
+					{ "Smoothness", cvars.default_smooth, 0, 2, 0.05f },
+					{ "Steady in jumps", cvars.default_steady, 0, 1, 0.1f },
+					Switch("Up and down", cvars.default_level, "Moves and turns", "Stays level"),
+					Switch("Starts", cvars.default_wait, "Right away", "When it sees it"),
+					StopRow("Out of view", cvars.default_stop),
+					{ "Seconds until then", cvars.default_stop_time, 0, 10, 0.25f },
 				};
 			}
 

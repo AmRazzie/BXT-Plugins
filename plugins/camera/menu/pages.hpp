@@ -31,7 +31,6 @@ namespace camera
 	// Returns what the command prints.
 	std::string RunCommand(bxt_command_fn command, std::vector<const char*> args = {});
 	Row Switch(const char* name, bxt_cvar* cvar, const char* off = "Off", const char* on = "On");
-	Row MenuPositionRow();
 
 	// The part of the menu in one tab. The functions are the same as in MenuActions.
 	struct MenuPart
@@ -39,6 +38,7 @@ namespace camera
 		virtual ~MenuPart() = default;
 		virtual std::vector<Row> Main() = 0;
 		virtual std::vector<Row> Options() = 0;
+		virtual std::vector<Row> Defaults() { return {}; }
 		virtual std::vector<Row> Kinds() { return {}; }
 		virtual std::vector<Row> Auto() { return {}; }
 		virtual bool Enabled(MenuAction action) = 0;

@@ -39,14 +39,15 @@ bind KP_MINUS "bxt_camera_zoom_out"
 - **Belongs to** chooses if the camera is for the map, or for [a demo or a folder](#cameras-for-demos-and-folders). You can change it while a demo plays.
 - **Turn with mouse** lets you [turn a camera](#turning-it-with-the-mouse) that moves behind you with your mouse. The menu closes, and the same button stops it. **After turning** chooses if the camera goes back behind you then, or keeps the angle.
 - **Angle sideways** and **Angle up, down** are from where the camera sees its target.
-- **Switch view** shows the camera on the whole screen, and your own view again after that. **Hide picture** hides the camera's picture.
-- **Next camera** selects the next one, and **Switching** has the settings for [switching by itself](#switching-by-itself).
+- **Hide picture** hides the camera's picture.
+- **Switching** has the settings for [switching by itself](#switching-by-itself).
 - **Follows** goes from nothing to you, and then to the monster or object in the middle of your screen, if there is one. So look at it before you open the menu.
 - **Out of view** is what the camera does when it can't see its target anymore: it keeps following, stays where it is, or goes back to where it started. **Seconds until then** is how long it waits before that.
 - **Use defaults** gives the camera the default settings for following, and **Make default** uses the ones of this camera for all new cameras.
-- **Options** has the settings for all cameras, and the default settings of new ones.
 
-While you fly a camera, opening the menu stops it until you close the menu. The keys to pause a demo and move in it work on this tab too.
+The settings for all cameras are on the tab **Options**, on the page **Cameras**. The page **New cameras** has the default settings for following. The buttons at the bottom are [the same on every tab](README.md#the-menu).
+
+While you fly a camera, opening the menu stops it until you close the menu.
 
 ## The tab for paths
 
@@ -55,8 +56,7 @@ The tab **Path** is for [moving a camera along a path](#moving-along-a-path). `b
 - **On the left** are the same cameras, and **on the right** is the path of the selected one, with its points at the end. Click a point to go there.
 - **New point** adds one where the camera is. **Move point** puts the point that you added or clicked last where the camera is now, and **Remove point** removes it.
 - **Remove path** removes all points. It has no key, so that it isn't pressed by accident.
-- **Pause**, **Back** and **Forward** are for the demo.
-- **Options** has the line in the level, and the same line in the camera's picture.
+- The page **Path** on the tab **Options** has the line in the level, and the same line in the camera's picture.
 
 ## Commands
 
@@ -279,7 +279,7 @@ In a demo, you can also choose the exact [moments](#at-moments-of-a-demo).
 This is for videos where you want to decide the cuts. It also works together with the settings above: a camera with **Never** stays until the next moment.
 
 1. Play the demo and add your cameras. Pause where a camera should start, for example with the timeline.
-2. Select the camera, and press **Switch now** in the menu or run `bxt_camera_auto_moment`. One camera can have many moments.
+2. Select the camera, and press **Switch now** on the page **Switching** or run `bxt_camera_auto_moment`. One camera can have many moments.
 3. Close the menu and play the demo. If you go to another place in it, the right camera gets selected there too.
 
 The page **Switching** shows the moments of the selected camera, and a click on one removes it. They are saved with the camera. If it [belongs to the demo](#cameras-for-demos-and-folders), they are only used in that demo. Otherwise, they are used in every demo on that map.

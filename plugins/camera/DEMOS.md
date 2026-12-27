@@ -26,12 +26,11 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 
 - The list has the demos in the folder that the game runs from, such as `valve` or `valve_WON`, and in the folders inside it. For each demo it has the first map, the length, and when it was recorded.
 - Click a folder to open or close it, or use the left and right arrow keys. Page Up and Page Down go through a long list faster.
-- Click a heading above the list to sort by it, and again for the other way around. **Sort demos** in the options does the same. Folders always come first.
+- Click a heading above the list to sort by it, and again for the other way around. **Sort demos** on the page **Demos** of the options does the same. Folders always come first.
 - Click a demo two times to play it. The first click only asks, because playing a demo ends the game that you play. The menu stays open while the demo loads.
 - **Play folder** plays [all demos of the selected folder](#playing-a-whole-folder). If a demo is selected, it's **Play from here**, which plays that one and the ones after it. **Previous** and **Next** go to another demo of the folder.
 - The timeline below the list is for the demo that plays. Click it or drag its handle to go to another place, and the demo moves there when you let go. The white lines are where new levels start, and next to the pointer you see the time and the map.
-- **Pause**, **Back** and **Forward** are for the demo that plays. Their keys work on the tab for cameras too.
-- **Hide HUD** hides [the HUD](README.md#hiding-the-hud), and the same button shows it again.
+- **Pause**, **Back** and **Forward** are for the demo that plays. They are on every tab.
 - **Record demo** starts recording [a demo](#recording-demos), and the same button stops it.
 - **Whole level** turns `bxt_camera_demo_everything` [on and off](#the-whole-level-in-a-demo).
 
