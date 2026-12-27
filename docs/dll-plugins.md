@@ -49,7 +49,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* p
 }
 ```
 
-- Check `version` before using newer functions. `hook_bxt` and `game_function` need version 3. Also write it as `api` in `plugin.json`.
+- Check `version` before using newer functions. `hook_bxt` and `game_function` need version 3, and `offer` and `request` need version 5. Also write it as `api` in `plugin.json`.
 - Return 0 if the plugin can't work, after telling the player why with `print`.
 - The `argv` of a command only has its arguments, and not the name of the command. `argc` is 0 without arguments.
 - Only use the API from the game's main thread.
@@ -83,6 +83,44 @@ The name starts with `engine:`, `client:`, `server:` or `sdl:`. The functions an
 | Use the game's interfaces and variables | `get_interface` with `sdk/hlsdk.hpp` |
 
 `sdk/hlsdk.hpp` has the parts of the Half-Life SDK that go with them. The [camera](../plugins/camera) is an example of a plugin that uses most of this.
+
+## Working with other plugins
+
+Several plugins can change the same function, both with `hook_bxt` and, since version 5, with `hook`. The plugin that was loaded last is called first, and the function it calls next is the one of the plugin before it. If a plugin doesn't call the next function, the plugins before it don't run either. In older versions `hook` returns 0 for the second plugin.
+
+A plugin can also offer functions to others. Put them in a struct, in a header that other plugins can copy:
+
+```cpp
+typedef struct offer_example
+{
+	int (BXT_CALL *count)();
+} offer_example;
+```
+
+The plugin that has them:
+
+```cpp
+static const offer_example functions = { Count };
+
+// In bxt_plugin_main:
+api->offer(plugin, "offer-example", 1, &functions);
+```
+
+The plugin that uses them:
+
+```cpp
+const offer_example* other = (const offer_example*)api->request(plugin, "offer-example", 1);
+if (other)
+	show(other->count());
+```
+
+- The number is the version of the struct. Only add functions to its end, and increase the version when you do. `request` returns `NULL` if the other plugin has an older version than you ask for.
+- Start the name with your plugin's name, because each name can only be used once.
+- Your plugin should also work without the other one. Players can unload it at any time, so call `request` every time instead of keeping the pointer.
+- If the other plugin keeps a pointer to something in yours, or yours keeps one to something in the other, clear it in `BXT_EVENT_PLUGIN_UNLOAD`. The other plugin's functions still work during that event, and not after it.
+- `BXT_EVENT_PLUGIN_LOAD` tells when another plugin has been loaded.
+
+[offer-example](../examples/offer-example) and [request-example](../examples/request-example) are two small plugins that do all of this.
 
 ## Working in every version of the game
 

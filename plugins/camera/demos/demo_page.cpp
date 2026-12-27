@@ -1,0 +1,189 @@
+// The tab for demos in the menu.
+
+#include "pages.hpp"
+
+#include <algorithm>
+#include <ctime>
+#include <set>
+#include <utility>
+
+#include "demo.hpp"
+#include "demos.hpp"
+#include "saved.hpp"
+#include "times.hpp"
+
+namespace camera
+{
+	namespace
+	{
+		// A click shouldn't end the game or another demo by accident, so it needs two.
+		bool Sure(const std::string& what)
+		{
+			static std::string asked;
+			static double asked_at = -100;
+			constexpr double ASK_SECONDS = 5;
+			const bool sure = asked == what && Now() - asked_at <= ASK_SECONDS;
+			asked = sure ? "" : what;
+			asked_at = Now();
+			return sure;
+		}
+
+		std::string AskToPlay(const std::string& what)
+		{
+			return "Click again to play " + what + "." + (game->PlayingDemo() ? "" : " This ends the game that you play now.");
+		}
+
+		std::string PlayDemo(const std::string& name)
+		{
+			if (!Sure(name))
+				return AskToPlay("\"" + name + "\"");
+			demo::Play(name);
+			return "Starting the demo \"" + name + "\".";
+		}
+
+		// The first demo is an empty text for the whole folder.
+		std::string PlayFolder(const std::vector<DemoFile>& files, const std::string& folder, const std::string& first)
+		{
+			auto demos = FolderDemos(files, folder, ReadOrder(camera::Text(cvars.demo_sort)));
+			if (!first.empty())
+				demos.erase(demos.begin(), std::find(demos.begin(), demos.end(), first));
+			if (demos.empty())
+				return "There are no demos.";
+			const auto count = std::to_string(demos.size()) + (demos.size() == 1 ? " demo" : " demos");
+			if (!Sure("folder " + folder + "\n" + first))
+				return AskToPlay(first.empty() ? "the " + count + " in \"" + folder + "\"" : count + " from \"" + first + "\" on");
+			demo::PlayAll(demos, folder);
+			return "Playing " + count + ".";
+		}
+
+		Row SortRow()
+		{
+			// Two for each column.
+			const std::vector<std::string> values = { "Name, A to Z", "Name, Z to A", "First map, A to Z", "First map, Z to A",
+				"Longest first", "Shortest first", "Newest first", "Oldest first" };
+			const auto order = ReadOrder(camera::Text(cvars.demo_sort));
+			return { "Sort demos", nullptr, 0, 0, 1, values, order.column * 2 + order.reversed, [](int value) {
+				api->cvar_set(plugin, cvars.demo_sort, OrderText({ static_cast<DemoOrder::Column>(value / 2), value % 2 == 1 }).c_str());
+				return std::string();
+			} };
+		}
+
+		class Part : public MenuPart
+		{
+		public:
+			// The files are only read when the page is opened, and after recording one.
+			std::vector<Row> Main() override
+			{
+				constexpr double CLOSED_SECONDS = 0.5;
+				static std::vector<DemoFile> demos;
+				static std::set<std::string> open = { demo::FOLDER };
+				static double last = -100;
+				static bool recorded = false;
+				static std::string sorted;
+				const double now = Now();
+				const auto order = camera::Text(cvars.demo_sort);
+				if (now - last > CLOSED_SECONDS || recorded != demo::Recording()) {
+					demos = FindDemos(demo::GameFolder());
+					sorted.clear();
+				}
+				if (sorted != order || sorted.empty())
+					SortDemos(demos, ReadOrder(order));
+				sorted = order;
+				last = now;
+				recorded = demo::Recording();
+
+				const auto playing = demo::PlayingFolder();
+				std::vector<Row> rows;
+				for (const auto& item : DemoTree(demos, open, ReadOrder(order).column == DemoOrder::NAME && ReadOrder(order).reversed)) {
+					const std::string indent(item.depth * 4, ' ');
+					const auto path = item.path;
+					if (!item.file) {
+						const bool is_open = open.count(path) != 0;
+						Row row{ indent + (is_open ? "- " : "+ ") + item.name + "/", nullptr, 0, 0, 1, { "" }, 0, [path](int) {
+							if (!open.erase(path))
+								open.insert(path);
+							return std::string();
+						} };
+						row.columns = { playing.count && playing.folder == path ? std::to_string(playing.at) + " of " + std::to_string(playing.count)
+							: std::to_string(item.count) + (item.count == 1 ? " demo" : " demos") };
+						row.play_folder = [path] { return PlayFolder(demos, path, ""); };
+						row.folder = is_open ? Setting::Folder::OPEN : Setting::Folder::CLOSED;
+						rows.push_back(std::move(row));
+						continue;
+					}
+					const auto& file = *item.file;
+					const bool plays = game->PlayingDemo() && SameName(demo::name, path);
+					Row row{ indent + item.name, nullptr, 0, 0, 1, { "" }, 0, [path](int) { return PlayDemo(path); } };
+					row.columns = { file.map, file.seconds > 0 ? TimeText(file.seconds) : "", plays ? "Playing" : DayText(file.Time(), std::time(nullptr)) };
+					const auto end = path.rfind('/');
+					row.play_folder = [path, folder = end == std::string::npos ? "" : path.substr(0, end)] { return PlayFolder(demos, folder, path); };
+					rows.push_back(std::move(row));
+				}
+				return rows;
+			}
+
+			std::vector<Row> Options() override
+			{
+				return {
+					SortRow(),
+					Switch("Sounds in new levels", cvars.demo_reset_sounds, "Continue", "Start again"),
+					Switch("Record the whole level", cvars.demo_everything),
+					{ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 },
+				};
+			}
+
+			bool Enabled(MenuAction action) override
+			{
+				const auto playing = demo::PlayingFolder();
+				switch (action) {
+				case MenuAction::PLAY_FOLDER: return playing.count > 0;
+				case MenuAction::PREVIOUS_DEMO: return playing.count > 0 && playing.at > 1;
+				case MenuAction::NEXT_DEMO: return playing.at < playing.count;
+				case MenuAction::RECORD_DEMO: return !game->PlayingDemo();
+				case MenuAction::WHOLE_LEVEL: return true;
+				default: return game->PlayingDemo();
+				}
+			}
+
+			std::string Text(MenuAction action) override
+			{
+				const auto seconds = [] { return NumberText(demo::Seconds()) + " s"; };
+				switch (action) {
+				case MenuAction::DEMO_PAUSE: return !game->PlayingDemo() ? "" : demo::AtEnd() ? "Play again" : demo::Paused() ? "Resume" : "";
+				case MenuAction::PLAY_FOLDER: return demo::PlayingFolder().count ? "Stop folder" : "";
+				case MenuAction::DEMO_BACK: return "Back " + seconds();
+				case MenuAction::DEMO_FORWARD: return "Forward " + seconds();
+				case MenuAction::RECORD_DEMO: return demo::Recording() ? "Stop demo" : "";
+				case MenuAction::WHOLE_LEVEL: return camera::Enabled(cvars.demo_everything) ? "Whole level: On" : "Whole level: Off";
+				default: return "";
+				}
+			}
+
+			std::string Run(MenuAction action) override
+			{
+				switch (action) {
+				case MenuAction::RECORD_DEMO: return RunCommand(demo::RecordCommand);
+				// One click too many when it starts shouldn't stop it.
+				case MenuAction::PLAY_FOLDER: return Sure("stop") ? RunCommand(demo::FolderCommand) : "Click again to stop the folder after this demo.";
+				case MenuAction::PREVIOUS_DEMO: return RunCommand(demo::PreviousCommand);
+				case MenuAction::NEXT_DEMO: return RunCommand(demo::NextCommand);
+				case MenuAction::DEMO_BACK: return RunCommand(demo::BackCommand);
+				case MenuAction::DEMO_PAUSE: return RunCommand(demo::PauseCommand);
+				case MenuAction::DEMO_FORWARD: return RunCommand(demo::ForwardCommand);
+				case MenuAction::WHOLE_LEVEL: {
+					const bool on = !camera::Enabled(cvars.demo_everything);
+					SetNumber(cvars.demo_everything, on);
+					return on ? "Demos that you record have the whole level now." : "Demos that you record only have what's near you now.";
+				}
+				default: return "";
+				}
+			}
+		};
+	}
+
+	MenuPart& DemoPart()
+	{
+		static Part part;
+		return part;
+	}
+}

@@ -1,0 +1,95 @@
+#include "keys.hpp"
+
+#include <cctype>
+#include <map>
+
+#include "game_menu.hpp"
+#include "scene.hpp"
+
+namespace camera
+{
+	bool ever_got_key = false;
+
+	namespace
+	{
+		void (__cdecl* next_Key_Event)(int, int);
+		int (__cdecl* next_HUD_Key_Event)(int, int, const char*);
+
+		constexpr int ESCAPE = 27, CONSOLE = '`';
+		bool game_got_key = false;
+
+		// The command of a key that moves the camera, for engines that don't tell the game about keys.
+		std::string Movement(int key)
+		{
+			static const std::map<int, std::string> names = {
+				{ ' ', "SPACE" }, { 128, "UPARROW" }, { 129, "DOWNARROW" }, { 130, "LEFTARROW" }, { 131, "RIGHTARROW" },
+				{ 132, "ALT" }, { 133, "CTRL" }, { 134, "SHIFT" },
+			};
+			const auto it = names.find(key);
+			const auto name = it != names.end() ? it->second : std::string(1, static_cast<char>(std::toupper(key & 0x7F)));
+			const auto client = game->Client();
+			for (const auto command : { "+forward", "+back", "+moveleft", "+moveright", "+jump", "+duck", "+speed" }) {
+				std::string bound;
+				if (const auto text = client ? client->Key_LookupBinding(command) : nullptr)
+					bound = text;
+				for (auto& letter : bound)
+					letter = static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));
+				if (bound == name)
+					return command;
+			}
+			return "";
+		}
+
+		// Without this, the engine opens the menu for every key while a demo plays. bxt_allow_keypresses_in_demo does
+		// the same, but then the player would have to know about it.
+		void __cdecl Key_Event(int key, int down)
+		{
+			// Also if the console was opened in the meantime.
+			if (!down)
+				control::held.erase(key);
+			if (menu_keys::Take(key, down))
+				return;
+			const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback"));
+			if (!playing || !*playing || !game->PlayingDemo()) {
+				next_Key_Event(key, down);
+				return;
+			}
+			const int value = *playing;
+			*playing = 0;
+			game_got_key = false;
+			next_Key_Event(key, down);
+			*playing = value;
+			// The engine only gives keys to the game when there's no console or menu, and these two open or close them.
+			if (down) {
+				control::in_game = (game_got_key || !ever_got_key) && key != ESCAPE && key != CONSOLE;
+				if (!ever_got_key)
+					control::held[key] = Movement(key);
+			}
+		}
+
+		int __cdecl HUD_Key_Event(int down, int key, const char* binding)
+		{
+			game_got_key = ever_got_key = true;
+			// Only if Key_Event() wasn't found, or if this version of the game is wrong about the console.
+			if (down && MenuOpen()) {
+				menu_keys::Give(key, binding && ClosesMenu(binding));
+				return 0;
+			}
+			if (!down)
+				menu_keys::Release(key);
+			if (down && menu_keys::PressInGame(key, binding))
+				return 0;
+			if (down && binding && *binding)
+				control::held[key] = binding;
+			return next_HUD_Key_Event(down, key, binding);
+		}
+	}
+
+	std::vector<Function> KeyFunctions()
+	{
+		return {
+			FUNCTION("client", HUD_Key_Event, nullptr),
+			FUNCTION("engine", Key_Event, "keys open the menu while a demo plays"),
+		};
+	}
+}
