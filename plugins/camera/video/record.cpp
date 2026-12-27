@@ -101,6 +101,8 @@ namespace camera
 		VideoFormat format;
 		if (!ReadVideoSettings(format))
 			return;
+		if (format.ffmpeg && !std::filesystem::exists(plugin_folder / "ffmpeg.exe", error))
+			Print("There's no ffmpeg.exe in the plugin's folder, so the encoder of Windows makes the video. It can fail for big videos. ENCODER.md tells how to get ffmpeg.");
 		told_description = false;
 		recording->Start(path, format, static_cast<int>(Number(cvars.record_height, 0, 16384)),
 			Enabled(cvars.record_sound) ? mixer.get() : nullptr);

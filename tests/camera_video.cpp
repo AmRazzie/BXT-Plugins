@@ -251,7 +251,7 @@ static int TestFfmpeg(const std::filesystem::path& path)
 	std::filesystem::remove(other);
 	std::filesystem::remove(path);
 	// A file that isn't a program.
-	REQUIRE(!MakeFfmpegEncoder(PROGRAM L".txt", path, small_format, error));
+	REQUIRE(!MakeFfmpegEncoder(path.parent_path() / "no such program.exe", path, small_format, error));
 	std::cout << error << std::endl;
 	REQUIRE(error.find("starting ffmpeg.exe") != std::string::npos);
 	return 0;
@@ -263,35 +263,14 @@ int main(int, char** argv)
 	std::filesystem::remove(path);
 
 	PrintMemory("Start");
-	const auto other_program = [](const std::filesystem::path& to, const VideoFormat& format, std::string& error) {
-		return MakeProcessEncoder(PROGRAM, to, format, error);
-	};
-	REQUIRE(BigVideo(other_program, path, 2560, 1440, 60));
-	PrintMemory("End");
 	REQUIRE(BigVideo(MakeMp4Encoder, path, 2560, 1440, 30));
+	PrintMemory("End");
 
-	// The file is also finished when the game closes, and errors come from the other program.
 	{
 		std::string error;
 		VideoFormat small_format;
 		small_format.width = small_format.height = 320;
-		{
-			const auto encoder = other_program(path, small_format, error);
-			REQUIRE(encoder);
-			REQUIRE(encoder->Write(std::vector<uint8_t>(320 * 320 * 3 / 2), 60));
-		}
-		uintmax_t size = 0;
-		for (int i = 0; i < 100 && size < 1000; ++i) {
-			Sleep(50);
-			std::error_code ignored;
-			size = std::filesystem::file_size(path, ignored);
-			if (ignored)
-				size = 0;
-		}
-		std::cout << "Closed early: " << size << " bytes" << std::endl;
-		REQUIRE(size >= 1000);
-		Sleep(500); // Until it's closed.
-		REQUIRE(!other_program(path.parent_path() / "no such folder" / "test.mp4", small_format, error));
+		REQUIRE(!MakeMp4Encoder(path.parent_path() / "no such folder" / "test.mp4", small_format, error));
 		std::cout << error << std::endl;
 		REQUIRE(error.find("making the file") != std::string::npos);
 	}
@@ -307,7 +286,7 @@ int main(int, char** argv)
 			format.quality = quality;
 			name.clear();
 			{
-				const auto encoder = other_program(path, format, error);
+				const auto encoder = MakeMp4Encoder(path, format, error);
 				if (!encoder)
 					return 0;
 				name = encoder->Name();
@@ -348,6 +327,6 @@ int main(int, char** argv)
 		REQUIRE(low > 0 && high > 2 * low);
 	}
 
-	REQUIRE(CheckVideo(other_program, path) == 0);
+	REQUIRE(CheckVideo(MakeMp4Encoder, path) == 0);
 	return TestFfmpeg(path);
 }

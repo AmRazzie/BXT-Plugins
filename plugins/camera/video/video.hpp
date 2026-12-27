@@ -45,11 +45,8 @@ namespace camera
 
 	using MakeEncoder = std::function<std::unique_ptr<Encoder>(const std::filesystem::path&, const VideoFormat&, std::string& error)>;
 
-	// Makes MP4 files with the encoder of Windows. Returns nullptr if it's not possible.
+	// Makes MP4 files with the encoder of Windows, inside the game. Returns nullptr if it's not possible.
 	std::unique_ptr<Encoder> MakeMp4Encoder(const std::filesystem::path& path, const VideoFormat& format, std::string& error);
-	// The same, but in another program, video-encoder.exe. If the game closes, it still finishes the file.
-	std::unique_ptr<Encoder> MakeProcessEncoder(const std::filesystem::path& program, const std::filesystem::path& path,
-		const VideoFormat& format, std::string& error);
 	// The same with ffmpeg.exe, which the player can download.
 	std::unique_ptr<Encoder> MakeFfmpegEncoder(const std::filesystem::path& program, const std::filesystem::path& path,
 		const VideoFormat& format, std::string& error);

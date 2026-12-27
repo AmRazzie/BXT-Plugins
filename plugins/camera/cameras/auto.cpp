@@ -230,10 +230,6 @@ namespace camera
 					return;
 				if (when == When::VIEW) {
 					SelectForView(list);
-				} else if (when == When::SEEN && !now.seen) {
-					// The player may never come here, for example because they were here before.
-					if (settings.auto_wait > 0 && now.selected >= settings.auto_wait && !SelectSeeing(list, "waited too long") && !SelectNext(list, "waited too long"))
-						now = {};
 				} else if ((when == When::TIME ? now.selected : now.since_seen) >= settings.auto_seconds && !SelectNext(list, "after its seconds")) {
 					now = {};
 				}
@@ -294,7 +290,7 @@ namespace camera
 			case When::TIME: return text + name + "switches after its time, " + after(now.selected, settings.auto_seconds);
 			case When::SEEN:
 				return text + name + (now.seen ? "saw you, " + after(now.since_seen, settings.auto_seconds)
-					: "didn't see you yet, " + after(now.selected, settings.auto_wait));
+					: "waits until it sees you");
 			case When::VIEW:
 				return text + name + (now.lost > 0 ? "doesn't see you, " + after(now.lost, settings.auto_lost) : "sees you");
 			}

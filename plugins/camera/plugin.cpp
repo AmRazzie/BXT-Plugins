@@ -210,12 +210,10 @@ namespace camera
 				&& cvar(cvars.auto_use, "bxt_camera_auto_use", "1")
 				&& cvar(cvars.auto_when, "bxt_camera_auto_when", "0")
 				&& cvar(cvars.auto_seconds, "bxt_camera_auto_seconds", "5")
-				&& cvar(cvars.auto_wait, "bxt_camera_auto_wait", "10")
 				&& cvar(cvars.auto_lost, "bxt_camera_auto_lost", "1")
 				&& cvar(cvars.auto_random, "bxt_camera_auto_random", "0")
 				&& cvar(cvars.default_auto_when, "bxt_camera_default_auto_when", "0")
 				&& cvar(cvars.default_auto_seconds, "bxt_camera_default_auto_seconds", "5")
-				&& cvar(cvars.default_auto_wait, "bxt_camera_default_auto_wait", "10")
 				&& cvar(cvars.default_auto_lost, "bxt_camera_default_auto_lost", "1")
 				&& cvar(cvars.default_auto_random, "bxt_camera_default_auto_random", "0")
 				&& cvar(cvars.default_select_time, "bxt_camera_default_select_time", "0")
@@ -346,7 +344,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		std::error_code ignored;
 		if (format.ffmpeg && std::filesystem::exists(ffmpeg, ignored))
 			return MakeFfmpegEncoder(ffmpeg, path, format, error);
-		return MakeProcessEncoder(plugin_folder / "video-encoder.exe", path, format, error);
+		return MakeMp4Encoder(path, format, error);
 	});
 	game = std::make_unique<BxtGame>(api, plugin, *recording);
 	view = std::make_unique<Camera>(*game);

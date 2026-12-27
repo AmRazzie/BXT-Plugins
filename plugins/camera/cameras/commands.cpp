@@ -26,7 +26,6 @@ namespace camera
 		{ "auto", cvars.auto_use, nullptr, &FollowSettings::auto_use, 0, 1, true },
 		{ "auto_when", cvars.auto_when, &cvars.default_auto_when, &FollowSettings::auto_when, 0, 3, true },
 		{ "auto_seconds", cvars.auto_seconds, &cvars.default_auto_seconds, &FollowSettings::auto_seconds, 0.1f, 3600, true },
-		{ "auto_wait", cvars.auto_wait, &cvars.default_auto_wait, &FollowSettings::auto_wait, 0, 3600, true },
 		{ "auto_lost", cvars.auto_lost, &cvars.default_auto_lost, &FollowSettings::auto_lost, 0, 3600, true },
 		{ "auto_random", cvars.auto_random, &cvars.default_auto_random, &FollowSettings::auto_random, 0, 1, true },
 		{ "glide", cvars.select_time, &cvars.default_select_time, &FollowSettings::glide, 0, 60, true },

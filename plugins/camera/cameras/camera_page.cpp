@@ -180,11 +180,8 @@ namespace camera
 				// Only the ones that this camera uses.
 				if (when == When::TIME)
 					add({ "Seconds", cvars.auto_seconds, 0.5f, 60, 0.5f }, "How long this camera stays.");
-				if (when == When::SEEN) {
-					add({ "Seconds", cvars.auto_seconds, 0.5f, 60, 0.5f }, "How long this camera stays after you first come into its view.");
-					add({ "Longest wait", cvars.auto_wait, 0, 60, 0.5f },
-						"If it doesn't see you for so many seconds, a camera that sees you comes, or the next one. With 0 it waits forever.");
-				}
+				if (when == When::SEEN)
+					add({ "Seconds", cvars.auto_seconds, 0.5f, 60, 0.5f }, "How long this camera stays after you first come into its view. Until then it waits for you.");
 				if (when == When::VIEW)
 					add({ "Seconds out of view", cvars.auto_lost, 0, 10, 0.25f }, "How long you have to be out of its view. One that moves behind you stays at least that long.");
 				if (when != When::NEVER)

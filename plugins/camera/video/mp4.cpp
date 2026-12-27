@@ -211,7 +211,7 @@ namespace camera
 			std::string Error() const override
 			{
 				if (failed_result == E_OUTOFMEMORY || failed_result == MF_E_INSUFFICIENT_BUFFER)
-					return "there isn't enough memory for a video of this size";
+					return "there isn't enough memory for a video of this size without ffmpeg.exe";
 				if (failed_result == HRESULT_FROM_WIN32(ERROR_DISK_FULL))
 					return "the disk is full";
 				return "the video couldn't be written, " + ErrorText(failed_result, failed_step);
