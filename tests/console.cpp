@@ -169,6 +169,8 @@ static bool client_loaded = false;
 static bool bxt_uses_same_function = true;
 using PrintFunction = void (__cdecl*)(char*, ...);
 static PrintFunction printf_detour, dprintf_detour;
+static void (__cdecl* add_text)(const char*);
+static std::string queue;
 
 #define FORMAT(text) \
 	char text[4096]; \
@@ -217,6 +219,12 @@ static bxt_api MakeApi()
 		return client_loaded && std::string(name) == "cl_enginefuncs" ? &functions : nullptr;
 	};
 	api.hook = FakeHook;
+	api.hook_bxt = [](bxt_plugin*, const char* name, void* detour, void** next) {
+		CHECK(std::string(name) == "engine:Cbuf_AddText");
+		add_text = reinterpret_cast<void (__cdecl*)(const char*)>(detour);
+		*next = reinterpret_cast<void*>(+[](const char* text) { queue += text; });
+		return 1;
+	};
 	return api;
 }
 
@@ -234,6 +242,23 @@ static std::string Game(const char* text)
 	return shown;
 }
 
+static void TestQueue()
+{
+	const auto add = [](const char* text) {
+		queue.clear();
+		add_text(text);
+		return queue;
+	};
+	CHECK(add("//BXTD0abc;def").empty());
+	CHECK(add("//BXTD0").empty());
+	CHECK(add("//BXTD0abc\nmap c1a0\n") == "\nmap c1a0\n");
+	CHECK(add("\n") == "\n");
+	CHECK(add("") == "");
+	CHECK(add("//BXTD") == "//BXTD");
+	CHECK(add("-attack") == "-attack");
+	CHECK(add("say //BXTD0") == "say //BXTD0");
+}
+
 static void TestPlugin()
 {
 	static const auto api = MakeApi();
@@ -246,6 +271,7 @@ static void TestPlugin()
 	CHECK(!bxt_plugin_main(&old, nullptr));
 	CHECK(bxt_plugin_main(&api, nullptr));
 	CHECK(!printf_detour && commands.size() == 4);
+	TestQueue();
 	client_loaded = true;
 	const auto frame = [] { events[BXT_EVENT_FRAME](nullptr, nullptr, nullptr); };
 	frame();

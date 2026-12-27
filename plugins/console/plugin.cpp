@@ -1,10 +1,11 @@
-// Hides lines in the console.
+// Hides lines in the console, and keeps Bunnymod XT's data in demos out of the command queue.
 //
 // Everything that the game, Bunnymod XT and the plugins print goes through Con_Printf(), or Con_DPrintf() for the
 // messages of "developer 1". This plugin is in front of both.
 
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -37,6 +38,7 @@ namespace
 	float (*GetCvarFloat)(char* name);
 	bool hooks_tried;
 	PrintFunction next_Con_Printf, next_Con_DPrintf;
+	void (__cdecl* next_Cbuf_AddText)(const char* text);
 
 	// Text that is already filtered, or that this plugin prints itself.
 	bool pass;
@@ -101,6 +103,21 @@ namespace
 			return;
 		}
 		Print(next_Con_DPrintf, *developer, *normal, text);
+	}
+
+	// Bunnymod XT saves its data in demos as comments. The game puts hundreds of them into its command queue at once when
+	// a demo starts. They don't fit, so it prints "Cbuf_AddText: overflow" for each, and real commands can get lost too.
+	// Bunnymod XT has already read them from the demo before this, and as commands they do nothing.
+	void __cdecl Cbuf_AddText(const char* text)
+	{
+		constexpr char DEMO_DATA[] = "//BXTD0";
+		if (text && std::strncmp(text, DEMO_DATA, sizeof(DEMO_DATA) - 1) == 0) {
+			// The comment ends with its line.
+			text = std::strchr(text, '\n');
+			if (!text)
+				return;
+		}
+		next_Cbuf_AddText(text);
 	}
 
 	void Flush()
@@ -263,6 +280,9 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 
 	api->on(plugin, BXT_EVENT_FRAME, Frame, nullptr);
 	api->on(plugin, BXT_EVENT_UNLOAD, Unload, nullptr);
+	if (!api->hook_bxt(plugin, "engine:Cbuf_AddText", reinterpret_cast<void*>(Cbuf_AddText),
+		reinterpret_cast<void**>(&next_Cbuf_AddText)))
+		Say("Couldn't change the command queue, so demos can still print \"Cbuf_AddText: overflow\".\n");
 	HookEngine();
 	return 1;
 }

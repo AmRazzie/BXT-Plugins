@@ -1,15 +1,21 @@
 # Console
 
-Hides the lines you don't want to see in the console.
+Hides the lines you don't want to see in the console, and stops the "Cbuf_AddText: overflow" messages when a demo starts.
 
 Copy this folder to `bxt_plugins` next to `BunnymodXT-Plugin.dll` and run `bxt_plugins_enable 1`. It works with `sv_cheats 0`, needs a Bunnymod XT library with plugin API 3, and is only for Windows. It's made for versions 3248, 4554 and 6153 of the game.
 
+## Overflow messages in demos
+
+Bunnymod XT saves its own data in the demos you record, as comments in the console's language. When a demo starts, the game puts hundreds of them into its command queue at once, and prints "Cbuf_AddText: overflow" for each one that doesn't fit.
+
+While the plugin is loaded, these comments stay out of the queue. There's nothing to turn on. Bunnymod XT still gets its data, because it reads it before that, and the demo file isn't changed. Overflow messages with another cause are still shown.
+
 ## Hiding lines
 
-Nothing is hidden until you add a filter. For example, this hides the "Cbuf_AddText: overflow" lines when a demo starts:
+Nothing is hidden until you add a filter. For example, this hides the lines about commands that don't exist:
 
 ```
-bxt_console_filter_add "Cbuf_AddText: overflow"
+bxt_console_filter_add "Unknown command"
 ```
 
 | Name | What it does |
