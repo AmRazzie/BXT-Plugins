@@ -26,6 +26,7 @@ namespace camera
 		// For a slider without a variable.
 		float number = 0;
 		std::function<std::string(float)> set_number = {};
+		bool plays = false; // The demo that plays now.
 	};
 
 	// Returns what the command prints.
@@ -43,6 +44,7 @@ namespace camera
 		virtual std::vector<Row> Auto() { return {}; }
 		virtual bool Enabled(MenuAction action) = 0;
 		virtual std::string Text(MenuAction action) = 0;
+		virtual bool IsOn(MenuAction) { return false; }
 		virtual std::string Run(MenuAction action) = 0;
 	};
 	MenuPart& CameraPart();
@@ -50,5 +52,6 @@ namespace camera
 	MenuPart& DemoPart();
 	// The same as in MenuActions.
 	std::vector<DemoFile> AllDemos();
+	void ReadDemos();
 	int ShowDemo(const std::string& name);
 }

@@ -249,6 +249,7 @@ namespace camera
 			bool Enabled(MenuAction action) override
 			{
 				switch (action) {
+				case MenuAction::FREECAM:
 				case MenuAction::ADD:
 				case MenuAction::PLACE:
 				case MenuAction::LOAD_ALL:
@@ -267,8 +268,11 @@ namespace camera
 			std::string Text(MenuAction action) override
 			{
 				const auto placed = Selected();
-				if (action == MenuAction::CONTROL && control::enabled && (MenuSharesKeys() || !MenuOpen()))
-					return "Stop flying";
+				const bool flies = control::enabled && (MenuSharesKeys() || !MenuOpen());
+				if (action == MenuAction::FREECAM && flies && freecam::camera)
+					return "Stop freecam";
+				if (action == MenuAction::CONTROL && flies && !freecam::camera)
+					return "Stop control";
 				if (action == MenuAction::RECORD && recording->Active())
 					return "Stop video";
 				if (action == MenuAction::TURN && placed && placed->orbit.on)
@@ -287,11 +291,14 @@ namespace camera
 				const auto placed = Selected();
 				switch (action) {
 				case MenuAction::PLACE: return RunCommand(PlaceCommand);
+				case MenuAction::FREECAM:
 				case MenuAction::CONTROL: {
+					const bool free = action == MenuAction::FREECAM;
+					const auto command = free ? freecam::Command : ControlCommand;
 					if (MenuSharesKeys())
-						return RunCommand(ControlCommand);
+						return RunCommand(command);
 					// It can already be on from before the menu was opened.
-					const auto text = control::enabled ? "" : RunCommand(ControlCommand);
+					const auto text = control::enabled && freecam::Flies() == free ? "" : RunCommand(command);
 					if (control::enabled)
 						CloseMenu();
 					return text;

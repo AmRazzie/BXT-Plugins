@@ -15,9 +15,9 @@ namespace camera
 	float Part(float place, int room);
 	int Place(float part, int room);
 
-	// For each button that isn't where it was at first, such as "add=0.1,0.25 rename=hidden lock=0.5,1,hidden".
-	std::map<std::string, Spot> ReadSpots(const std::string& text);
-	std::string SpotsText(const std::map<std::string, Spot>& spots);
+	// For each group of buttons, the names of the first ones, such as "cameras=place,add controls=view".
+	std::map<std::string, std::vector<std::string>> ReadOrders(const std::string& text);
+	std::string OrdersText(const std::map<std::string, std::vector<std::string>>& orders);
 
 	bool Overlap(const Area& a, const Area& b);
 	// How many pixels they share.

@@ -69,6 +69,7 @@ namespace camera
 		}
 
 		std::vector<DemoFile> demos;
+		double last_read = -100; // When the page asked for them the last time.
 		std::set<std::string> open = { demo::FOLDER }; // The folders in the list.
 
 		std::vector<DemoRow> Tree()
@@ -84,19 +85,18 @@ namespace camera
 			std::vector<Row> Main() override
 			{
 				constexpr double CLOSED_SECONDS = 0.5;
-				static double last = -100;
 				static bool recorded = false;
 				static std::string sorted;
 				const double now = Now();
 				const auto order = camera::Text(cvars.demo_sort);
-				if (now - last > CLOSED_SECONDS || recorded != demo::Recording()) {
+				if (now - last_read > CLOSED_SECONDS || recorded != demo::Recording()) {
 					demos = FindDemos(demo::GameFolder());
 					sorted.clear();
 				}
 				if (sorted != order || sorted.empty())
 					SortDemos(demos, ReadOrder(order));
 				sorted = order;
-				last = now;
+				last_read = now;
 				recorded = demo::Recording();
 
 				const auto playing = demo::PlayingFolder();
@@ -122,6 +122,7 @@ namespace camera
 					const bool plays = game->PlayingDemo() && SameName(demo::name, path);
 					Row row{ indent + item.name, nullptr, 0, 0, 1, { "" }, 0, [path](int) { return PlayDemo(path); } };
 					row.columns = { file.map, file.seconds > 0 ? TimeText(file.seconds) : "", plays ? "Playing" : DayText(file.Time(), std::time(nullptr)) };
+					row.plays = plays;
 					const auto end = path.rfind('/');
 					row.play_folder = [path, folder = end == std::string::npos ? "" : path.substr(0, end)] { return PlayFolder(demos, folder, path); };
 					rows.push_back(std::move(row));
@@ -131,10 +132,13 @@ namespace camera
 
 			std::vector<Row> Options() override
 			{
+				auto recorded = Switch("Recorded demos have", cvars.demo_everything, "What's near you", "The whole level");
+				recorded.help = "\"The whole level\" also records what is outside your PVS, the parts of the level that the game doesn't send you because you can't see "
+					"them from where you are. Then a camera can be anywhere in the demo. The files get bigger.";
 				return {
 					SortRow(),
 					Switch("Sounds in new levels", cvars.demo_reset_sounds, "Continue", "Start again"),
-					Switch("Record the whole level", cvars.demo_everything),
+					recorded,
 					{ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 },
 				};
 			}
@@ -147,7 +151,6 @@ namespace camera
 				case MenuAction::PREVIOUS_DEMO: return playing.count > 0 && playing.at > 1;
 				case MenuAction::NEXT_DEMO: return playing.at < playing.count;
 				case MenuAction::RECORD_DEMO: return !game->PlayingDemo();
-				case MenuAction::WHOLE_LEVEL: return true;
 				default: return game->PlayingDemo();
 				}
 			}
@@ -161,8 +164,17 @@ namespace camera
 				case MenuAction::DEMO_BACK: return "Back " + seconds();
 				case MenuAction::DEMO_FORWARD: return "Forward " + seconds();
 				case MenuAction::RECORD_DEMO: return demo::Recording() ? "Stop demo" : "";
-				case MenuAction::WHOLE_LEVEL: return camera::Enabled(cvars.demo_everything) ? "Whole level: On" : "Whole level: Off";
 				default: return "";
+				}
+			}
+
+			bool IsOn(MenuAction action) override
+			{
+				switch (action) {
+				case MenuAction::DEMO_PAUSE: return game->PlayingDemo() && (demo::AtEnd() || demo::Paused());
+				case MenuAction::PLAY_FOLDER: return demo::PlayingFolder().count > 0;
+				case MenuAction::RECORD_DEMO: return demo::Recording();
+				default: return false;
 				}
 			}
 
@@ -177,11 +189,6 @@ namespace camera
 				case MenuAction::DEMO_BACK: return RunCommand(demo::BackCommand);
 				case MenuAction::DEMO_PAUSE: return RunCommand(demo::PauseCommand);
 				case MenuAction::DEMO_FORWARD: return RunCommand(demo::ForwardCommand);
-				case MenuAction::WHOLE_LEVEL: {
-					const bool on = !camera::Enabled(cvars.demo_everything);
-					SetNumber(cvars.demo_everything, on);
-					return on ? "Demos that you record have the whole level now." : "Demos that you record only have what's near you now.";
-				}
 				default: return "";
 				}
 			}
@@ -191,6 +198,11 @@ namespace camera
 	std::vector<DemoFile> AllDemos()
 	{
 		return demos;
+	}
+
+	void ReadDemos()
+	{
+		last_read = -100;
 	}
 
 	int ShowDemo(const std::string& name)

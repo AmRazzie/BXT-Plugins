@@ -227,6 +227,7 @@ namespace camera
 
 		void Start(const View& from, double seconds);
 		void Stop() { active = false; }
+		bool Active() const { return active; }
 		// What to show now. The camera can move in the meantime.
 		View Step(const View& to, double passed);
 

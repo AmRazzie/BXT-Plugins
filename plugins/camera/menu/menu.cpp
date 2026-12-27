@@ -12,7 +12,9 @@
 
 #include <hlsdk.hpp>
 #include "HLSDK/public/keydefs.h"
+#include "help.hpp"
 #include "layout.hpp"
+#include "symbols.hpp"
 #include "times.hpp"
 
 namespace camera
@@ -29,6 +31,7 @@ namespace camera
 		const Color WHITE{ 0.95f, 0.95f, 0.95f };
 		const Color GRAY{ 0.62f, 0.62f, 0.62f };
 		const Color DISABLED{ 0.36f, 0.36f, 0.36f };
+		const Color RED{ 0.88f, 0.25f, 0.18f };
 
 		constexpr int GAP = 8;
 		constexpr int COLUMNS = 4;
@@ -45,10 +48,11 @@ namespace camera
 
 		// These work on every tab, and their buttons are always in the same place.
 		const std::vector<ActionInfo> COMMON_ACTIONS = {
-			{ MenuAction::CONTROL, "Fly it", "fly", 'f' },
+			{ MenuAction::FREECAM, "Freecam", "fly", 'f' },
 			{ MenuAction::SWITCH, "Switch view", "view", 'c' },
 			{ MenuAction::NEXT, "Next camera", "next", 'x' },
 			{ MenuAction::RECORD, "Record video", "record", 'v' },
+			{ MenuAction::PICTURE, "Hide picture", "picture", 'h' },
 			{ MenuAction::DEMO_PAUSE, "Pause", "demo_pause", K_SPACE },
 			{ MenuAction::DEMO_BACK, "Back", "demo_back", ',' },
 			{ MenuAction::DEMO_FORWARD, "Forward", "demo_forward", '.' },
@@ -59,6 +63,7 @@ namespace camera
 			{ MenuAction::SEARCH, "Search", "search", 'i' },
 			{ MenuAction::DETACH, "Detach buttons", "detach", 0 },
 			{ MenuAction::DETACH_CONTROLS, "Detach controls", "detach_controls", 0 },
+			{ MenuAction::DETACH_DEMOS, "Detach demo menu", "detach_demos", 0 },
 			{ MenuAction::POINTER, "Hold for pointer", "pointer", 0 },
 			{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
 		};
@@ -67,14 +72,14 @@ namespace camera
 		const std::vector<ActionInfo> TAB_ACTIONS[TAB_COUNT] = {
 			{
 				{ MenuAction::ADD, "New camera", "add", 'n' },
-				{ MenuAction::PLACE, "Move it here", "place", 'p' },
+				{ MenuAction::PLACE, "Place camera", "place", 'p' },
+				{ MenuAction::CONTROL, "Control camera", "control", 0 },
 				{ MenuAction::TURN, "Turn with mouse", "turn", 't' },
 				{ MenuAction::AUTO, "Switching", "switching", 'a' },
 				{ MenuAction::MOMENT, "Switch now", "moment", 'j' },
 				{ MenuAction::RENAME, "Rename", "rename", 'r' },
 				{ MenuAction::REMOVE, "Remove", "remove", K_DEL },
 				{ MenuAction::LOCK, "Lock camera", "lock", 'k' },
-				{ MenuAction::PICTURE, "Hide picture", "picture", 'h' },
 				{ MenuAction::SAVE_ALL, "Save all", "save", 's' },
 				{ MenuAction::LOAD_ALL, "Load all", "load", 'l' },
 				{ MenuAction::DEFAULTS, "Use defaults", "defaults", 'd' },
@@ -96,7 +101,6 @@ namespace camera
 				{ MenuAction::PREVIOUS_DEMO, "Previous", "previous_demo", 'q' },
 				{ MenuAction::NEXT_DEMO, "Next", "next_demo", 'e' },
 				{ MenuAction::RECORD_DEMO, "Record demo", "record_demo", 'b' },
-				{ MenuAction::WHOLE_LEVEL, "Whole level", "whole_level", 'w' },
 			},
 			{},
 		};
@@ -113,8 +117,7 @@ namespace camera
 		};
 
 		const std::vector<MenuAction> COMMON_BUTTONS = {
-			MenuAction::CONTROL, MenuAction::SWITCH, MenuAction::NEXT, MenuAction::RECORD,
-			MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK, MenuAction::DEMO_FORWARD, MenuAction::HIDE_HUD,
+			MenuAction::FREECAM, MenuAction::SWITCH, MenuAction::NEXT, MenuAction::RECORD, MenuAction::PICTURE, MenuAction::HIDE_HUD,
 		};
 
 		std::vector<MenuAction> OwnButtons(MenuTab tab, MenuPage page)
@@ -125,15 +128,15 @@ namespace camera
 					return { MenuAction::ADD, MenuAction::REMOVE, MenuAction::SETTINGS };
 				if (page == MenuPage::AUTO)
 					return { MenuAction::SETTINGS, MenuAction::MOMENT, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT };
-				return { MenuAction::ADD, MenuAction::PLACE, MenuAction::TURN, MenuAction::AUTO,
-					MenuAction::RENAME, MenuAction::REMOVE, MenuAction::LOCK, MenuAction::PICTURE,
+				return { MenuAction::ADD, MenuAction::PLACE, MenuAction::CONTROL, MenuAction::TURN,
+					MenuAction::AUTO, MenuAction::RENAME, MenuAction::REMOVE, MenuAction::LOCK,
 					MenuAction::SAVE_ALL, MenuAction::LOAD_ALL, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT };
 			case MenuTab::PATH:
 				return { MenuAction::PATH_ADD, MenuAction::PATH_SET, MenuAction::PATH_REMOVE, MenuAction::PATH_PLAY,
 					MenuAction::PATH_CLEAR, MenuAction::SAVE_ALL };
 			case MenuTab::DEMOS:
 				return { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::PREVIOUS_DEMO, MenuAction::NEXT_DEMO,
-					MenuAction::RECORD_DEMO, MenuAction::WHOLE_LEVEL };
+					MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK, MenuAction::DEMO_FORWARD, MenuAction::RECORD_DEMO };
 			default:
 				return {};
 			}
@@ -163,15 +166,46 @@ namespace camera
 			return OwnButtons(MenuTab::CAMERAS, MenuPage::MAIN);
 		}
 
-		// Its name in the variable for the places of single buttons.
-		std::string SpotName(MenuAction action)
+		bool Has(const std::vector<MenuAction>& all, MenuAction action)
+		{
+			return std::find(all.begin(), all.end(), action) != all.end();
+		}
+
+		bool HasAction(MenuTab tab, MenuAction action)
+		{
+			const auto& all = ACTIONS[static_cast<int>(tab)];
+			return std::any_of(all.begin(), all.end(), [&](const ActionInfo& info) { return info.action == action; });
+		}
+
+		// Its name in the variable for the order.
+		std::string ActionName(MenuAction action)
 		{
 			for (const auto& all : ACTIONS)
 				for (const auto& info : all)
-					if (info.action == action && *info.name)
+					if (info.action == action)
 						return info.name;
-			return action == MenuAction::PLAY ? "play" : "settings";
+			return "";
 		}
+
+		// In the order that the player chose. What they never moved, such as buttons from a newer version, comes at the end.
+		std::vector<MenuAction> InOrder(const std::vector<MenuAction>& buttons, const std::vector<std::string>& names)
+		{
+			std::vector<MenuAction> ordered;
+			for (const auto& name : names)
+				for (const auto action : buttons)
+					if (ActionName(action) == name && !Has(ordered, action))
+						ordered.push_back(action);
+			for (const auto action : buttons)
+				if (!Has(ordered, action))
+					ordered.push_back(action);
+			return ordered;
+		}
+
+		const char* OrderName(MenuTab tab)
+		{
+			return tab == MenuTab::PATH ? "path" : "cameras";
+		}
+		const char* const ORDER_OF_CONTROLS = "controls";
 
 		// The tab for options, in the same order as the pages.
 		const char* const OPTION_PAGES[] = { "Cameras", "New cameras", "Path", "Demos", "Menu", "Keys" };
@@ -339,7 +373,8 @@ namespace camera
 		changed_key = -1;
 		escape_since = -1;
 		dragged = -1;
-		moving = moving_buttons = seeking = on_field = false;
+		moving = moving_buttons = seeking = on_field = ordering = false;
+		held_button = MenuAction::NONE;
 		scrolled = nullptr;
 		// The detached buttons are the normal ones again.
 		if (tab != MenuTab::OPTIONS)
@@ -372,6 +407,8 @@ namespace camera
 		if (page == MenuPage::MAIN)
 			left_at[static_cast<int>(tab)] = { setting, setting_list.first };
 		tab = new_tab;
+		if (tab == MenuTab::CAMERAS || tab == MenuTab::PATH)
+			button_tab = tab;
 		page = MenuPage::KEYS;
 		typing = false;
 		EndSearch();
@@ -445,7 +482,6 @@ namespace camera
 			// These need the menu.
 			case MenuAction::PLAY:
 			case MenuAction::PLAY_FOLDER:
-			case MenuAction::WHOLE_LEVEL:
 			case MenuAction::CLOSE:
 			case MenuAction::TAB:
 			case MenuAction::SCROLL:
@@ -478,13 +514,28 @@ namespace camera
 
 	MenuAction Menu::FindAction(int key) const
 	{
-		for (const auto where : { tab, tab_detached ? ButtonTab() : tab }) {
+		std::vector<MenuTab> tabs;
+		if (open || (!tab_detached && !demos_detached))
+			tabs.push_back(tab);
+		if (tab_detached)
+			tabs.push_back(ButtonTab());
+		if (demos_detached)
+			tabs.push_back(MenuTab::DEMOS);
+		for (const auto where : tabs) {
 			const auto& all = keys[static_cast<int>(where)];
 			const auto found = std::find(all.begin(), all.end(), key);
 			if (found != all.end())
 				return ACTIONS[static_cast<int>(where)][found - all.begin()].action;
 		}
 		return MenuAction::NONE;
+	}
+
+	MenuTab Menu::TabOf(MenuAction action) const
+	{
+		for (const auto where : { tab, ButtonTab(), MenuTab::DEMOS, MenuTab::CAMERAS })
+			if (HasAction(where, action))
+				return where;
+		return MenuTab::PATH;
 	}
 
 	bool Menu::Uses(int key)
@@ -506,7 +557,7 @@ namespace camera
 	bool Menu::Detached()
 	{
 		ReadButtonsPosition();
-		return tab_detached || controls_detached;
+		return tab_detached || controls_detached || demos_detached;
 	}
 
 	bool Menu::TabDetached()
@@ -515,19 +566,21 @@ namespace camera
 		return tab_detached;
 	}
 
+	bool Menu::DemosDetached()
+	{
+		ReadButtonsPosition();
+		return demos_detached;
+	}
+
 	void Menu::ReadButtonsPosition()
 	{
 		if (moving_buttons)
 			return;
 		layout = actions.Layout();
-		const bool together = layout == ButtonLayout::BLOCK || layout == ButtonLayout::SINGLE;
 		tab_detached = ReadPosition(actions.ButtonsPosition(), buttons_x, buttons_y);
 		const bool controls = ReadPosition(actions.ControlsPosition(), controls_x, controls_y);
-		controls_detached = together ? tab_detached : controls;
-		if (layout == ButtonLayout::SINGLE)
-			spots = ReadSpots(actions.Spots());
-		if (layout != ButtonLayout::SINGLE || !tab_detached)
-			editing = false;
+		controls_detached = layout == ButtonLayout::BLOCK ? tab_detached : controls;
+		demos_detached = ReadPosition(actions.DemosPosition(), demos_x, demos_y);
 	}
 
 	std::string Menu::Detach()
@@ -540,7 +593,7 @@ namespace camera
 			return "The buttons are in the menu again.";
 		}
 		if (buttons_x < 0) {
-			const bool block = layout == ButtonLayout::BLOCK || layout == ButtonLayout::SINGLE;
+			const bool block = layout == ButtonLayout::BLOCK;
 			buttons_x = block ? 0.5f : 0.01f;
 			buttons_y = !block ? 0.5f : open && panel.y + panel.height / 2 > screen_height / 2 ? 0.0f : 1.0f;
 		}
@@ -564,7 +617,7 @@ namespace camera
 		moving_buttons = false;
 		const bool attach = controls_detached;
 		// They need to be a group for that.
-		if (layout == ButtonLayout::BLOCK || layout == ButtonLayout::SINGLE)
+		if (layout == ButtonLayout::BLOCK)
 			actions.SetLayout(ButtonLayout::GROUPS);
 		if (attach) {
 			actions.SetControlsPosition("");
@@ -579,16 +632,34 @@ namespace camera
 		return AfterDetaching();
 	}
 
+	std::string Menu::DetachDemos()
+	{
+		Detached();
+		moving_buttons = false;
+		if (demos_detached) {
+			actions.SetDemosPosition("");
+			ReadButtonsPosition();
+			return "The demos are only in the menu again.";
+		}
+		if (demos_x < 0) {
+			demos_x = 0.99f;
+			demos_y = 0.5f;
+		}
+		actions.SetDemosPosition(PositionText(demos_x, demos_y));
+		RefreshDemos(true);
+		return AfterDetaching();
+	}
+
 	std::string Menu::ChooseLayout(ButtonLayout chosen)
 	{
-		const bool any = Detached();
+		Detached();
+		const bool any = tab_detached || controls_detached;
 		moving_buttons = false;
-		const auto together = [](ButtonLayout layout) { return layout == ButtonLayout::BLOCK || layout == ButtonLayout::SINGLE; };
-		if (any && together(layout) != together(chosen)) {
-			if (together(chosen) && !tab_detached)
-				actions.SetButtonsPosition(PositionText(controls_x, controls_y));
-			else if (!together(chosen))
+		if (any && layout != chosen) {
+			if (chosen == ButtonLayout::GROUPS)
 				actions.SetControlsPosition(controls_x < 0 ? "0.5 1" : PositionText(controls_x, controls_y));
+			else if (!tab_detached)
+				actions.SetButtonsPosition(PositionText(controls_x, controls_y));
 		}
 		actions.SetLayout(chosen);
 		ReadButtonsPosition();
@@ -599,18 +670,57 @@ namespace camera
 	{
 		Detached();
 		moving_buttons = false;
-		const bool block = layout == ButtonLayout::BLOCK || layout == ButtonLayout::SINGLE;
+		const bool block = layout == ButtonLayout::BLOCK;
 		if (tab_detached)
 			actions.SetButtonsPosition(block ? "0.5 1" : "0.01 0.5");
 		if (controls_detached && !block)
 			actions.SetControlsPosition("0.5 1");
+		if (demos_detached)
+			actions.SetDemosPosition("0.99 0.5");
 		// For the ones that get detached later.
-		buttons_x = buttons_y = controls_x = controls_y = -1;
-		actions.SetSpots("");
+		buttons_x = buttons_y = controls_x = controls_y = demos_x = demos_y = -1;
 		actions.SetColumns(false, COLUMNS);
 		actions.SetColumns(true, COLUMNS);
+		actions.SetButtonOrder("");
 		ReadButtonsPosition();
 		return "The buttons are where they were at first.";
+	}
+
+	std::string Menu::EditOrder()
+	{
+		ReadButtonsPosition();
+		ShowTab(ButtonTab());
+		ordering = true;
+		return "Drag the buttons into the order that you want, also on the other tab. \"Done\" or Esc ends this.";
+	}
+
+	void Menu::MoveInOrder()
+	{
+		for (const auto list : { &buttons, &detached_buttons })
+			for (const auto& button : *list) {
+				if (!button.area.Has(mouse_x, mouse_y) || button.action == held_button)
+					continue;
+				const auto common = CommonButtons();
+				const bool controls = Has(common, held_button);
+				auto group = controls ? common : TabButtons(ButtonTab(), MenuPage::MAIN);
+				const auto from = std::find(group.begin(), group.end(), held_button);
+				const auto to = std::find(group.begin(), group.end(), button.action);
+				if (from == group.end() || to == group.end())
+					return;
+				const auto place = to - group.begin();
+				group.erase(from);
+				group.insert(group.begin() + place, held_button);
+				auto orders = ReadOrders(actions.ButtonOrder());
+				auto& names = orders[controls ? ORDER_OF_CONTROLS : OrderName(ButtonTab())];
+				names.clear();
+				for (const auto action : group)
+					names.push_back(ActionName(action));
+				actions.SetButtonOrder(OrdersText(orders));
+				// They are at other places in the next frame.
+				buttons.clear();
+				detached_buttons.clear();
+				return;
+			}
 	}
 
 	MenuAction Menu::DetachedAction(int key, bool demo)
@@ -621,14 +731,82 @@ namespace camera
 			shown = OwnButtons(ButtonTab(), MenuPage::MAIN);
 		if (controls_detached)
 			shown.insert(shown.end(), COMMON_BUTTONS.begin(), COMMON_BUTTONS.end());
-		shown.push_back(MenuAction::DETACH);
-		shown.push_back(MenuAction::DETACH_CONTROLS);
+		if (demos_detached || controls_detached)
+			shown.insert(shown.end(), { MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK, MenuAction::DEMO_FORWARD });
+		if (demos_detached)
+			for (const auto action : OwnButtons(MenuTab::DEMOS, MenuPage::MAIN))
+				// The game may need Enter.
+				if (action != MenuAction::PLAY || pointing)
+					shown.push_back(action);
+		shown.insert(shown.end(), { MenuAction::DETACH, MenuAction::DETACH_CONTROLS, MenuAction::DETACH_DEMOS });
 		if (PointerKey())
 			shown.push_back(MenuAction::SEARCH);
 		for (const auto action : shown)
-			if (Key(ButtonTab(), action) == key && (demo ? action != MenuAction::RECORD_DEMO : !OnlyInDemo(action)))
+			if (Key(TabOf(action), action) == key && (demo ? action != MenuAction::RECORD_DEMO : !OnlyInDemo(action)))
 				return action;
 		return MenuAction::NONE;
+	}
+
+	const Setting* Menu::SelectedDemo() const
+	{
+		if (demos_detached)
+			return demo_setting < static_cast<int>(demo_rows.size()) ? &demo_rows[demo_setting] : nullptr;
+		return ShowsDemos() && setting < static_cast<int>(settings.size()) ? &settings[setting] : nullptr;
+	}
+
+	void Menu::RefreshDemos(bool now)
+	{
+		constexpr double SECONDS = 0.25;
+		if (!now && std::abs(actions.Time() - demos_read) < SECONDS)
+			return;
+		demos_read = actions.Time();
+		demo_rows = actions.Settings(MenuTab::DEMOS, MenuPage::MAIN);
+		demo_setting = Clamp(demo_setting, 0, std::max(static_cast<int>(demo_rows.size()) - 1, 0));
+		demo_list.count = static_cast<int>(demo_rows.size());
+		const auto playing = std::find_if(demo_rows.begin(), demo_rows.end(), [](const Setting& demo) { return demo.plays; });
+		const auto name = playing == demo_rows.end() ? "" : playing->name;
+		if (std::exchange(playing_demo, name) == name || name.empty())
+			return;
+		demo_setting = static_cast<int>(playing - demo_rows.begin());
+		demo_list.Scroll(Clamp(demo_list.first, demo_setting - demo_list.rows + 1, demo_setting));
+	}
+
+	std::string Menu::RunDemo(MenuAction action)
+	{
+		if (!Enabled(action))
+			return "";
+		std::string text;
+		if (action == MenuAction::PLAY)
+			text = actions.Set(MenuTab::DEMOS, MenuPage::MAIN, demo_setting, 1);
+		else if (action == MenuAction::PLAY_FOLDER && !actions.Enabled(action))
+			text = actions.PlayFolder(demo_setting);
+		else
+			text = actions.Run(action);
+		RefreshDemos(true);
+		if (open)
+			Refresh();
+		return text;
+	}
+
+	void Menu::RunDetached(MenuAction action)
+	{
+		if (action >= MenuAction::PLAY) {
+			const auto text = RunDemo(action);
+			if (open)
+				message = text;
+			else if (!text.empty())
+				actions.Tell(text);
+		} else if (open) {
+			Run(action);
+		} else if (Enabled(action)) {
+			actions.RunInGame(action);
+		}
+	}
+
+	bool Menu::PointsAtDemos() const
+	{
+		const auto piece = PointedPiece();
+		return piece && piece->what == Piece::DEMOS;
 	}
 
 	void Menu::Point(bool on)
@@ -639,6 +817,11 @@ namespace camera
 			const auto area = Buttons();
 			mouse_x = area.x + area.width / 2.0f;
 			mouse_y = area.y + area.height / 2.0f;
+		}
+		// The player may have new demos.
+		if (on && !pointing && !open && demos_detached) {
+			actions.ReadDemos();
+			RefreshDemos(true);
 		}
 		pointing = on;
 	}
@@ -873,15 +1056,16 @@ namespace camera
 		case MenuAction::SCROLL:
 		case MenuAction::DETACH:
 		case MenuAction::DETACH_CONTROLS:
+		case MenuAction::DETACH_DEMOS:
 		case MenuAction::POINTER:
 		case MenuAction::SEARCH:
 			return true;
 		case MenuAction::REMOVE:
 			return page == MenuPage::KINDS || actions.Enabled(action);
 		case MenuAction::PLAY:
-			return !ShowsDemos() || !settings.empty();
+			return (!ShowsDemos() && !demos_detached) || SelectedDemo();
 		case MenuAction::PLAY_FOLDER:
-			return !ShowsDemos() || !settings.empty() || actions.Enabled(action);
+			return (!ShowsDemos() && !demos_detached) || SelectedDemo() || actions.Enabled(action);
 		default:
 			return actions.Enabled(action);
 		}
@@ -896,8 +1080,13 @@ namespace camera
 		if (page == MenuPage::AUTO && action == MenuAction::MAKE_DEFAULT)
 			action = MenuAction::AUTO_MAKE_DEFAULT;
 		message.clear();
-		// With detached buttons, the tab for options can be open.
-		if (tab == MenuTab::OPTIONS && NeedsMenu(action) && !(action == MenuAction::PLAY_FOLDER && actions.Enabled(action))) {
+		if (action == MenuAction::PLAY_FOLDER && demos_detached && !ShowsDemos()) {
+			message = RunDemo(action);
+			return;
+		}
+		// With detached buttons, another tab can be open.
+		const auto home = action >= MenuAction::PLAY ? MenuTab::DEMOS : MenuTab::CAMERAS;
+		if (tab != home && NeedsMenu(action) && !(action == MenuAction::PLAY_FOLDER && actions.Enabled(action))) {
 			OpenFor(action);
 			return;
 		}
@@ -925,6 +1114,9 @@ namespace camera
 			break;
 		case MenuAction::DETACH_CONTROLS:
 			message = DetachControls();
+			break;
+		case MenuAction::DETACH_DEMOS:
+			message = DetachDemos();
 			break;
 		case MenuAction::SEARCH:
 			searching = true;
@@ -1079,7 +1271,7 @@ namespace camera
 
 	void Menu::MoveButtons()
 	{
-		const auto piece = std::find_if(pieces.begin(), pieces.end(), [&](const Piece& piece) { return piece.name == held_piece; });
+		const auto piece = std::find_if(pieces.begin(), pieces.end(), [&](const Piece& piece) { return piece.what == held_piece; });
 		if (piece == pieces.end())
 			return;
 		Area area = piece->area;
@@ -1090,46 +1282,24 @@ namespace camera
 			for (const auto& other : pieces)
 				if (&other != &*piece)
 					others.push_back(other.area);
-			const auto snapped = Snap(area, others, { 0, 0, screen_width, screen_height }, row_height / 3, piece->what == Piece::BUTTON ? 4 : GAP);
+			const auto snapped = Snap(area, others, { 0, 0, screen_width, screen_height }, row_height / 3, GAP);
 			area = snapped.area;
 			line_x = snapped.line_x;
 			line_y = snapped.line_y;
 		}
-		const float x = Part(static_cast<float>(area.x), screen_width - area.width), y = Part(static_cast<float>(area.y), screen_height - area.height);
-		switch (piece->what) {
-		case Piece::BLOCK: case Piece::TAB:
-			buttons_x = x;
-			buttons_y = y;
-			break;
-		case Piece::CONTROLS:
-			controls_x = x;
-			controls_y = y;
-			break;
-		default: {
-			auto& spot = spots[held_piece];
-			spot.placed = true;
-			spot.x = x;
-			spot.y = y;
-		}
-		}
+		const bool controls = piece->what == Piece::CONTROLS, demos = piece->what == Piece::DEMOS;
+		(demos ? demos_x : controls ? controls_x : buttons_x) = Part(static_cast<float>(area.x), screen_width - area.width);
+		(demos ? demos_y : controls ? controls_y : buttons_y) = Part(static_cast<float>(area.y), screen_height - area.height);
 	}
 
 	void Menu::SaveButtons()
 	{
 		constexpr int DIGITS = 4; // So that it's exactly where it snapped to.
-		const auto piece = std::find_if(pieces.begin(), pieces.end(), [&](const Piece& piece) { return piece.name == held_piece; });
-		if (piece == pieces.end())
-			return;
-		switch (piece->what) {
+		switch (held_piece) {
 		case Piece::BLOCK: actions.SetButtonsPosition(PositionText(buttons_x, buttons_y)); break;
 		case Piece::TAB: actions.SetButtonsPosition(PositionText(buttons_x, buttons_y, DIGITS)); break;
 		case Piece::CONTROLS: actions.SetControlsPosition(PositionText(controls_x, controls_y, DIGITS)); break;
-		case Piece::BUTTON:
-			if (held_still)
-				spots[held_piece].hidden = !spots[held_piece].hidden;
-			actions.SetSpots(SpotsText(spots));
-			break;
-		default: actions.SetSpots(SpotsText(spots)); break;
+		case Piece::DEMOS: actions.SetDemosPosition(PositionText(demos_x, demos_y, DIGITS)); break;
 		}
 	}
 
@@ -1148,26 +1318,25 @@ namespace camera
 		return found == pieces.rend() ? nullptr : &*found;
 	}
 
-	void Menu::UseTool(const Tool& tool)
+	bool Menu::ClickDemos()
 	{
-		const auto run = [&](MenuAction action) {
-			if (open)
-				Run(action);
-			else
-				actions.RunInGame(action);
-		};
-		switch (tool.what) {
-		case Tool::ATTACH: run(MenuAction::DETACH); break;
-		case Tool::ATTACH_CONTROLS: run(MenuAction::DETACH_CONTROLS); break;
-		case Tool::EDIT: editing = !editing; break;
-		case Tool::RESET: actions.SetSpots(""); break;
-		default: {
-			const bool controls = tool.what == Tool::SHAPE_CONTROLS;
-			for (const auto& piece : pieces)
-				if (piece.what == (controls ? Piece::CONTROLS : Piece::TAB))
-					actions.SetColumns(controls, piece.next_columns);
+		if (timeline.length > 0 && timeline_area.Has(mouse_x, mouse_y)) {
+			seeking = true;
+			return true;
 		}
+		auto& list = demo_list;
+		if (!list.area.Has(mouse_x, mouse_y))
+			return false;
+		if (list.bar.height > 0 && list.Track().Has(mouse_x, mouse_y)) {
+			HoldBar(list);
+			return true;
 		}
+		const int row = list.first + (static_cast<int>(mouse_y) - list.area.y) / row_height;
+		if (row < list.count) {
+			demo_setting = row;
+			RunDetached(MenuAction::PLAY);
+		}
+		return true;
 	}
 
 	bool Menu::ClickDetached()
@@ -1176,44 +1345,61 @@ namespace camera
 		if (!pointed)
 			return false;
 		const auto piece = *pointed;
-		const auto tool = std::find_if(tools.begin(), tools.end(), [&](const Tool& tool) { return tool.area.Has(mouse_x, mouse_y); });
-		if (piece.what != Piece::BUTTON && tool != tools.end()) {
-			UseTool(Tool(*tool));
-			return true;
-		}
-		for (int i = 0; i < TAB_COUNT && piece.what != Piece::BUTTON; ++i)
+		for (int i = 0; i < TAB_COUNT; ++i)
 			if (button_tabs[i].Has(mouse_x, mouse_y)) {
 				ShowTab(static_cast<MenuTab>(i));
 				return true;
 			}
-		for (const auto& button : detached_buttons)
-			if (!editing && button.area.Has(mouse_x, mouse_y) && (piece.what != Piece::BUTTON || button.action == piece.action)) {
-				const auto action = button.action;
-				if (open)
-					Run(action);
-				else if (Enabled(action))
-					actions.RunInGame(action);
-				return true;
-			}
-		if (layout == ButtonLayout::FIXED)
+		if (!ordering)
+			for (const auto list : { &small_buttons, &detached_buttons })
+				for (const auto& button : *list)
+					if (button.area.Has(mouse_x, mouse_y)) {
+						RunDetached(MenuAction(button.action));
+						return true;
+					}
+		if (ordering && HoldButton(detached_buttons))
 			return true;
-		moving_buttons = held_still = true;
-		held_piece = piece.name;
+		if (piece.what == Piece::DEMOS && ClickDemos())
+			return true;
+		moving_buttons = true;
+		held_piece = piece.what;
 		hold_x = mouse_x - piece.area.x;
 		hold_y = mouse_y - piece.area.y;
-		field_x = mouse_x;
-		field_y = mouse_y;
 		return true;
+	}
+
+	bool Menu::HoldButton(const std::vector<Button>& list)
+	{
+		for (const auto& button : list)
+			if (button.area.Has(mouse_x, mouse_y)) {
+				held_button = button.action;
+				return true;
+			}
+		return false;
+	}
+
+	void Menu::HoldBar(List& list)
+	{
+		scrolled = &list;
+		// Next to the bar, its middle goes to the pointer.
+		hold_y = mouse_y >= list.bar.y && mouse_y < list.bar.y + list.bar.height ? mouse_y - list.bar.y : list.bar.height / 2.0f;
+		MoveBar();
 	}
 
 	void Menu::Click()
 	{
 		if (ClickDetached())
 			return;
-		if (detach.Has(mouse_x, mouse_y) || detach_controls.Has(mouse_x, mouse_y)) {
-			Run(detach.Has(mouse_x, mouse_y) ? MenuAction::DETACH : MenuAction::DETACH_CONTROLS);
+		if (done.Has(mouse_x, mouse_y)) {
+			ordering = false;
+			message.clear();
 			return;
 		}
+		for (const auto& button : small_buttons)
+			if (button.area.Has(mouse_x, mouse_y)) {
+				Run(MenuAction(button.action));
+				return;
+			}
 		if (close.Has(mouse_x, mouse_y)) {
 			Close();
 			return;
@@ -1254,10 +1440,11 @@ namespace camera
 		for (auto list : { &name_list, &setting_list }) {
 			if (list->bar.height == 0 || !list->Track().Has(mouse_x, mouse_y))
 				continue;
-			scrolled = list;
-			// Next to the bar, its middle goes to the pointer.
-			hold_y = mouse_y >= list->bar.y && mouse_y < list->bar.y + list->bar.height ? mouse_y - list->bar.y : list->bar.height / 2.0f;
-			MoveBar();
+			HoldBar(*list);
+			return;
+		}
+		if (ordering) {
+			HoldButton(buttons);
 			return;
 		}
 		for (const auto& button : buttons) {
@@ -1292,9 +1479,12 @@ namespace camera
 
 	void Menu::Wheel(int direction)
 	{
-		if (PointedPiece())
-			return;
 		constexpr int ROWS = 3;
+		if (PointedPiece()) {
+			if (PointsAtDemos())
+				demo_list.Scroll(demo_list.first - direction * ROWS);
+			return;
+		}
 		for (auto list : { &name_list, &setting_list }) {
 			// Nothing should start there only because of scrolling.
 			const bool scrolls = list == &setting_list && (page == MenuPage::KEYS || page == MenuPage::KINDS || ShowsDemos());
@@ -1320,6 +1510,8 @@ namespace camera
 		if (!open) {
 			if (Active() && key == K_MOUSE1)
 				ClickDetached();
+			else if (Active() && (key == K_MWHEELUP || key == K_MWHEELDOWN))
+				Wheel(key == K_MWHEELUP ? 1 : -1);
 			return;
 		}
 		points = key == K_MOUSE1 || key == K_MWHEELUP || key == K_MWHEELDOWN;
@@ -1347,6 +1539,18 @@ namespace camera
 			return;
 		}
 		marked = MenuAction::NONE;
+		if (ordering) {
+			if (key == K_ESCAPE) {
+				ordering = false;
+				held_button = MenuAction::NONE;
+				message.clear();
+			} else if (key == K_MOUSE1) {
+				Click();
+			} else if (FindAction(key) == MenuAction::TAB) {
+				ShowTab(ButtonTab() == MenuTab::CAMERAS ? MenuTab::PATH : MenuTab::CAMERAS);
+			}
+			return;
+		}
 
 		if (page == MenuPage::KINDS && key >= '1' && key <= '9' && key - '1' < static_cast<int>(settings.size())) {
 			setting = key - '1';
@@ -1398,8 +1602,14 @@ namespace camera
 			return;
 		dragged = -1;
 		scrolled = nullptr;
-		if (std::exchange(seeking, false) && timeline.length > 0)
-			message = actions.MoveDemo(PointedTime());
+		held_button = MenuAction::NONE;
+		if (std::exchange(seeking, false) && timeline.length > 0) {
+			const auto text = actions.MoveDemo(PointedTime());
+			if (open)
+				message = text;
+			else if (!text.empty())
+				actions.Tell(text);
+		}
 		if (std::exchange(on_field, false)) {
 			moving = false;
 			Run(MenuAction::SEARCH);
@@ -1422,11 +1632,13 @@ namespace camera
 			Drag();
 		constexpr float CLICK = 4;
 		if (std::abs(mouse_x - field_x) > CLICK || std::abs(mouse_y - field_y) > CLICK)
-			on_field = held_still = false;
+			on_field = false;
 		if (moving && !on_field)
 			MovePanel();
-		if (moving_buttons && !held_still)
+		if (moving_buttons)
 			MoveButtons();
+		if (held_button != MenuAction::NONE)
+			MoveInOrder();
 		if (scrolled)
 			MoveBar();
 	}
@@ -1518,6 +1730,7 @@ namespace camera
 		auto common = COMMON_BUTTONS;
 		common.push_back(MenuAction::DETACH);
 		common.push_back(MenuAction::DETACH_CONTROLS);
+		common.push_back(MenuAction::DETACH_DEMOS);
 		add(common, MenuTab::CAMERAS, MenuPage::MAIN, "Every tab");
 		if (cameras.empty())
 			return;
@@ -1709,8 +1922,7 @@ namespace camera
 	{
 		EndSearch();
 		message.clear();
-		const bool everywhere = std::find(COMMON_BUTTONS.begin(), COMMON_BUTTONS.end(), result.action) != COMMON_BUTTONS.end()
-			|| result.action == MenuAction::DETACH || result.action == MenuAction::DETACH_CONTROLS;
+		const bool everywhere = Has(COMMON_BUTTONS, result.action) || result.action == MenuAction::DETACH || result.action == MenuAction::DETACH_CONTROLS;
 		if (!everywhere) {
 			ShowTab(result.tab);
 			if (page != result.page)
@@ -1762,9 +1974,7 @@ namespace camera
 				return;
 			}
 			if (list.bar.height > 0 && list.Track().Has(mouse_x, mouse_y)) {
-				scrolled = &result_list;
-				hold_y = mouse_y >= list.bar.y && mouse_y < list.bar.y + list.bar.height ? mouse_y - list.bar.y : list.bar.height / 2.0f;
-				MoveBar();
+				HoldBar(result_list);
 				return;
 			}
 			const int row = list.first + (static_cast<int>(mouse_y) - list.area.y) / row_height;
@@ -1829,7 +2039,7 @@ namespace camera
 		const int height = std::min(std::max(area.height * list.rows / list.count, row_height), area.height - 1);
 		list.bar = { area.x + area.width - BAR_WIDTH, area.y + (area.height - height) * list.first / (list.count - list.rows), BAR_WIDTH, height };
 		canvas.Fill({ list.bar.x, area.y, BAR_WIDTH, area.height }, BUTTON);
-		canvas.Fill(list.bar, scrolled == &list || (!scrolled && list.Track().Has(mouse_x, mouse_y)) ? ACCENT : GRAY);
+		canvas.Fill(list.bar, scrolled == &list || (!scrolled && Active() && list.Track().Has(mouse_x, mouse_y)) ? ACCENT : GRAY);
 	}
 
 	void Menu::DrawNames(Canvas& canvas)
@@ -1969,16 +2179,19 @@ namespace camera
 			return "Add this kind";
 		if (page == MenuPage::KINDS && action == MenuAction::REMOVE)
 			return "Remove kind";
-		const bool demo_selected = ShowsDemos() && !settings.empty();
-		if (action == MenuAction::PLAY && demo_selected && settings[setting].folder != Setting::Folder::NO)
-			return settings[setting].folder == Setting::Folder::OPEN ? "Close folder" : "Open folder";
+		const auto demo = SelectedDemo();
+		if (action == MenuAction::PLAY && demo && demo->folder != Setting::Folder::NO)
+			return demo->folder == Setting::Folder::OPEN ? "Close folder" : "Open folder";
+		if ((action == MenuAction::DETACH && tab_detached) || (action == MenuAction::DETACH_CONTROLS && controls_detached)
+			|| (action == MenuAction::DETACH_DEMOS && demos_detached))
+			return "Attach";
 		const auto text = action == MenuAction::SETTINGS ? "" : actions.Text(action);
 		if (!text.empty())
 			return text;
 		// From the selected demo on.
-		if (action == MenuAction::PLAY_FOLDER && demo_selected && settings[setting].folder == Setting::Folder::NO)
+		if (action == MenuAction::PLAY_FOLDER && demo && demo->folder == Setting::Folder::NO)
 			return "Play from here";
-		for (const auto& info : ACTIONS[static_cast<int>(ButtonTab())])
+		for (const auto& info : ACTIONS[static_cast<int>(TabOf(action))])
 			if (info.action == action)
 				return info.text;
 		return "";
@@ -1989,22 +2202,46 @@ namespace camera
 		// The key that opened this page also closes it.
 		if (action == MenuAction::SETTINGS && page == MenuPage::AUTO)
 			action = MenuAction::AUTO;
-		const auto name = KeyName(Key(ButtonTab(), action));
+		const int key = Key(TabOf(action), action);
+		// More than one tab can have the same key.
+		if (key && FindAction(key) != action)
+			return "";
+		const auto name = KeyName(key);
 		return std::find(player_keys.begin(), player_keys.end(), name) == player_keys.end() ? name : "";
+	}
+
+	std::vector<MenuAction> Menu::TabButtons(MenuTab where, MenuPage from) const
+	{
+		const auto all = OwnButtons(where, from);
+		return from == MenuPage::MAIN && where != MenuTab::DEMOS ? InOrder(all, ReadOrders(actions.ButtonOrder())[OrderName(where)]) : all;
+	}
+
+	std::vector<MenuAction> Menu::CommonButtons() const
+	{
+		return InOrder(COMMON_BUTTONS, ReadOrders(actions.ButtonOrder())[ORDER_OF_CONTROLS]);
 	}
 
 	std::vector<MenuAction> Menu::ShownButtons() const
 	{
 		if (!tab_detached)
-			return OwnButtons(tab, page);
-		return OwnButtons(ButtonTab(), tab == MenuTab::OPTIONS ? MenuPage::MAIN : page);
+			return tab == MenuTab::OPTIONS || tab == MenuTab::DEMOS ? std::vector<MenuAction>() : TabButtons(tab, page);
+		return TabButtons(ButtonTab(), tab == ButtonTab() ? page : MenuPage::MAIN);
+	}
+
+	bool Menu::Hover(MenuAction action, const Area& area)
+	{
+		if (!Active() || !area.Has(mouse_x, mouse_y) || dragged >= 0 || scrolled || moving || moving_buttons || seeking)
+			return false;
+		hovered = action;
+		return true;
 	}
 
 	void Menu::DrawButton(Canvas& canvas, MenuAction action, const Area& place, std::vector<Button>& drawn)
 	{
 		const auto key = ButtonKey(action);
-		const bool enabled = Enabled(action) && !Typing();
-		canvas.Fill(place, enabled && Active() && place.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving && !moving_buttons ? HOVER : BUTTON);
+		const bool enabled = ordering || (Enabled(action) && !Typing());
+		const bool hover = Hover(action, place);
+		canvas.Fill(place, action == held_button || (enabled && hover && held_button == MenuAction::NONE) ? HOVER : BUTTON);
 		if (action == marked) {
 			canvas.Fill(place, SELECTED);
 			canvas.Fill({ place.x, place.y + place.height - 2, place.width, 2 }, ACCENT);
@@ -2013,6 +2250,64 @@ namespace camera
 		canvas.Text(place.x + GAP, y, Fit(canvas, ButtonText(action), place.width - 3 * GAP - canvas.TextWidth(key)), enabled ? WHITE : DISABLED);
 		canvas.Text(place.x + place.width - GAP - canvas.TextWidth(key), y, key, enabled && Active() ? GRAY : DISABLED);
 		drawn.push_back({ action, place });
+	}
+
+	void Menu::DrawSmallButton(Canvas& canvas, MenuAction action, const std::string& text, const Area& area)
+	{
+		canvas.Fill(area, Hover(action, area) ? HOVER : marked == action ? SELECTED : BUTTON);
+		canvas.Text(area.x + GAP, area.y + (area.height - canvas.line) / 2, text, Typing() ? DISABLED : WHITE);
+		small_buttons.push_back({ action, area });
+	}
+
+	void Menu::DrawSymbolButton(Canvas& canvas, MenuAction action, const Area& area, std::vector<Button>& drawn)
+	{
+		const bool big = action == MenuAction::PLAY || action == MenuAction::DEMO_PAUSE;
+		const bool enabled = Enabled(action) && !Typing(), on = actions.IsOn(action);
+		const bool hover = Hover(action, area) && enabled;
+		const bool is_marked = action == marked || (big && (marked == MenuAction::PLAY || marked == MenuAction::DEMO_PAUSE));
+		canvas.Fill(area, hover ? HOVER : is_marked || (on && !big) ? SELECTED : BUTTON);
+		if (is_marked)
+			canvas.Fill({ area.x, area.y + area.height - 2, area.width, 2 }, ACCENT);
+		auto symbol = Symbol::PLAY;
+		switch (action) {
+		case MenuAction::PREVIOUS_DEMO: symbol = Symbol::PREVIOUS; break;
+		case MenuAction::NEXT_DEMO: symbol = Symbol::NEXT; break;
+		case MenuAction::DEMO_BACK: symbol = Symbol::BACK; break;
+		case MenuAction::DEMO_FORWARD: symbol = Symbol::FORWARD; break;
+		case MenuAction::DEMO_PAUSE: symbol = on ? Symbol::PLAY : Symbol::PAUSE; break;
+		case MenuAction::PLAY_FOLDER: symbol = Symbol::LIST; break;
+		case MenuAction::RECORD_DEMO: symbol = on ? Symbol::STOP : Symbol::RECORD; break;
+		default: break;
+		}
+		DrawSymbol(canvas, symbol, area, big ? canvas.line : canvas.line * 3 / 4,
+			!enabled ? DISABLED : symbol == Symbol::RECORD ? RED : hover || (on && !big) ? ACCENT : WHITE);
+		drawn.push_back({ action, area });
+	}
+
+	int Menu::SymbolsWidth() const
+	{
+		return 4 * (row_height * 3 / 2 + 4) + 2 * row_height;
+	}
+
+	int Menu::DrawSymbols(Canvas& canvas, const Area& area, bool two_rows, std::vector<Button>& drawn)
+	{
+		const int width = row_height * 3 / 2, high = SymbolsHeight(), low = (high - row_height) / 2;
+		int x = two_rows ? area.x + (area.width - SymbolsWidth()) / 2 : area.x;
+		const auto play = actions.Enabled(MenuAction::DEMO_PAUSE) ? MenuAction::DEMO_PAUSE : MenuAction::PLAY;
+		for (const auto action : { MenuAction::PREVIOUS_DEMO, MenuAction::DEMO_BACK, play, MenuAction::DEMO_FORWARD, MenuAction::NEXT_DEMO }) {
+			const bool big = action == play;
+			const Area place{ x, big ? area.y : area.y + low, big ? 2 * row_height : width, big ? high : row_height };
+			DrawSymbolButton(canvas, action, place, drawn);
+			x += place.width + 4;
+		}
+		const int others = 2 * width + 4;
+		x = two_rows ? area.x + (area.width - others) / 2 : area.x + area.width - others;
+		const int y = two_rows ? area.y + high + 4 : area.y + low;
+		for (const auto action : { MenuAction::PLAY_FOLDER, MenuAction::RECORD_DEMO }) {
+			DrawSymbolButton(canvas, action, { x, y, width, row_height }, drawn);
+			x += width + 4;
+		}
+		return two_rows ? high + 4 + row_height : high;
 	}
 
 	int Menu::DrawGrid(Canvas& canvas, const std::vector<MenuAction>& some, const Area& area, int columns, std::vector<Button>& drawn)
@@ -2026,34 +2321,44 @@ namespace camera
 	void Menu::DrawButtons(Canvas& canvas, const Area& area)
 	{
 		Area left = area;
-		const auto own = ShownButtons();
-		if (!tab_detached && !own.empty()) {
+		const auto own = tab_detached ? std::vector<MenuAction>() : ShownButtons();
+		if (tab == MenuTab::DEMOS && !demos_detached) {
+			left.y += DrawSymbols(canvas, area, false, buttons) + 4;
+			DrawTimeline(canvas, { area.x, left.y, area.width, row_height });
+			left.y += row_height + 4;
+		} else {
 			left.y += DrawGrid(canvas, own, left, COLUMNS, buttons);
-			if (!controls_detached) {
-				canvas.Fill({ area.x, left.y + 1, area.width, 1 }, { 1, 1, 1, 0.2f });
-				left.y += GAP - 2;
-			}
 		}
-		if (!controls_detached)
-			DrawGrid(canvas, COMMON_BUTTONS, left, COLUMNS, buttons);
+		if (controls_detached)
+			return;
+		if (left.y > area.y) {
+			canvas.Fill({ area.x, left.y + 1, area.width, 1 }, { 1, 1, 1, 0.2f });
+			left.y += GAP - 2;
+		}
+		DrawGrid(canvas, CommonButtons(), left, COLUMNS, buttons);
 	}
 
 	int Menu::DrawDetach(Canvas& canvas, int right, int y)
 	{
 		int x = right;
-		const auto draw = [&](Area& place, const std::string& text, MenuAction action) {
+		const auto next = [&](const std::string& text) {
 			const int width = canvas.TextWidth(text) + 2 * GAP;
-			place = { x - width, y, width, canvas.line + 4 };
-			const bool hover = Active() && place.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving && !moving_buttons;
-			canvas.Fill(place, hover ? HOVER : marked == action ? SELECTED : BUTTON);
-			canvas.Text(place.x + GAP, y + 2, text, Typing() ? DISABLED : WHITE);
 			x -= width + 4;
+			return Area{ x + 4, y, width, canvas.line + 4 };
 		};
-		detach = detach_controls = {};
-		if (!tab_detached)
-			draw(detach, "Detach", MenuAction::DETACH);
+		done = {};
+		if (ordering) {
+			done = next("Done");
+			canvas.Fill(done, done.Has(mouse_x, mouse_y) ? HOVER : SELECTED);
+			canvas.Text(done.x + GAP, y + 2, "Done", ACCENT);
+			return right - x;
+		}
+		if (tab == MenuTab::DEMOS && !demos_detached)
+			DrawSmallButton(canvas, MenuAction::DETACH_DEMOS, "Detach demo menu", next("Detach demo menu"));
+		if (tab != MenuTab::DEMOS && !tab_detached)
+			DrawSmallButton(canvas, MenuAction::DETACH, "Detach", next("Detach"));
 		if (!controls_detached)
-			draw(detach_controls, "Detach controls", MenuAction::DETACH_CONTROLS);
+			DrawSmallButton(canvas, MenuAction::DETACH_CONTROLS, "Detach controls", next("Detach controls"));
 		return right - x;
 	}
 
@@ -2067,35 +2372,8 @@ namespace camera
 	int Menu::TabsWidth(Canvas& canvas) const
 	{
 		int width = -4;
-		for (const auto shown : { MenuTab::CAMERAS, MenuTab::PATH, MenuTab::DEMOS })
+		for (const auto shown : { MenuTab::CAMERAS, MenuTab::PATH })
 			width += canvas.TextWidth(TabName(shown)) + 2 * GAP + 4;
-		return width;
-	}
-
-	std::vector<Menu::Tool> Menu::Tools(const Piece& piece) const
-	{
-		const bool shape = layout == ButtonLayout::GROUPS;
-		switch (piece.what) {
-		case Piece::TAB:
-			return shape ? std::vector<Tool>{ { Tool::SHAPE, "Shape" }, { Tool::ATTACH, "Attach" } } : std::vector<Tool>{ { Tool::ATTACH, "Attach" } };
-		case Piece::CONTROLS:
-			return shape ? std::vector<Tool>{ { Tool::SHAPE_CONTROLS, "Shape" }, { Tool::ATTACH_CONTROLS, "Attach" } }
-				: std::vector<Tool>{ { Tool::ATTACH_CONTROLS, "Attach" } };
-		case Piece::BAR:
-			// A second click on "Edit layout" doesn't reset anything.
-			if (editing)
-				return { { Tool::EDIT, "Done editing" }, { Tool::RESET, "Reset" }, { Tool::ATTACH, "Attach" } };
-			return { { Tool::EDIT, "Edit layout" }, { Tool::ATTACH, "Attach" } };
-		default:
-			return { { Tool::ATTACH, "Attach" } };
-		}
-	}
-
-	int Menu::ToolsWidth(Canvas& canvas, const Piece& piece) const
-	{
-		int width = -4;
-		for (const auto& tool : Tools(piece))
-			width += canvas.TextWidth(tool.text) + 2 * GAP + 4;
 		return width;
 	}
 
@@ -2103,10 +2381,9 @@ namespace camera
 	{
 		Piece piece;
 		piece.what = controls ? Piece::CONTROLS : Piece::TAB;
-		piece.name = controls ? "controls" : "tab";
 		const int count = static_cast<int>(controls ? COMMON_BUTTONS.size() : MostButtons().size());
 		const int button = (ButtonsWidth(canvas) - 2 * GAP) / COLUMNS, room = canvas.width - 2 * GAP;
-		const int tools_width = ToolsWidth(canvas, piece), tabs_width = controls ? 0 : TabsWidth(canvas);
+		const int tools_width = canvas.TextWidth("Attach") + 2 * GAP, tabs_width = controls ? 0 : TabsWidth(canvas);
 		const auto resize = [&](int new_columns) {
 			piece.columns = new_columns;
 			const int least = std::max(tools_width, tabs_width) + 2 * GAP;
@@ -2124,130 +2401,84 @@ namespace camera
 		return piece;
 	}
 
-	void Menu::PlaceSingle(Canvas& canvas, const Area& block)
-	{
-		const auto place = [&](Piece piece) {
-			const auto spot = spots.find(piece.name);
-			if (spot != spots.end() && spot->second.placed) {
-				piece.area.x = Place(spot->second.x, canvas.width - piece.area.width);
-				piece.area.y = Place(spot->second.y, canvas.height - piece.area.height);
-			}
-			if (spot == spots.end() || !spot->second.hidden || editing)
-				pieces.push_back(piece);
-		};
-		Piece bar;
-		bar.what = Piece::BAR;
-		bar.name = "bar";
-		bar.area = { block.x, block.y, TabsWidth(canvas) + GAP + ToolsWidth(canvas, bar) + 2 * GAP, row_height + 2 * GAP };
-		place(bar);
-		const int width = (block.width - 2 * GAP - (COLUMNS - 1) * 4) / COLUMNS;
-		int y = block.y + row_height + 2 * GAP;
-		const auto add = [&](const std::vector<MenuAction>& some) {
-			for (int i = 0; i < static_cast<int>(some.size()); ++i) {
-				Piece button;
-				button.what = Piece::BUTTON;
-				button.action = some[i];
-				button.name = SpotName(some[i]);
-				button.area = { block.x + GAP + i % COLUMNS * (width + 4), y + i / COLUMNS * (row_height + 4), width, row_height };
-				place(button);
-			}
-		};
-		add(ShownButtons());
-		y += ButtonRows(MostButtons()) * (row_height + 4) + GAP - 2;
-		add(COMMON_BUTTONS);
-	}
-
 	void Menu::PlaceDetached(Canvas& canvas)
 	{
 		pieces.clear();
-		tools.clear();
 		for (auto& area : button_tabs)
 			area = {};
-		if (!tab_detached && !controls_detached)
-			return;
-		const Area screen{ 0, 0, canvas.width, canvas.height };
-		if (layout == ButtonLayout::BLOCK || layout == ButtonLayout::SINGLE) {
+		const auto place = [&](Piece piece, float x, float y) {
+			auto& area = piece.area;
+			area.x = Place(x, canvas.width - area.width);
+			area.y = Place(y, canvas.height - area.height);
+			for (const auto& other : pieces)
+				if (!moving_buttons && Overlap(area, other.area))
+					area = MoveAway(area, other.area, { 0, 0, canvas.width, canvas.height }, GAP);
+			pieces.push_back(piece);
+		};
+		if (layout == ButtonLayout::BLOCK && tab_detached) {
 			Piece block;
-			block.what = Piece::BLOCK;
-			block.name = "block";
 			block.columns = COLUMNS;
 			const int button_rows = ButtonRows(MostButtons()) + ButtonRows(COMMON_BUTTONS);
-			const int width = std::min(ButtonsWidth(canvas), canvas.width - 2 * GAP);
-			const int height = 3 * GAP + row_height + button_rows * (row_height + 4) - 4 + GAP - 2;
-			block.area = { Place(buttons_x, canvas.width - width), Place(buttons_y, canvas.height - height), width, height };
-			if (layout == ButtonLayout::SINGLE)
-				PlaceSingle(canvas, block.area);
-			else
-				pieces.push_back(block);
+			block.area.width = std::min(ButtonsWidth(canvas), canvas.width - 2 * GAP);
+			block.area.height = 3 * GAP + row_height + button_rows * (row_height + 4) - 4 + GAP - 2;
+			place(block, buttons_x, buttons_y);
+		} else {
+			if (tab_detached)
+				place(Group(canvas, false, actions.Columns(false)), buttons_x, buttons_y);
+			if (controls_detached)
+				place(Group(canvas, true, actions.Columns(true)), controls_x, controls_y);
+		}
+		if (!demos_detached)
 			return;
-		}
-		for (const bool controls : { false, true }) {
-			if (!(controls ? controls_detached : tab_detached))
-				continue;
-			const int columns = actions.Columns(controls);
-			auto piece = Group(canvas, controls, columns);
-			// A block, a row, a column and two columns. On a small screen, some of them are the same.
-			const int shapes[] = { COLUMNS, static_cast<int>(controls ? COMMON_BUTTONS.size() : MostButtons().size()), 1, 2 };
-			const int count = static_cast<int>(std::size(shapes));
-			const int now = static_cast<int>(std::find(std::begin(shapes), std::end(shapes), columns) - std::begin(shapes));
-			piece.next_columns = COLUMNS;
-			for (int i = count - 1; i > 0; --i) {
-				const int shape = shapes[(now + i) % count];
-				if (Group(canvas, controls, shape).columns != piece.columns)
-					piece.next_columns = shape;
-			}
-			auto& area = piece.area;
-			if (layout == ButtonLayout::FIXED) {
-				area = AtPlace(actions.FixedPlace(controls), area.width, area.height, screen, GAP);
-			} else {
-				area.x = Place(controls ? controls_x : buttons_x, canvas.width - area.width);
-				area.y = Place(controls ? controls_y : buttons_y, canvas.height - area.height);
-			}
-			if (!pieces.empty() && !moving_buttons && Overlap(area, pieces.front().area))
-				area = MoveAway(area, pieces.front().area, screen, GAP);
-			pieces.push_back(piece);
-		}
+		constexpr int WIDTH = 11, ROWS = 7, LEAST_ROWS = 2;
+		Piece demos;
+		demos.what = Piece::DEMOS;
+		demos.area.width = std::max(WIDTH * row_height, SymbolsWidth() + 2 * GAP);
+		// The top, the timeline, and both rows of symbols.
+		const int others = 4 * GAP + 3 * row_height + SymbolsHeight() + 8;
+		demos.rows = Clamp((canvas.height - 2 * GAP - others) / row_height, LEAST_ROWS, ROWS);
+		demos.area.height = others + demos.rows * row_height;
+		place(demos, demos_x, demos_y);
 	}
 
-	void Menu::DrawTools(Canvas& canvas, const Piece& piece, int right, int y)
+	void Menu::DrawDemos(Canvas& canvas, const Piece& piece, Area inside)
 	{
-		int x = right - ToolsWidth(canvas, piece);
-		for (auto& tool : Tools(piece)) {
-			tool.area = { x, y, canvas.TextWidth(tool.text) + 2 * GAP, row_height };
-			const bool is_marked = (tool.what == Tool::ATTACH && marked == MenuAction::DETACH) || (tool.what == Tool::ATTACH_CONTROLS && marked == MenuAction::DETACH_CONTROLS);
-			const bool hover = Active() && tool.area.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving && !moving_buttons;
-			canvas.Fill(tool.area, hover ? HOVER : is_marked ? SELECTED : BUTTON);
-			canvas.Text(x + GAP, y + 4, tool.text, Typing() ? DISABLED : WHITE);
-			x += tool.area.width + 4;
-			tools.push_back(tool);
+		auto& list = demo_list;
+		list.rows = piece.rows;
+		list.area = { inside.x, inside.y, inside.width, piece.rows * row_height };
+		list.Scroll(list.first);
+		canvas.Fill(list.area, SeeThrough(DARK, actions.ButtonsTransparency()));
+		if (list.count == 0)
+			DrawWrapped(canvas, inside.x + GAP, inside.y + 4, inside.width - 2 * GAP, "There are no demos yet.", GRAY);
+		for (int i = list.first; i < list.count && i < list.first + list.rows; ++i) {
+			const auto& demo = demo_rows[i];
+			const Area row{ inside.x, inside.y + (i - list.first) * row_height, inside.width, row_height };
+			if (i == demo_setting)
+				canvas.Fill(row, SELECTED);
+			else if (Active() && !moving_buttons && !scrolled && row.Has(mouse_x, mouse_y) && !list.Track().Has(mouse_x, mouse_y))
+				canvas.Fill(row, BUTTON);
+			canvas.Text(row.x + GAP, row.y + 4, Fit(canvas, demo.name, row.width - 3 * GAP), i == demo_setting || demo.plays ? ACCENT : WHITE);
 		}
+		DrawBar(canvas, list);
+		inside.y += list.area.height + GAP;
+		DrawTimeline(canvas, { inside.x, inside.y, inside.width, row_height });
+		inside.y += row_height + 4;
+		DrawSymbols(canvas, inside, true, detached_buttons);
 	}
 
 	void Menu::DrawPiece(Canvas& canvas, const Piece& piece)
 	{
 		const auto& area = piece.area;
 		canvas.Fill(area, SeeThrough(BACKGROUND, actions.ButtonsTransparency()));
-		if (piece.what == Piece::BUTTON) {
-			if (!editing) {
-				DrawButton(canvas, piece.action, area, detached_buttons);
-				return;
-			}
-			const bool held = moving_buttons && held_piece == piece.name;
-			const bool hover = Active() && !moving_buttons && PointedPiece() == &piece;
-			const auto spot = spots.find(piece.name);
-			const bool hidden = spot != spots.end() && spot->second.hidden;
-			canvas.Fill(area, held || hover ? HOVER : BUTTON);
-			const std::string state = hidden ? "hidden" : ButtonKey(piece.action);
-			const int state_width = canvas.TextWidth(state);
-			canvas.Text(area.x + GAP, area.y + 4, Fit(canvas, ButtonText(piece.action), area.width - 3 * GAP - state_width), hidden ? DISABLED : WHITE);
-			canvas.Text(area.x + area.width - GAP - state_width, area.y + 4, state, hidden ? DISABLED : GRAY);
-			return;
-		}
 		canvas.Fill({ area.x, area.y, area.width, 2 }, ACCENT);
 		Area inside{ area.x + GAP, area.y + GAP, area.width - 2 * GAP, row_height };
-		if (piece.what != Piece::CONTROLS) {
+		const std::string attach = "Attach";
+		const int attach_width = canvas.TextWidth(attach) + 2 * GAP;
+		if (piece.what == Piece::DEMOS) {
+			canvas.Text(inside.x, inside.y + 4, TabName(MenuTab::DEMOS), ACCENT);
+		} else if (piece.what != Piece::CONTROLS) {
 			int x = inside.x;
-			for (const auto shown : { MenuTab::CAMERAS, MenuTab::PATH, MenuTab::DEMOS }) {
+			for (const auto shown : { MenuTab::CAMERAS, MenuTab::PATH }) {
 				const bool current = shown == ButtonTab();
 				auto& tab_area = button_tabs[static_cast<int>(shown)];
 				tab_area = { x, inside.y, canvas.TextWidth(TabName(shown)) + 2 * GAP, row_height };
@@ -2257,10 +2488,11 @@ namespace camera
 				x += tab_area.width + 4;
 			}
 			// Below the tabs, if there's no room next to them.
-			if (piece.what == Piece::TAB && x + GAP - 4 + ToolsWidth(canvas, piece) > inside.x + inside.width)
+			if (piece.what == Piece::TAB && x + GAP - 4 + attach_width > inside.x + inside.width)
 				inside.y += row_height + 4;
 		}
-		DrawTools(canvas, piece, inside.x + inside.width, inside.y);
+		DrawSmallButton(canvas, piece.what == Piece::DEMOS ? MenuAction::DETACH_DEMOS : piece.what == Piece::CONTROLS ? MenuAction::DETACH_CONTROLS : MenuAction::DETACH,
+			attach, { inside.x + inside.width - attach_width, inside.y, attach_width, row_height });
 		inside.y += row_height + GAP;
 		switch (piece.what) {
 		case Piece::BLOCK:
@@ -2268,32 +2500,61 @@ namespace camera
 			inside.y += ButtonRows(MostButtons()) * (row_height + 4);
 			canvas.Fill({ inside.x, inside.y + 1, inside.width, 1 }, { 1, 1, 1, 0.2f });
 			inside.y += GAP - 2;
-			DrawGrid(canvas, COMMON_BUTTONS, inside, COLUMNS, detached_buttons);
+			DrawGrid(canvas, CommonButtons(), inside, COLUMNS, detached_buttons);
 			break;
 		case Piece::TAB: DrawGrid(canvas, ShownButtons(), inside, piece.columns, detached_buttons); break;
-		case Piece::CONTROLS: DrawGrid(canvas, COMMON_BUTTONS, inside, piece.columns, detached_buttons); break;
-		default: break;
+		case Piece::CONTROLS: DrawGrid(canvas, CommonButtons(), inside, piece.columns, detached_buttons); break;
+		case Piece::DEMOS: DrawDemos(canvas, piece, inside); break;
 		}
 	}
 
 	void Menu::DrawDetached(Canvas& canvas)
 	{
 		detached_buttons.clear();
-		tools.clear();
 		for (const auto& piece : pieces)
 			DrawPiece(canvas, piece);
 		if (moving_buttons && line_x >= 0)
 			canvas.Fill({ line_x, 0, 1, canvas.height }, ACCENT);
 		if (moving_buttons && line_y >= 0)
 			canvas.Fill({ 0, line_y, canvas.width, 1 }, ACCENT);
-		if (!editing || pieces.empty())
+	}
+
+	void Menu::DrawHelp(Canvas& canvas)
+	{
+		constexpr double SECONDS = 0.3;
+		if (std::exchange(last_hovered, hovered) != hovered)
+			hovered_since = actions.Time();
+		const auto help = ActionHelp(hovered, page);
+		if (help.empty() || ordering || Typing() || actions.Time() - hovered_since < SECONDS)
 			return;
-		const std::string help = "Drag a button to move it, or click it to hide or show it.";
-		const auto& bar = pieces.front().area;
-		const int width = canvas.TextWidth(help) + 2 * GAP;
-		const Area place{ Clamp(bar.x, 0, std::max(canvas.width - width, 0)), bar.y >= row_height ? bar.y - row_height : bar.y + bar.height, width, row_height };
-		canvas.Fill(place, BACKGROUND);
-		canvas.Text(place.x + GAP, place.y + 4, help, ACCENT);
+		const auto name = ButtonText(hovered), key = ButtonKey(hovered);
+		// Split between words, to about this width.
+		const int widest = std::min(canvas.TextWidth("Fly around with a temporary camera. Your"), canvas.width - 4 * GAP);
+		std::vector<std::string> lines(1);
+		std::istringstream stream(help);
+		for (std::string word; stream >> word;) {
+			auto& line = lines.back();
+			if (!line.empty() && canvas.TextWidth(line + " " + word) > widest)
+				lines.push_back(word);
+			else
+				line += (line.empty() ? "" : " ") + word;
+		}
+		int width = canvas.TextWidth(name) + (key.empty() ? 0 : 2 * GAP + canvas.TextWidth(key));
+		for (const auto& line : lines)
+			width = std::max(width, canvas.TextWidth(line));
+		width += 2 * GAP;
+		const int height = (static_cast<int>(lines.size()) + 1) * canvas.line + GAP + 4;
+		constexpr int POINTER = 20;
+		int y = static_cast<int>(mouse_y) + POINTER;
+		if (y + height > canvas.height)
+			y = static_cast<int>(mouse_y) - height - 4;
+		const Area box{ Clamp(static_cast<int>(mouse_x), 0, std::max(canvas.width - width, 0)), std::max(y, 0), width, height };
+		canvas.Fill({ box.x - 1, box.y - 1, box.width + 2, box.height + 2 }, ACCENT);
+		canvas.Fill(box, BACKGROUND);
+		canvas.Text(box.x + GAP, box.y + GAP / 2, name, ACCENT);
+		canvas.Text(box.x + box.width - GAP - canvas.TextWidth(key), box.y + GAP / 2, key, GRAY);
+		for (size_t i = 0; i < lines.size(); ++i)
+			canvas.Text(box.x + GAP, box.y + GAP / 2 + 4 + static_cast<int>(i + 1) * canvas.line, lines[i], WHITE);
 	}
 
 	void Menu::FindRoom(const Canvas& canvas, const Area* picture)
@@ -2338,7 +2599,7 @@ namespace camera
 		const auto place = [&](double time) { return static_cast<int>(std::min(std::max(time / timeline.length, 0.0), 1.0) * (line.width - 1)); };
 		const double pointed = PointedTime();
 		const double position = seeking ? pointed : timeline.position;
-		const bool hover = seeking || (area.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving);
+		const bool hover = seeking || (Active() && area.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving && !moving_buttons);
 		canvas.Fill({ line.x, line.y, place(position), line.height }, ACCENT);
 		// Where the levels start.
 		for (size_t i = 1; i < timeline.levels.size(); ++i)
@@ -2377,16 +2638,21 @@ namespace camera
 		screen_height = canvas.height;
 		row_height = canvas.line + 8;
 		player_keys.clear();
+		small_buttons.clear();
+		hovered = MenuAction::NONE;
 		if (!open) {
-			ReadButtonsPosition();
-			if (!tab_detached && !controls_detached) {
+			if (!Detached()) {
 				pieces.clear();
 				return;
 			}
+			timeline = {};
+			if (demos_detached)
+				RefreshDemos(false);
 			ReadKeys();
 			player_keys = actions.PlayerKeys();
 			PlaceDetached(canvas);
 			DrawDetached(canvas);
+			DrawHelp(canvas);
 			if (pointing)
 				DrawPointer(canvas);
 			return;
@@ -2394,20 +2660,27 @@ namespace camera
 		if (escape_since >= 0 && changed_key >= 0 && actions.Time() - escape_since >= HOLD_SECONDS)
 			RemoveKey();
 		Refresh();
+		if (demos_detached)
+			RefreshDemos(false);
 		if (PointerKey())
 			player_keys = actions.PlayerKeys();
 
 		const int line = canvas.line;
 		const int width = std::min(std::max(canvas.width / 2, ButtonsWidth(canvas)), canvas.width - 2 * GAP);
 		const int header = row_height + 2 * GAP;
-		const auto footer = [&](const std::vector<MenuAction>& own) {
-			const bool has_own = !tab_detached && !own.empty();
-			const int button_rows = (has_own ? ButtonRows(own) : 0) + (controls_detached ? 0 : ButtonRows(COMMON_BUTTONS));
-			const int separator = has_own && !controls_detached ? GAP - 2 : 0;
-			return (button_rows ? GAP + button_rows * (row_height + 4) + separator : 0) + 2 * GAP + 2 * line;
+		// Below the lists.
+		const auto footer = [&](MenuTab where, MenuPage from) {
+			int buttons_height = 0;
+			if (where == MenuTab::DEMOS)
+				buttons_height = demos_detached ? 0 : SymbolsHeight() + 4 + row_height + 4;
+			else if (!tab_detached)
+				buttons_height = ButtonRows(OwnButtons(where, from)) * (row_height + 4);
+			if (!controls_detached)
+				buttons_height += (buttons_height ? GAP - 2 : 0) + ButtonRows(COMMON_BUTTONS) * (row_height + 4);
+			return (buttons_height ? GAP + buttons_height : 0) + 2 * GAP + 2 * line;
 		};
-		const int most_buttons = footer(OwnButtons(MenuTab::CAMERAS, MenuPage::MAIN));
 		// All tabs have the same size, so the ones with fewer buttons have more room for their lists.
+		const int most_buttons = std::max(footer(MenuTab::CAMERAS, MenuPage::MAIN), footer(MenuTab::DEMOS, MenuPage::MAIN));
 		const int room = canvas.height - 2 * GAP - header - most_buttons;
 		int camera_rows = Clamp(room / row_height, 1, MOST_ROWS);
 		PlaceDetached(canvas);
@@ -2434,7 +2707,7 @@ namespace camera
 		if (moved) {
 			panel.x = Place(panel_x, canvas.width - width);
 			panel.y = Place(panel_y, canvas.height - height);
-		} else if (!pieces.empty() && pieces.front().what == Piece::BLOCK) {
+		} else if (pieces.size() == 1 && pieces.front().what == Piece::BLOCK) {
 			const auto& block = pieces.front().area;
 			if (!moving_buttons && Overlap(panel, block))
 				panel.y = block.y + block.height / 2 > canvas.height / 2 ? GAP : canvas.height - height - GAP;
@@ -2462,7 +2735,7 @@ namespace camera
 			canvas.Fill(title, BUTTON);
 		canvas.Fill({ panel.x, panel.y, panel.width, 2 }, ACCENT);
 		const int left = panel.x + GAP, inside = width - 2 * GAP;
-		const int list_end = panel.y + height - footer(OwnButtons(tab, page));
+		const int list_end = panel.y + height - footer(tab, page);
 		DrawTabs(canvas, { left, panel.y + GAP, inside, row_height });
 
 		Area list{ left, panel.y + header, inside, list_end - panel.y - header };
@@ -2480,10 +2753,8 @@ namespace camera
 		if (ShowsDemos() && !shows_results) {
 			DrawHeadings(canvas, { list.x, list.y, list.width, row_height });
 			list.y += row_height;
-			// The timeline is below the list.
-			list.height -= 2 * row_height + GAP;
+			list.height -= row_height;
 		} else {
-			timeline = {};
 			headings.clear();
 		}
 		if (shows_results) {
@@ -2495,9 +2766,8 @@ namespace camera
 			setting_list.area = { list.x, list.y, list.width, setting_list.rows * row_height };
 			DrawSettings(canvas);
 		}
-		if (ShowsDemos() && !shows_results)
-			DrawTimeline(canvas, { left, list_end - row_height, inside, row_height });
 		buttons.clear();
+		timeline = {};
 		DrawButtons(canvas, { left, list_end + GAP, inside, 0 });
 		const int detach_width = DrawDetach(canvas, left + inside, panel.y + height - GAP - line);
 
@@ -2514,7 +2784,7 @@ namespace camera
 			const int shown = dragged >= 0 ? dragged : over != rows.end() ? over->setting : setting;
 			const bool help = message.empty() && shown < static_cast<int>(settings.size());
 			const bool on_folder = shows_results && !results.empty() && results[found].what == Result::FOLDER;
-			const auto text = on_folder ? "Enter or a click opens or closes this folder, and Esc ends the search."
+			const auto text = ordering ? message : on_folder ? "Enter or a click opens or closes this folder, and Esc ends the search."
 				: shows_results ? "Enter or a click shows where it is, and Esc ends the search."
 				: searching ? "Type the name of a feature, an option or a key" + std::string(ShowsDemos() ? ", or of a demo." : ".")
 				: !Active() && message.empty() ? "Hold " + KeyName(PointerKey()) + " to use the menu. A right click then keeps the pointer."
@@ -2524,6 +2794,7 @@ namespace camera
 		mouse_x = real_x;
 		mouse_y = real_y;
 		DrawDetached(canvas);
+		DrawHelp(canvas);
 		if (Active())
 			DrawPointer(canvas);
 	}

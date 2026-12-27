@@ -99,6 +99,7 @@ namespace camera
 				if (!MenuSharesKeys())
 					CloseMenu();
 				// A new map or a loaded save, where the player has to be able to move.
+				freecam::Remove();
 				control::enabled = false;
 			}
 			next_HUD_VidInit();
@@ -246,11 +247,10 @@ namespace camera
 				&& cvar(cvars.buttons_transparency, "bxt_camera_buttons_transparency", "40")
 				&& cvar(cvars.buttons_layout, "bxt_camera_buttons_layout", "0")
 				&& cvar(cvars.buttons_columns, "bxt_camera_buttons_columns", "4")
-				&& cvar(cvars.buttons_place, "bxt_camera_buttons_place", "3")
-				&& cvar(cvars.buttons_spots, "bxt_camera_buttons_spots", "")
+				&& cvar(cvars.buttons_order, "bxt_camera_buttons_order", "")
 				&& cvar(cvars.controls_position, "bxt_camera_controls_position", "")
 				&& cvar(cvars.controls_columns, "bxt_camera_controls_columns", "4")
-				&& cvar(cvars.controls_place, "bxt_camera_controls_place", "7")
+				&& cvar(cvars.demos_position, "bxt_camera_demos_position", "")
 				&& cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 				&& cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 				&& cvar(cvars.record_sound, "bxt_camera_record_sound", "1")

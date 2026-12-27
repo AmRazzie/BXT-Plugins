@@ -10,8 +10,6 @@ namespace camera
 {
 	namespace
 	{
-		constexpr int DIGITS = 4;
-
 		// The pixels between them, or less than 0 if they overlap.
 		int Between(int a, int a_size, int b, int b_size)
 		{
@@ -68,39 +66,29 @@ namespace camera
 		return static_cast<int>(std::lround(std::min(std::max(part, 0.0f), 1.0f) * room));
 	}
 
-	std::map<std::string, Spot> ReadSpots(const std::string& text)
+	std::map<std::string, std::vector<std::string>> ReadOrders(const std::string& text)
 	{
-		std::map<std::string, Spot> spots;
+		std::map<std::string, std::vector<std::string>> orders;
 		std::istringstream stream(text);
 		for (std::string word; stream >> word;) {
 			const auto split = word.find('=');
-			if (split == std::string::npos || split == 0)
+			if (split == std::string::npos)
 				continue;
-			auto value = word.substr(split + 1);
-			Spot spot;
-			const std::string hidden = "hidden";
-			if (value.size() >= hidden.size() && value.compare(value.size() - hidden.size(), hidden.size(), hidden) == 0) {
-				spot.hidden = true;
-				value.erase(value.size() - hidden.size());
-			}
-			std::replace(value.begin(), value.end(), ',', ' ');
-			spot.placed = ReadPosition(value, spot.x, spot.y);
-			if (spot.placed || spot.hidden)
-				spots[word.substr(0, split)] = spot;
+			auto& names = orders[word.substr(0, split)];
+			std::istringstream list(word.substr(split + 1));
+			for (std::string name; std::getline(list, name, ',');)
+				names.push_back(name);
 		}
-		return spots;
+		return orders;
 	}
 
-	std::string SpotsText(const std::map<std::string, Spot>& spots)
+	std::string OrdersText(const std::map<std::string, std::vector<std::string>>& orders)
 	{
 		std::string text;
-		for (const auto& named : spots) {
-			const auto& spot = named.second;
-			if (!spot.placed && !spot.hidden)
-				continue;
-			auto position = spot.placed ? PositionText(spot.x, spot.y, DIGITS) : "";
-			std::replace(position.begin(), position.end(), ' ', ',');
-			text += (text.empty() ? "" : " ") + named.first + "=" + position + (spot.placed && spot.hidden ? "," : "") + (spot.hidden ? "hidden" : "");
+		for (const auto& order : orders) {
+			text += (text.empty() ? "" : " ") + order.first + "=";
+			for (size_t i = 0; i < order.second.size(); ++i)
+				text += (i ? "," : "") + order.second[i];
 		}
 		return text;
 	}

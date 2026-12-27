@@ -26,6 +26,8 @@ namespace camera
 		void RunInGame(MenuAction action);
 		std::string ChooseLayout(ButtonLayout layout);
 		std::string ResetPositions();
+		std::string EditOrder();
+		void Tell(const std::string& text);
 
 		const char* const DEMO_UNUSED[] = { "+forward", "+back", "+moveleft", "+moveright", "+left", "+right", "+jump", "+duck", "+speed",
 			"+attack", "+attack2", "+use", "+reload" };
@@ -81,6 +83,7 @@ namespace camera
 					setting.columns = row.columns;
 					setting.folder = row.folder;
 					setting.help = row.help;
+					setting.plays = row.plays;
 					if (setting.slider) {
 						setting.value = row.cvar ? api->cvar_float(plugin, row.cvar) : row.number;
 						setting.text = NumberText(setting.value);
@@ -126,6 +129,16 @@ namespace camera
 			int ShowDemo(const std::string& name) override
 			{
 				return camera::ShowDemo(name);
+			}
+
+			void ReadDemos() override
+			{
+				camera::ReadDemos();
+			}
+
+			bool IsOn(MenuAction action) override
+			{
+				return Part(action).IsOn(action);
 			}
 
 			bool Enabled(MenuAction action) override
@@ -225,19 +238,29 @@ namespace camera
 				SetNumber(controls ? cvars.controls_columns : cvars.buttons_columns, static_cast<float>(columns));
 			}
 
-			int FixedPlace(bool controls) override
+			std::string ButtonOrder() override
 			{
-				return static_cast<int>(Number(controls ? cvars.controls_place : cvars.buttons_place, 0, 8));
+				return camera::Text(cvars.buttons_order);
 			}
 
-			std::string Spots() override
+			void SetButtonOrder(const std::string& order) override
 			{
-				return camera::Text(cvars.buttons_spots);
+				api->cvar_set(plugin, cvars.buttons_order, order.c_str());
 			}
 
-			void SetSpots(const std::string& spots) override
+			std::string DemosPosition() override
 			{
-				api->cvar_set(plugin, cvars.buttons_spots, spots.c_str());
+				return camera::Text(cvars.demos_position);
+			}
+
+			void SetDemosPosition(const std::string& position) override
+			{
+				api->cvar_set(plugin, cvars.demos_position, position.c_str());
+			}
+
+			void Tell(const std::string& text) override
+			{
+				camera::Tell(text);
 			}
 
 			float MenuTransparency() override
@@ -373,37 +396,23 @@ namespace camera
 				std::vector<Row> rows = { position, speed, menu, buttons };
 
 				const auto layout = static_cast<ButtonLayout>(static_cast<int>(Number(cvars.buttons_layout, 0, LAYOUT_COUNT - 1)));
-				Row layouts{ "Detached buttons", nullptr, 0, 0, 1, { "One block", "Groups that snap", "Every button alone", "Fixed places" }, static_cast<int>(layout), [](int value) {
+				Row layouts{ "Detached buttons", nullptr, 0, 0, 1, { "One block", "Groups that snap" }, static_cast<int>(layout), [](int value) {
 					return ChooseLayout(static_cast<ButtonLayout>(value));
 				} };
-				const char* const layout_help[] = {
-					"All buttons are together. Drag them where you want them.",
-					"The buttons of the tab and the controls for every tab. Drag each group, and it snaps to edges and the other one.",
-					"\"Edit layout\" on the screen lets you move and hide every button.",
-					"The same groups, at the places that you choose below.",
-				};
-				layouts.help = layout_help[static_cast<int>(layout)];
+				layouts.help = layout == ButtonLayout::BLOCK ? "All buttons are together. Drag them where you want them."
+					: "The buttons of the tab and the controls for every tab. Drag each group, and it snaps to edges and the other ones.";
 				rows.push_back(layouts);
-				const auto place = [](const char* name, bxt_cvar* cvar) {
-					return Row{ name, cvar, 0, 8, 1, { "Top left", "Top center", "Top right", "Left", "Center", "Right", "Bottom left", "Bottom center", "Bottom right" },
-						static_cast<int>(Number(cvar, 0, 8)), [cvar](int value) {
-							SetNumber(cvar, static_cast<float>(value));
-							return std::string();
-						} };
-				};
-				if (layout == ButtonLayout::FIXED) {
-					rows.push_back(place("Buttons of the tab", cvars.buttons_place));
-					rows.push_back(place("Controls", cvars.controls_place));
-					rows.back().help = "The buttons that every tab has, such as \"Fly it\". If there's no room, they're next to the other ones.";
-				}
-				if (layout == ButtonLayout::FIXED || layout == ButtonLayout::GROUPS) {
+				if (layout == ButtonLayout::GROUPS) {
 					rows.push_back({ "Tab, in a row", cvars.buttons_columns, 1, 12, 1 });
 					rows.back().help = "How many buttons of the tab are next to each other, if there's room.";
-					rows.push_back({ "Controls, in a row", cvars.controls_columns, 1, 8, 1 });
+					rows.push_back({ "Controls, in a row", cvars.controls_columns, 1, 6, 1 });
 					rows.back().help = "The same for the buttons that every tab has.";
 				}
-				Row reset{ "Positions of buttons", nullptr, 0, 0, 1, { "Reset" }, 0, [](int) { return ResetPositions(); } };
-				reset.help = "Moves the detached buttons back to where they were at first, and shows the hidden ones.";
+				Row order{ "Order of buttons", nullptr, 0, 0, 1, { "Edit order" }, 0, [](int) { return EditOrder(); } };
+				order.help = "Lets you drag the buttons into another order, in the menu and on the screen.";
+				rows.push_back(order);
+				Row reset{ "Places of buttons", nullptr, 0, 0, 1, { "Reset" }, 0, [](int) { return ResetPositions(); } };
+				reset.help = "The buttons get their first order again, and the detached ones go back to where they were at first.";
 				rows.push_back(reset);
 				return rows;
 			}
@@ -422,6 +431,11 @@ namespace camera
 		std::string ResetPositions()
 		{
 			return menu.ResetPositions();
+		}
+
+		std::string EditOrder()
+		{
+			return menu.EditOrder();
 		}
 
 		int pointer_key = 0; // The player holds it to use the menu, or a right click kept the pointer after that.
@@ -459,6 +473,12 @@ namespace camera
 		{
 			notice = text;
 			notice_time = Now();
+		}
+
+		void Tell(const std::string& text)
+		{
+			ShowNotice(text);
+			Print(text);
 		}
 
 		struct GameCanvas : Canvas
@@ -636,6 +656,9 @@ namespace camera
 				taken.insert(key);
 				return true;
 			}
+			// The system repeats a key that's still held after the menu is done with it, such as Esc for removing a key.
+			if (!ForMenu(key) && taken.count(key))
+				return true;
 			if (!ForMenu(key) || ConsoleOpen()) {
 				last = key;
 				last_time = Now();
@@ -696,6 +719,11 @@ namespace camera
 			// The distance of a camera that moves behind something, and the zoom of others.
 			bool Scroll(int direction)
 			{
+				if (freecam::Flies()) {
+					RunCommand(direction > 0 ? ZoomInCommand : ZoomOutCommand);
+					ShowNotice("Field of view: " + NumberText(freecam::camera->fov));
+					return true;
+				}
 				const auto placed = Selected();
 				if (!placed || !Enabled(cvars.show))
 					return false;
@@ -724,11 +752,12 @@ namespace camera
 				pointer_stays = true;
 				return true;
 			}
-			if (key == K_MOUSE1 && !open && MenuHasMouse()) {
+			const bool wheel = key == K_MWHEELUP || key == K_MWHEELDOWN;
+			if ((key == K_MOUSE1 || (wheel && menu.PointsAtDemos())) && !open && MenuHasMouse()) {
 				menu.KeyDown(key, false);
 				return true;
 			}
-			if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && ScrollKeyHeld() && Scroll(key == K_MWHEELUP ? 1 : -1))
+			if (wheel && ScrollKeyHeld() && Scroll(key == K_MWHEELUP ? 1 : -1))
 				return true;
 			const std::string bound = binding ? binding : "";
 			if ((!open && !all && !detached) || (shares && !pointer_key) || (shares ? IsForWalking(bound) : IsForPlayer(bound))
@@ -761,6 +790,10 @@ namespace camera
 				text = menu.Detach();
 			} else if (action == MenuAction::DETACH_CONTROLS) {
 				text = menu.DetachControls();
+			} else if (action == MenuAction::DETACH_DEMOS) {
+				text = menu.DetachDemos();
+			} else if (action >= MenuAction::PLAY && menu.DemosDetached()) {
+				text = menu.RunDemo(action);
 			} else if (action == MenuAction::OPTIONS || action == MenuAction::SEARCH || action == MenuAction::AUTO || action == MenuAction::PLAY || (action == MenuAction::PLAY_FOLDER && !stops)
 				|| ((action == MenuAction::ADD || action == MenuAction::RENAME) && menu_actions.Enabled(action))) {
 				if (OpenMenu())
@@ -770,12 +803,11 @@ namespace camera
 			} else if (!menu_actions.Enabled(action)) {
 				text = Selected() ? "The path of this camera needs more points for that." : "There's no camera on this map.";
 			} else {
-				text = action == MenuAction::CONTROL ? RunCommand(ControlCommand) : menu_actions.Run(action);
+				text = action == MenuAction::CONTROL ? RunCommand(ControlCommand)
+					: action == MenuAction::FREECAM ? RunCommand(freecam::Command) : menu_actions.Run(action);
 			}
-			if (text.empty())
-				return;
-			ShowNotice(text);
-			Print(text);
+			if (!text.empty())
+				Tell(text);
 		}
 	}
 
@@ -789,7 +821,7 @@ namespace camera
 		void OpenTab(MenuTab tab)
 		{
 			// The detached buttons only change their tab, and the whole menu needs the key for the pointer.
-			const bool buttons = !menu.IsOpen() && tab != MenuTab::OPTIONS && menu.TabDetached() && menu.HasPointerKey() && !pointer_key
+			const bool buttons = !menu.IsOpen() && (tab == MenuTab::CAMERAS || tab == MenuTab::PATH) && menu.TabDetached() && menu.HasPointerKey() && !pointer_key
 				&& !Enabled(cvars.hide_hud);
 			if (buttons)
 				menu.ShowTab(tab);
