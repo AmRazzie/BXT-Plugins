@@ -1,0 +1,6 @@
+{
+	"version": "1.0",
+	"author": "BunnymodXT-Plugin",
+	"description": "Counts how often the game asks for the player's movement, and offers the number to other plugins.",
+	"api": 5
+}

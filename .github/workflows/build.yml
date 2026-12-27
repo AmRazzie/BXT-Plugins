@@ -14,7 +14,14 @@ jobs:
     - uses: actions/checkout@v6
     - run: cmake -B build -A Win32
     - run: cmake --build build --config Release -j $env:NUMBER_OF_PROCESSORS
-    - run: ctest --test-dir build -C Release --output-on-failure
+    # The camera can make videos with this program, which players download on their own.
+    - name: Get ffmpeg for the tests
+      run: |
+        curl.exe -sSLo ffmpeg.zip https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip
+        if ((Get-FileHash ffmpeg.zip).Hash -ne "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd") { throw "Another file" }
+        7z e ffmpeg.zip -offmpeg ffmpeg.exe -r
+        echo "BXT_FFMPEG=$pwd\ffmpeg\ffmpeg.exe" >> $env:GITHUB_ENV
+    - run: ctest --test-dir build -C Release -V
     - uses: actions/upload-artifact@v7
       with:
         name: all-plugins-Windows

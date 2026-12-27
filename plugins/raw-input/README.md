@@ -2,7 +2,7 @@
 
 Turns your view with the mouse's own movement, without the acceleration and pointer speed of Windows, like RInput does. Unlike with RInput, the cursor keeps working in menus.
 
-Copy this folder to `bxt_plugins` next to `BunnymodXT-Plugin.dll` and run `bxt_plugins_enable 1`. It works with `sv_cheats 0`, needs a Bunnymod XT library with plugin API 3, and is only for Windows.
+Copy this folder to `bxt_plugins` next to `BunnymodXT-Plugin.dll` and run `bxt_plugins_enable 1`, and then `bxt_plugins_load raw-input`. You only need to do this once. It works with `sv_cheats 0`, needs a Bunnymod XT library with plugin API 3, and is only for Windows.
 
 **Don't use it together with RInput.** If RInput is running, the plugin says so in the console and does nothing.
 
