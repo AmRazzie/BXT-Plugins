@@ -69,6 +69,8 @@ These need a key, because the menu doesn't work while the console is open.
   - **Hide HUD** hides [the HUD](#hiding-the-hud).
 - **Options** has a list of pages on the left. The key O opens it from every tab, and goes back again.
 - The page **Keys** in the options has the keys of all buttons.
+- **Detach** takes the buttons [out of the menu](#detached-buttons).
+- **Transparency** and **Buttons transparency** on the page **Menu** choose how much you see through the menu and through the detached buttons.
 - To change a key, click its row and press the new key. If another button has that key, the two are swapped. A button that's on more than one tab has the same key everywhere. The first rows are for the keys that open the menu, and the last one brings back the normal keys.
 - To remove a key, click its row and hold Esc for a moment. A short press on Esc keeps the key.
 - **These keys work**, in the first row, chooses if the keys also work [while the menu is closed](#the-keys-in-the-game).
@@ -78,7 +80,21 @@ These need a key, because the menu doesn't work while the console is open.
 | `bxt_camera_menu_speed` | `1` | Speed of the mouse pointer in the menu. |
 | `bxt_camera_game_keys` | `0` | `1` makes the keys of the menu also work while it's closed. |
 | `bxt_camera_menu_keys` | | The buttons whose keys were changed in the menu, such as `add=A place=F3`. `NONE` is for a button without a key. |
+| `bxt_camera_menu_transparency` | `10` | How much you see through the menu, in percent. |
+| `bxt_camera_buttons_transparency` | `40` | The same for the detached buttons. |
+| `bxt_camera_buttons_position` | | Where the detached buttons are, as a part of the screen, such as `0.5 1`. With nothing, they're in the menu. |
 | `bxt_camera_menu_position` | | Where you moved the menu, as a part of the screen, such as `0.5 1`. Nothing puts it next to the camera's picture. |
+
+### Detached buttons
+
+**Detach** in the lower right corner of the menu moves all buttons to their own place, which stays on the screen while the menu is closed. **Attach** puts them back.
+
+- Drag them by the free space next to the tabs. They have their own tabs for cameras, paths and demos.
+- Their keys work in the game, also if **These keys work** is only on for the menu. Keys for moving, shooting and other commands that start with `+` stay as they are, so buttons with such a key don't show it.
+- To click them in the game, choose a key for **Hold for pointer** on the page **Keys**. While you hold that key, your mouse moves the pointer and doesn't turn you, and you can still walk.
+- Buttons that need a list or a name open the menu, for example **New camera** and **Play**.
+- **Hide HUD** also hides the buttons, and its key brings them back. They're never in the videos of the camera.
+- **Plugin settings** in the Presets plugin also saves where they are.
 
 ### The keys in the game
 

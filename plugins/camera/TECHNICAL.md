@@ -193,6 +193,8 @@ The pointer of the menu uses the same trick. The game's own function turns somet
 
 `Key_Event` gives the keys to the menu instead of the engine while the menu is open and the console isn't. The key that was pressed right before `bxt_camera_menu` ran also closes it, so the plugin doesn't need to know the binds. Choosing another key for the menu runs the normal `bind` command.
 
+The detached buttons are drawn by the same code while the menu is closed. While the player holds the key for the pointer, only the mouse goes to them, so the keys for walking still get to the game.
+
 ## Following
 
 The camera's position is calculated right before its view is drawn, in the second call of `V_CalcRefdef`. At that time the player and all entities are already where they are in this frame, also in a demo, so the camera is never a frame behind them.

@@ -64,6 +64,8 @@ namespace camera
 		// The tab for options only has these, with a list of them at the side.
 		CAMERA_OPTIONS, NEW_CAMERA_OPTIONS, PATH_OPTIONS, DEMO_OPTIONS, MENU_OPTIONS, KEYS };
 	enum class MenuAction { NONE, TAB, OPTIONS, CLOSE,
+		DETACH, // Moves the buttons out of the menu, or back.
+		POINTER, // For its key, which the player holds in the game to click the detached buttons.
 		SETTINGS, // Back to the main page.
 		// For cameras.
 		ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT, AUTO, MOMENT,
@@ -116,6 +118,16 @@ namespace camera
 		// Where the player moved the menu: two numbers from 0 to 1, or an empty text.
 		virtual std::string Position() = 0;
 		virtual void SetPosition(const std::string& position) = 0;
+		// The same for the detached buttons. With an empty text, they're in the menu.
+		virtual std::string ButtonsPosition() = 0;
+		virtual void SetButtonsPosition(const std::string& position) = 0;
+		// Of the background, from 0 to 1.
+		virtual float MenuTransparency() = 0;
+		virtual float ButtonsTransparency() = 0;
+		// The names of keys that don't work for the buttons in the game, because the player moves or shoots with them.
+		virtual std::vector<std::string> PlayerKeys() = 0;
+		// For a click on a detached button while the menu is closed. It can open the menu.
+		virtual void RunInGame(MenuAction action) = 0;
 		// In real seconds.
 		virtual double Time() = 0;
 	};
@@ -139,15 +151,27 @@ namespace camera
 		// What a key does while the menu is closed.
 		MenuAction GameAction(int key, bool demo);
 		bool IsScrollKey(int key);
+		// The detached buttons stay on the screen while the menu is closed.
+		bool Detached();
+		// Returns what to tell the player.
+		std::string Detach();
+		// Where the buttons were in the last frame, or an empty area if they aren't detached.
+		Area Buttons() const { return detached ? buttons_area : Area(); }
+		// What a key does there while the menu is closed. The other keys are for GameAction().
+		MenuAction DetachedAction(int key, bool demo);
+		bool IsPointerKey(int key);
+		// While the menu is closed, the mouse is for the detached buttons.
+		void Point(bool on);
 		bool IsOpen() const { return open; }
 		// All keys are for a name now, or for choosing a key.
 		bool Typing() const { return typing || changed_key >= 0; }
 		// Also if the player holds something with the mouse.
-		bool Busy() const { return Typing() || dragged >= 0 || moving || scrolled; }
+		bool Busy() const { return Typing() || dragged >= 0 || moving || moving_buttons || scrolled; }
 
 		void KeyDown(int key, bool shift);
 		void KeyUp(int key);
 		void MoveMouse(float x, float y);
+		// While the menu is closed, this only draws the detached buttons.
 		// It stays away from the camera's picture if there's room.
 		void Draw(Canvas& canvas, const Area* picture);
 
@@ -178,7 +202,9 @@ namespace camera
 		bool Enabled(MenuAction action);
 		void Run(MenuAction action);
 		void Refresh();
+		void ReadButtonsPosition();
 		void ReadKeys();
+		int Key(MenuTab tab, MenuAction action) const;
 		void ChangeKey(int key);
 		void RemoveKey();
 		// Actions that have this key get the old one. Returns the button that has no key after that, if there is one.
@@ -188,7 +214,7 @@ namespace camera
 		std::string OpenKeyName(MenuTab tab);
 		void ShowPage(MenuPage page);
 		// The one with the demos doesn't have values, and clicks start or open something.
-		bool ShowsDemos() const { return tab == MenuTab::DEMOS; }
+		bool ShowsDemos() const { return open && tab == MenuTab::DEMOS; }
 		// What the list at the side has: the cameras, or the pages of the tab for options.
 		std::vector<std::string> Names() const;
 		int SelectedName() const;
@@ -201,8 +227,11 @@ namespace camera
 		// To where the pointer is.
 		void Drag();
 		void MovePanel();
+		void MoveButtons();
 		void MoveBar();
 		void Click();
+		// Returns false if the pointer isn't there.
+		bool ClickDetached();
 		void Wheel(int direction);
 		void DrawTabs(Canvas& canvas, const Area& area);
 		void DrawBar(Canvas& canvas, List& list);
@@ -212,8 +241,16 @@ namespace camera
 		// A click on one sorts the list.
 		void DrawHeadings(Canvas& canvas, const Area& area);
 		void DrawSettings(Canvas& canvas);
+		// The tab for options has no buttons of its own, so the detached ones are still those of the tab before it.
+		MenuTab ButtonTab() const { return tab == MenuTab::OPTIONS ? tab_before_options : tab; }
+		std::vector<MenuAction> ShownButtons() const;
 		void DrawButton(Canvas& canvas, MenuAction action, const Area& place);
 		void DrawButtons(Canvas& canvas, const Area& area);
+		// For moving the buttons out of the menu or back.
+		void DrawDetach(Canvas& canvas, const Area& place);
+		int ButtonsWidth(Canvas& canvas) const;
+		void PlaceDetached(Canvas& canvas);
+		void DrawDetached(Canvas& canvas);
 		std::string ButtonText(MenuAction action);
 		std::string ButtonKey(MenuAction action) const;
 		// The time in the demo where the pointer is.
@@ -252,7 +289,9 @@ namespace camera
 		std::string typed, message;
 		bool moved = false; // The player chose where the menu is, as a part of the room on the screen.
 		float panel_x = 0, panel_y = 0;
-		bool moving = false; // They do that now, and this is where the pointer holds it.
+		bool detached = false; // The buttons have their own place, also as a part of the room.
+		float buttons_x = -1, buttons_y = -1; // Less than 0 if they never had one.
+		bool moving = false, moving_buttons = false; // They do that now, and this is where the pointer holds it.
 		float hold_x = 0, hold_y = 0;
 		bool seeking = false; // The mouse button is down on the timeline. The demo moves when it's up.
 		List* scrolled = nullptr; // The one whose bar moves with the pointer.
@@ -264,6 +303,9 @@ namespace camera
 		Timeline timeline;
 		Area timeline_area, timeline_track;
 		Area panel, title, close, tabs[TAB_COUNT];
+		Area buttons_area, detach, button_tabs[TAB_COUNT];
+		std::vector<std::string> player_keys; // Only while the menu is closed.
+		bool pointing = false; // With the detached buttons, while the menu is closed.
 		int row_height = 1;
 		int screen_width = 0, screen_height = 0;
 		float mouse_x = -1, mouse_y = -1;

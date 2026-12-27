@@ -1,6 +1,7 @@
 #include "game_menu.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <iterator>
 #include <map>
@@ -21,6 +22,21 @@ namespace camera
 		const char* const OPEN_COMMANDS[TAB_COUNT] = { "bxt_camera_menu", "bxt_camera_path_menu", "bxt_camera_demo_menu", "bxt_camera_options_menu" };
 		int opened_with = 0; // The key that opened the menu.
 		std::string new_open_keys[TAB_COUNT]; // Chosen in the menu for that.
+
+		void RunInGame(MenuAction action);
+
+		const char* const DEMO_UNUSED[] = { "+forward", "+back", "+moveleft", "+moveright", "+left", "+right", "+jump", "+duck", "+speed",
+			"+attack", "+attack2", "+use", "+reload" };
+
+		// The player moves or shoots with this. While a demo plays, these commands do nothing, except for flying a camera.
+		bool IsForPlayer(const std::string& binding)
+		{
+			if (binding.empty() || binding[0] != '+')
+				return false;
+			if (!game->PlayingDemo() || control::enabled)
+				return true;
+			return std::find(std::begin(DEMO_UNUSED), std::end(DEMO_UNUSED), binding) == std::end(DEMO_UNUSED);
+		}
 
 		// What the menu shows and does. Most of it are the commands, whose answers it also shows.
 		class GameMenuActions : public MenuActions
@@ -149,6 +165,49 @@ namespace camera
 				api->cvar_set(plugin, cvars.menu_position, position.c_str());
 			}
 
+			std::string ButtonsPosition() override
+			{
+				return camera::Text(cvars.buttons_position);
+			}
+
+			void SetButtonsPosition(const std::string& position) override
+			{
+				api->cvar_set(plugin, cvars.buttons_position, position.c_str());
+			}
+
+			float MenuTransparency() override
+			{
+				return Number(cvars.menu_transparency, 0, 100) / 100;
+			}
+
+			float ButtonsTransparency() override
+			{
+				return Number(cvars.buttons_transparency, 0, 100) / 100;
+			}
+
+			std::vector<std::string> PlayerKeys() override
+			{
+				std::vector<std::string> commands(std::begin(DEMO_UNUSED), std::end(DEMO_UNUSED));
+				for (const auto other : { "+strafe", "+klook", "+mlook", "+jlook", "+showscores", "+voicerecord", "+commandmenu", "+graph" })
+					commands.push_back(other);
+				std::vector<std::string> keys;
+				const auto client = game->Client();
+				for (const auto& command : commands) {
+					const auto key = client && IsForPlayer(command) ? client->Key_LookupBinding(command.c_str()) : nullptr;
+					if (!key || !*key)
+						continue;
+					keys.push_back(key);
+					for (auto& letter : keys.back())
+						letter = static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));
+				}
+				return keys;
+			}
+
+			void RunInGame(MenuAction action) override
+			{
+				camera::RunInGame(action);
+			}
+
 			void SetKeys(const std::string& keys) override
 			{
 				api->cvar_set(plugin, cvars.menu_keys, keys.c_str());
@@ -241,7 +300,11 @@ namespace camera
 				position.help = "Automatic is next to the camera's picture. Drag the top of the menu to move it.";
 				Row speed{ "Pointer speed", cvars.menu_speed, 0.1f, 5, 0.1f };
 				speed.help = "How fast the mouse moves the pointer in the menu.";
-				return { position, speed };
+				Row menu{ "Transparency", cvars.menu_transparency, 0, 100, 5 };
+				menu.help = "How much you see through the menu, in percent. The text stays as it is.";
+				Row buttons{ "Buttons transparency", cvars.buttons_transparency, 0, 100, 5 };
+				buttons.help = "The same for the buttons, while they're detached from the menu.";
+				return { position, speed, menu, buttons };
 			}
 		};
 
@@ -249,6 +312,7 @@ namespace camera
 		Menu menu(menu_actions);
 		int menu_frames = 0; // Since the menu was drawn.
 		int menu_uses = 0;
+		int pointer_key = 0; // The player holds it to click the detached buttons.
 		// What a key did while the menu was closed.
 		std::string notice;
 		double notice_time = -100;
@@ -327,6 +391,11 @@ namespace camera
 		return menu.IsOpen() && menu.Busy();
 	}
 
+	bool MenuHasMouse()
+	{
+		return menu.IsOpen() || (pointer_key && menu.Detached() && !Enabled(cvars.hide_hud));
+	}
+
 	int MenuUses()
 	{
 		return menu_uses;
@@ -392,13 +461,22 @@ namespace camera
 				menu.KeyDown(key, shift);
 		}
 
+		void Release(int key)
+		{
+			menu.KeyUp(key);
+			pressed.erase(key);
+			if (key != pointer_key)
+				return;
+			pointer_key = 0;
+			menu.Point(false);
+		}
+
 		bool Take(int key, int down)
 		{
 			if (key == K_SHIFT)
 				shift = down != 0;
 			if (!down) {
-				menu.KeyUp(key);
-				pressed.erase(key);
+				Release(key);
 				return taken.erase(key) != 0;
 			}
 			if (!MenuOpen() || ConsoleOpen()) {
@@ -472,54 +550,66 @@ namespace camera
 				return true;
 			}
 
-			// A key for moving or shooting. While a demo plays, these do nothing, except for flying a camera.
-			bool IsForPlayer(const std::string& binding)
-			{
-				if (binding.empty() || binding[0] != '+')
-					return false;
-				if (!game->PlayingDemo() || control::enabled)
-					return true;
-				const char* const unused[] = { "+forward", "+back", "+moveleft", "+moveright", "+left", "+right", "+jump", "+duck", "+speed",
-					"+attack", "+attack2", "+use", "+reload" };
-				return std::find(std::begin(unused), std::end(unused), binding) == std::end(unused);
-			}
-
-			void RunInGame(MenuAction action)
-			{
-				const bool needs_menu = action == MenuAction::ADD || action == MenuAction::AUTO || action == MenuAction::RENAME || action == MenuAction::OPTIONS;
-				std::string text;
-				if (action != MenuAction::OPTIONS && action != MenuAction::AUTO && !menu_actions.Enabled(action)) {
-					text = Selected() ? "The path of this camera needs more points for that." : "There's no camera on this map.";
-				} else if (needs_menu) {
-					if (OpenMenu())
-						menu.OpenFor(action);
-					// Another press is for the menu.
-					opened_with = 0;
-				} else {
-					text = action == MenuAction::CONTROL ? RunCommand(ControlCommand) : menu_actions.Run(action);
-				}
-				if (text.empty())
-					return;
-				ShowNotice(text);
-				Print(text);
-			}
 		}
 
 		bool PressInGame(int key, const char* binding)
 		{
 			if (MenuOpen() || Map().empty())
 				return false;
+			const bool detached = menu.Detached();
+			if (detached && !Enabled(cvars.hide_hud)) {
+				if (menu.IsPointerKey(key)) {
+					pointer_key = key;
+					control::mouse_started = false;
+					menu.Point(true);
+					return true;
+				}
+				if (key == K_MOUSE1 && pointer_key) {
+					menu.KeyDown(key, false);
+					return true;
+				}
+			}
 			if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && ScrollKeyHeld() && Scroll(key == K_MWHEELUP ? 1 : -1))
 				return true;
 			const std::string bound = binding ? binding : "";
-			if (!Enabled(cvars.game_keys) || IsForPlayer(bound)
+			const bool all = Enabled(cvars.game_keys);
+			if ((!all && !detached) || IsForPlayer(bound)
 				|| std::find(std::begin(OPEN_COMMANDS), std::end(OPEN_COMMANDS), bound) != std::end(OPEN_COMMANDS))
 				return false;
-			const auto action = menu.GameAction(key, game->PlayingDemo());
+			// The ones that the player sees come first. They also work without a HUD, for showing it again.
+			auto action = detached ? menu.DetachedAction(key, game->PlayingDemo()) : MenuAction::NONE;
+			if (action == MenuAction::NONE && all)
+				action = menu.GameAction(key, game->PlayingDemo());
 			if (action == MenuAction::NONE)
 				return false;
 			RunInGame(action);
 			return true;
+		}
+	}
+
+	namespace
+	{
+		void RunInGame(MenuAction action)
+		{
+			std::string text;
+			const bool stops = action == MenuAction::PLAY_FOLDER && menu_actions.Enabled(action);
+			if (action == MenuAction::DETACH) {
+				text = menu.Detach();
+			} else if (action == MenuAction::OPTIONS || action == MenuAction::AUTO || action == MenuAction::PLAY || (action == MenuAction::PLAY_FOLDER && !stops)
+				|| ((action == MenuAction::ADD || action == MenuAction::RENAME) && menu_actions.Enabled(action))) {
+				if (OpenMenu())
+					menu.OpenFor(action);
+				// Another press is for the menu.
+				opened_with = 0;
+			} else if (!menu_actions.Enabled(action)) {
+				text = Selected() ? "The path of this camera needs more points for that." : "There's no camera on this map.";
+			} else {
+				text = action == MenuAction::CONTROL ? RunCommand(ControlCommand) : menu_actions.Run(action);
+			}
+			if (text.empty())
+				return;
+			ShowNotice(text);
+			Print(text);
 		}
 	}
 
@@ -565,13 +655,26 @@ namespace camera
 	void DrawMenu(const bxt_screen& screen, const Area& picture)
 	{
 		menu_frames = 0;
+		GameCanvas canvas(screen);
 		if (!menu.IsOpen()) {
+			if (Enabled(cvars.hide_hud))
+				return;
+			menu.Draw(canvas, nullptr);
 			constexpr double NOTICE_SECONDS = 3;
-			if (Now() - notice_time < NOTICE_SECONDS && !Enabled(cvars.hide_hud))
-				api->draw_text(plugin, MARGIN, screen.height - 3 * MARGIN - 2 * screen.line_height, notice.c_str(), nullptr);
+			if (Now() - notice_time >= NOTICE_SECONDS)
+				return;
+			// Next to the detached buttons, if there are any.
+			const auto buttons = menu.Buttons();
+			int x = MARGIN, y = screen.height - 3 * MARGIN - 2 * screen.line_height;
+			if (buttons.height > 0) {
+				x = buttons.x;
+				y = buttons.y - screen.line_height - MARGIN / 2;
+				if (y < 0)
+					y = buttons.y + buttons.height + MARGIN / 2;
+			}
+			api->draw_text(plugin, x, y, notice.c_str(), nullptr);
 			return;
 		}
-		GameCanvas canvas(screen);
 		menu.Draw(canvas, picture.width > 0 ? &picture : nullptr);
 	}
 

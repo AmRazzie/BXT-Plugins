@@ -3520,6 +3520,15 @@ static void TestLists()
 		void SetOpenKey(MenuTab tab, const std::string& key) override { open_keys[static_cast<int>(tab)] = key; }
 		std::string Position() override { return "0 0"; }
 		void SetPosition(const std::string&) override {}
+		std::string buttons;
+		std::string ButtonsPosition() override { return buttons; }
+		void SetButtonsPosition(const std::string& position) override { buttons = position; }
+		float MenuTransparency() override { return 0; }
+		float ButtonsTransparency() override { return 0; }
+		std::vector<std::string> player_keys;
+		std::vector<std::string> PlayerKeys() override { return player_keys; }
+		MenuAction run = MenuAction::NONE;
+		void RunInGame(MenuAction action) override { run = action; }
 	} actions;
 	struct : Canvas
 	{
@@ -3663,7 +3672,7 @@ static void TestLists()
 		for (int i = 0; i < presses; ++i)
 			key(K_DOWNARROW);
 	};
-	row(15);
+	row(17);
 	key(K_ENTER);
 	CHECK(has("Press a key") && has("Hold Esc"));
 	key(K_ESCAPE);
@@ -3694,7 +3703,7 @@ static void TestLists()
 	// Taking the key of a button that's also on another tab. The one that has the old key there gets the new one.
 	actions.keys = "play_folder=Y";
 	key('o');
-	row(32);
+	row(34);
 	key(K_ENTER);
 	key('v');
 	CHECK(actions.keys == "path_play=V play_folder=Y record=G" && !has("no key"));
@@ -3749,6 +3758,79 @@ static void TestLists()
 	CHECK(has("Switch now") && has("Camera settings") && !has("Move it here"));
 	key('a');
 	CHECK(!has("Switch now") && has("New camera"));
+
+	// The buttons can leave the menu. They're at the bottom then, and the menu gets smaller and makes room for them.
+	CHECK(!menu.Detached() && menu.Buttons().height == 0 && has("Detach"));
+	point(600, 440);
+	key(K_MOUSE1);
+	CHECK(menu.Detached() && actions.buttons == "0.500 1.000" && has("Attach") && !has("Detach\n") && has("To click them there, choose a key"));
+	CHECK(menu.Buttons().x == 8 && menu.Buttons().y == 290 && menu.Buttons().height == 190);
+	key(K_TAB);
+	CHECK(menu.Tab() == MenuTab::PATH && has("New point") && !has("New camera"));
+	// Its tabs change the one of the menu, and the options keep the buttons of the tab before them.
+	point(30, 310);
+	key(K_MOUSE1);
+	CHECK(menu.Tab() == MenuTab::CAMERAS && has("New camera"));
+	key('o');
+	CHECK(menu.Tab() == MenuTab::OPTIONS && has("New camera") && has("Fly it"));
+	key('n');
+	CHECK(menu.Tab() == MenuTab::CAMERAS && has("Kind of the new camera") && has("Add this kind"));
+	menu.Close();
+	// Without the menu, only the buttons are there, and a click tells the game what to do.
+	draw();
+	CHECK(has("New camera") && has("Fly it") && !has("Settings of") && !has("Options") && !has("Add this kind"));
+	menu.KeyDown(K_MOUSE1, false);
+	CHECK(actions.run == MenuAction::NONE);
+	menu.Point(true);
+	point(30, 430);
+	key(K_MOUSE1);
+	CHECK(actions.run == MenuAction::CONTROL && !menu.IsOpen());
+	point(170, 310);
+	key(K_MOUSE1);
+	CHECK(has("Play folder") && has("Record demo") && !menu.IsOpen());
+	point(30, 340);
+	key(K_MOUSE1);
+	CHECK(actions.run == MenuAction::PLAY);
+	// Dragging it, and it stays on the screen.
+	point(300, 310);
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(0, -145);
+	draw();
+	CHECK(menu.Buttons().y == 145 && actions.buttons == "0.500 1.000");
+	menu.KeyUp(K_MOUSE1);
+	CHECK(actions.buttons == "0.500 0.500");
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(0, -1000);
+	// Letting go of the pointer's key also ends it.
+	menu.Point(false);
+	draw();
+	CHECK(menu.Buttons().y == 0 && actions.buttons == "0.500 0.000");
+	menu.MoveMouse(0, 1000);
+	draw();
+	CHECK(menu.Buttons().y == 0);
+	// Its keys work in the game, except for the ones that the player needs.
+	CHECK(menu.DetachedAction(K_ENTER, false) == MenuAction::PLAY && menu.DetachedAction('n', false) == MenuAction::NONE
+		&& menu.DetachedAction('f', false) == MenuAction::CONTROL && menu.DetachedAction(K_SPACE, false) == MenuAction::NONE
+		&& menu.DetachedAction(K_SPACE, true) == MenuAction::DEMO_PAUSE && menu.DetachedAction('b', true) == MenuAction::NONE);
+	CHECK(has("ENTER\n"));
+	actions.player_keys = { "ENTER" };
+	draw();
+	CHECK(!has("ENTER\n") && has("Play\n"));
+	actions.player_keys.clear();
+	// The keys for the pointer and for the buttons themselves.
+	actions.keys = "pointer=MOUSE3 detach=Y";
+	CHECK(menu.IsPointerKey(K_MOUSE1 + 2) && !menu.IsPointerKey('n') && menu.DetachedAction('y', false) == MenuAction::DETACH);
+	menu.Open();
+	draw();
+	key('y');
+	CHECK(!menu.Detached() && actions.buttons.empty() && has("The buttons are in the menu again.") && has("Detach\n"));
+	// They go back to their last place.
+	key('y');
+	CHECK(actions.buttons == "0.500 0.000" && has("Hold MOUSE3 there to click them."));
+	key('y');
+	menu.Close();
+	draw();
+	CHECK(canvas.drawn.empty());
 }
 
 static void TestMenu()
@@ -3931,7 +4013,7 @@ static void TestMenu()
 			key(K_DOWNARROW);
 		draw();
 	};
-	row(15);
+	row(17);
 	key(K_ENTER);
 	draw();
 	CHECK(drawn("Press a key"));
@@ -5245,7 +5327,7 @@ static void TestKinds(const std::filesystem::path& file)
 	Command("bxt_camera_menu");
 	key('n');
 	key('n');
-	CHECK(drawn("Settings of \"Third person 2\"") && drawn("Your mouse turns it while the menu is closed."));
+	CHECK(drawn("Settings of \"Third person 2\"") && drawn("Your mouse turns it while the"));
 	key('n');
 	key('5');
 	CHECK(drawn("New name: ") && drawn("Enter saves it as a kind"));
@@ -5271,6 +5353,68 @@ static void TestKinds(const std::filesystem::path& file)
 	CHECK(Printed("Your mouse turns it"));
 
 	cvars["bxt_camera_game_keys"] = "0";
+	RemoveCameras();
+	command("bxt_camera_add_kind", { "free camera" });
+
+	// The detached buttons stay without the menu, and their keys work in the game.
+	const float* const old_turn = game_turns_by;
+	float turn[2] = {};
+	usercmd_t cmd = {};
+	const auto point = [&](float x, float y) {
+		turn[0] = y * 0.02f * 3;
+		turn[1] = -x * 0.022f * 3;
+		game_turns_by = turn;
+		reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)])(0.01f, &cmd, 1);
+		game_turns_by = old_turn;
+	};
+	key('h');
+	CHECK(game_key == 'h' && !drawn("Fly it"));
+	cvars["bxt_camera_buttons_position"] = "0.5 1";
+	cvars["bxt_camera_menu_keys"] = "pointer=MOUSE3";
+	key('h');
+	CHECK(game_key == 0 && cvars["bxt_camera"] == "0" && drawn("Show picture") && !drawn("Settings of"));
+	key('h');
+	CHECK(cvars["bxt_camera"] == "1" && drawn("Hide picture"));
+	key('d');
+	CHECK(game_key == 'd');
+	key('y');
+	CHECK(game_key == 'y');
+	// Without the pointer, the mouse is for the game.
+	key(K_MOUSE1);
+	CHECK(game_key == K_MOUSE1);
+	const float yaw = fake.angles[1];
+	point(100, 0);
+	CHECK(fake.angles[1] != yaw);
+	fake.angles[1] = yaw;
+	key(K_MOUSE1 + 2, 1);
+	CHECK(game_key == 0);
+	point(-10, 0);
+	CHECK(fake.angles[1] == yaw && cmd.viewangles[1] == yaw);
+	// To the left end of the lowest row, where the button for pausing is, and then the one for the HUD.
+	point(-2000, 2000);
+	point(2000, 0);
+	point(-60, -20);
+	key(K_MOUSE1);
+	CHECK(game_key == 0 && cvars["bxt_camera_hide_hud"] == "1" && !drawn("Fly it"));
+	// The mouse is for the game again while they can't be seen, but the key brings them back.
+	point(100, 0);
+	CHECK(fake.angles[1] != yaw);
+	fake.angles[1] = yaw;
+	key('u');
+	CHECK(cvars["bxt_camera_hide_hud"] == "0" && drawn("Fly it"));
+	key(K_MOUSE1 + 2, 0);
+	point(100, 0);
+	CHECK(fake.angles[1] != yaw);
+	fake.angles[1] = yaw;
+	// This needs the menu.
+	key('n');
+	CHECK(drawn("Kind of the new camera") && drawn("Attach"));
+	key(K_ESCAPE);
+	CHECK(!drawn("Kind of the new camera") && drawn("Attach"));
+	cvars["bxt_camera_buttons_position"] = "";
+	cvars["bxt_camera_menu_keys"] = "";
+	key('h');
+	CHECK(game_key == 'h' && !drawn("Fly it"));
 	RemoveCameras();
 	std::filesystem::remove(file);
 }
