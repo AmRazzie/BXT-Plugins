@@ -550,6 +550,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	main_thread = std::this_thread::get_id();
 	own_folder = Folder();
 	plugins = std::make_unique<PluginFolder>(own_folder.parent_path());
+	first_frame = plugins_changed = true;
+	crash_is_new = false;
 
 	explain = api->cvar(plugin, "bxt_debug_explain", "1");
 	if (!explain || !api->command(plugin, "bxt_debug", Check, nullptr) || !api->command(plugin, "bxt_debug_report", WriteReport, nullptr)
