@@ -155,7 +155,7 @@ namespace camera
 				+ ", keys from the game: " + (ever_got_key ? "yes" : "no")
 				+ ", ground: " + std::to_string(player_ground.value) + " of " + std::to_string(player_ground.least) + " to "
 				+ std::to_string(player_ground.most) + ", feet: " + NumberText(player_feet)
-				+ "\n" + CrosshairStatus() + "\nSwitching: " + auto_switch::Status());
+				+ "\n" + CrosshairStatus() + "\nSwitching: " + auto_switch::Status() + "\nLast switches: " + auto_switch::LastSwitches());
 		}
 
 		std::vector<Command> Commands()

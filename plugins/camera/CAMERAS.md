@@ -218,13 +218,14 @@ The plugin can select the next camera for you, while you play, while a demo play
 
 In a demo, you can also choose the exact [moments](#at-moments-of-a-demo).
 
-- When a demo starts, or starts again because you went back to an earlier place, the first camera in the list gets selected, so it looks the same every time. This only happens if one of the cameras switches by itself or has a moment. While you have the menu open on the tab for cameras, it only happens at the start of the demo.
-- If it stops at one camera, that one is probably set to **Never**, which is the default for new cameras. `bxt_camera_status` tells what the selected camera waits for.
+- When a demo starts, or starts again because you went back to an earlier place, the first camera in the list gets selected, so it looks the same every time. This only happens if one of the cameras switches by itself or has a moment. While you have the menu open on the tab for cameras, it only happens when the demo starts from its beginning.
+- If it stops at one camera, that one is probably set to **Never**, which is the default for new cameras. `bxt_camera_status` tells what the selected camera waits for, and the last cameras that were selected and why.
 - The page only shows the settings that the selected camera uses. Below the buttons is what the setting under the pointer does.
 - **Use for all cameras** on the page gives the settings of the selected camera to the other ones. **Use defaults** and **Make default** are only for the settings of this page while it's open.
 - A camera sees you if you are in its picture and there's no wall in between. A camera that looks at you turns to you, so only walls count.
 - `bxt_camera_select_time` is for a smooth move to the next camera instead of a cut.
-- Nothing switches while you fly a camera or have the menu open on the tab for cameras.
+- Nothing switches while you fly a camera.
+- While you use the menu on the tab for cameras, the selected camera stays, so you can change its settings. When you haven't touched the mouse or a key for 3 seconds, the cameras switch again, also with the menu open. While a video is recorded, the menu doesn't stop them.
 - You can still select a camera yourself, and the time starts again.
 - The time stands still while the game or the demo is paused.
 - A camera that waits for you with `bxt_camera_follow_wait 1` goes back to its place when the next one comes.

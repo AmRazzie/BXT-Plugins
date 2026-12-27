@@ -217,6 +217,7 @@ namespace camera
 		GameMenuActions menu_actions;
 		Menu menu(menu_actions);
 		int menu_frames = 0; // Since the menu was drawn.
+		int menu_uses = 0;
 		// What a key did while the menu was closed.
 		std::string notice;
 		double notice_time = -100;
@@ -299,6 +300,16 @@ namespace camera
 		return menu.IsOpen() && menu.Tab() == MenuTab::CAMERAS;
 	}
 
+	bool MenuBusy()
+	{
+		return menu.IsOpen() && menu.Busy();
+	}
+
+	int MenuUses()
+	{
+		return menu_uses;
+	}
+
 	void CloseMenu()
 	{
 		menu.Close();
@@ -309,8 +320,13 @@ namespace camera
 		const auto setting = [&](const char* name) { return client.pfnGetCvarFloat(const_cast<char*>(name)); };
 		const float x = setting("m_yaw") * setting("sensitivity"), y = setting("m_pitch") * setting("sensitivity");
 		const float speed = Number(cvars.menu_speed, 0.05f, 20);
-		if (x != 0 && y != 0)
-			menu.MoveMouse(-std::remainder(turned.y, 360.0f) / x * speed, turned.x / y * speed);
+		if (x == 0 || y == 0)
+			return;
+		const float right = -std::remainder(turned.y, 360.0f) / x * speed, down = turned.x / y * speed;
+		constexpr float LEAST = 0.1f; // Less isn't from the mouse.
+		if (menu.IsOpen() && std::hypot(right, down) > LEAST)
+			++menu_uses;
+		menu.MoveMouse(right, down);
 	}
 
 	namespace menu_keys
@@ -347,6 +363,7 @@ namespace camera
 
 		void Give(int key, bool closes)
 		{
+			++menu_uses;
 			if (closes && !menu.Typing())
 				menu.Close();
 			else
@@ -400,6 +417,7 @@ namespace camera
 			opened_with = !console && Now() - menu_keys::last_time < menu_keys::SAME_MOMENT ? menu_keys::last : 0;
 			control::mouse_started = false;
 			menu_frames = 0;
+			++menu_uses;
 			UpdateSettings();
 			menu.Open();
 			return true;

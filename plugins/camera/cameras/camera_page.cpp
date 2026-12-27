@@ -221,7 +221,7 @@ namespace camera
 				for (const auto& other : cameras[Map()].All())
 					if (other.settings.auto_use != 0 && static_cast<When>(other.settings.auto_when) == When::NEVER)
 						return text + " It stops at \"" + other.name + "\", which is set to \"Never\".";
-				return text + " This starts when you close the menu.";
+				return text + " This waits while you use the menu.";
 			}
 
 			// The ones for following or for switching.

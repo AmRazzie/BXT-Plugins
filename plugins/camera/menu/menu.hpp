@@ -132,6 +132,8 @@ namespace camera
 		bool IsOpen() const { return open; }
 		// All keys are for a name now, or for choosing a key.
 		bool Typing() const { return typing || changed_key >= 0; }
+		// Also if the player holds something with the mouse.
+		bool Busy() const { return Typing() || dragged >= 0 || moving || scrolled; }
 
 		void KeyDown(int key, bool shift);
 		void KeyUp(int key);

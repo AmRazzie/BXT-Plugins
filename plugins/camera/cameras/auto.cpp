@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <deque>
 #include <random>
 #include <utility>
 
@@ -39,6 +40,15 @@ namespace camera
 				bool operator==(const Moment& other) const { return camera == other.camera && time == other.time; }
 			} last_moment;
 
+			// While the player uses the menu, the selected camera stays, because they may change its settings.
+			constexpr double MENU_SECONDS = 3;
+			int menu_uses = 0;
+			double menu_unused = 0; // How long the player hasn't used it.
+
+			// For bxt_camera_status.
+			constexpr size_t MOST_SWITCHES = 6;
+			std::deque<std::string> last_switches;
+
 			bool MovesBehindPlayer(const PlacedCamera& camera)
 			{
 				return camera.follow.mode == Follow::Mode::BEHIND && camera.follow.entity == 0 && camera.settings.wait == 0;
@@ -49,11 +59,20 @@ namespace camera
 				return camera.settings.auto_use != 0 && (!camera.away || camera.Travels());
 			}
 
-			void Select(CameraList& list, size_t number)
+			void Remember(const std::string& from, const std::string& to, const char* why)
+			{
+				const auto timeline = demo::GetTimeline();
+				last_switches.push_back((timeline.length > 0 ? MomentText(timeline.position) + " " : "") + "\"" + from + "\" to \"" + to + "\" (" + why + ")");
+				if (last_switches.size() > MOST_SWITCHES)
+					last_switches.pop_front();
+			}
+
+			void Select(CameraList& list, size_t number, const char* why)
 			{
 				const auto old = list.Selected();
 				if (old->id == list.At(number).id)
 					return;
+				Remember(old->name, list.At(number).name, why);
 				// If it waits for the player, it does that at its own place again.
 				old->Restart();
 				SelectCamera(static_cast<int>(number), false);
@@ -66,7 +85,7 @@ namespace camera
 			}
 
 			// The next one in the list, or any other one. Returns false if there's no other.
-			bool SelectNext(CameraList& list)
+			bool SelectNext(CameraList& list, const char* why)
 			{
 				const auto& all = list.All();
 				const size_t selected = list.Selected() - all.data();
@@ -76,12 +95,12 @@ namespace camera
 						others.push_back((selected + i) % all.size());
 				if (others.empty())
 					return false;
-				Select(list, others[list.Selected()->settings.auto_random != 0 ? Random(static_cast<int>(others.size())) : 0]);
+				Select(list, others[list.Selected()->settings.auto_random != 0 ? Random(static_cast<int>(others.size())) : 0], why);
 				return true;
 			}
 
 			// The nearest one that stands somewhere and sees the player.
-			bool SelectSeeing(CameraList& list)
+			bool SelectSeeing(CameraList& list, const char* why)
 			{
 				const auto& all = list.All();
 				const auto selected = list.Selected();
@@ -95,7 +114,7 @@ namespace camera
 				if (seeing.empty())
 					return false;
 				std::sort(seeing.begin(), seeing.end());
-				Select(list, seeing[list.Selected()->settings.auto_random != 0 ? Random(static_cast<int>(seeing.size())) : 0].second);
+				Select(list, seeing[list.Selected()->settings.auto_random != 0 ? Random(static_cast<int>(seeing.size())) : 0].second, why);
 				return true;
 			}
 
@@ -105,17 +124,17 @@ namespace camera
 				if (MovesBehindPlayer(selected)) {
 					// This is only for when no other camera sees the player, but it also stays for a moment.
 					if (now.selected >= selected.settings.auto_lost)
-						SelectSeeing(list);
+						SelectSeeing(list, "it sees you");
 					return;
 				}
-				if (now.lost < selected.settings.auto_lost || SelectSeeing(list))
+				if (now.lost < selected.settings.auto_lost || SelectSeeing(list, "out of view"))
 					return;
 				const auto& all = list.All();
 				const auto behind = std::find_if(all.begin(), all.end(), [](const PlacedCamera& camera) {
 					return TakesPart(camera) && MovesBehindPlayer(camera);
 				});
 				if (behind != all.end())
-					Select(list, behind - all.begin());
+					Select(list, behind - all.begin(), "no camera sees you");
 			}
 
 			void SelectForDemo(CameraList& list)
@@ -135,7 +154,7 @@ namespace camera
 				if (latest.time < 0 || latest == last_moment)
 					return;
 				last_moment = latest;
-				Select(list, number);
+				Select(list, number, "moment");
 			}
 		}
 
@@ -148,10 +167,19 @@ namespace camera
 
 		namespace
 		{
-			// The player changes the cameras.
-			bool Waits()
+			// A video that is made should show the same as without the menu, which the player also needs to stop it.
+			bool MenuHolds()
 			{
-				return control::enabled || MenuShowsCameras();
+				return MenuShowsCameras() && (MenuBusy() || (menu_unused < MENU_SECONDS && !recording->Active()));
+			}
+
+			void CheckMenu(double passed)
+			{
+				constexpr double MOST = 0.25; // For when a demo moves to another place.
+				if (std::exchange(menu_uses, MenuUses()) != MenuUses())
+					menu_unused = 0;
+				else
+					menu_unused += std::min(passed, MOST);
 			}
 
 			// So that everything is the same every time the demo plays.
@@ -166,14 +194,18 @@ namespace camera
 					}))
 						continue;
 					const auto first = std::find_if(all.begin(), all.end(), TakesPart);
-					list.SelectAt(first == all.end() ? 0 : first - all.begin());
+					const size_t number = first == all.end() ? 0 : first - all.begin();
+					if (list.Selected()->id != all[number].id)
+						Remember(list.Selected()->name, all[number].name, "start of the demo");
+					list.SelectAt(number);
 				}
 				UpdateSettings();
 				now = {};
 				last_moment = {};
 			}
 
-			void Step(double passed)
+			// If the camera has to stay, this only looks if it sees the player, so that nothing is missed.
+			void Step(double passed, bool stays)
 			{
 				auto& list = cameras[Map()];
 				const auto& selected = *list.Selected();
@@ -194,13 +226,15 @@ namespace camera
 						now.since_seen += passed;
 					now.seen |= sees;
 				}
+				if (stays)
+					return;
 				if (when == When::VIEW) {
 					SelectForView(list);
 				} else if (when == When::SEEN && !now.seen) {
 					// The player may never come here, for example because they were here before.
-					if (settings.auto_wait > 0 && now.selected >= settings.auto_wait && !SelectSeeing(list) && !SelectNext(list))
+					if (settings.auto_wait > 0 && now.selected >= settings.auto_wait && !SelectSeeing(list, "waited too long") && !SelectNext(list, "waited too long"))
 						now = {};
-				} else if ((when == When::TIME ? now.selected : now.since_seen) >= settings.auto_seconds && !SelectNext(list)) {
+				} else if ((when == When::TIME ? now.selected : now.since_seen) >= settings.auto_seconds && !SelectNext(list, "after its seconds")) {
 					now = {};
 				}
 			}
@@ -214,25 +248,30 @@ namespace camera
 		void CheckStart()
 		{
 			// While the menu is open, it only counts if the player really goes to the start, and not a few seconds back.
-			if (!demo_started || (Waits() && demo::Moving()))
+			if (!demo_started || ((control::enabled || MenuShowsCameras()) && demo::Moving()))
 				return;
 			demo_started = false;
 			constexpr double START = 1;
-			if (On() && !control::enabled && (!Waits() || demo::GetTimeline().position < START))
+			if (On() && !control::enabled && (!MenuShowsCameras() || demo::GetTimeline().position < START))
 				SelectFirst();
+			else
+				now = {}; // It may have seen the player at a later place.
 		}
 
 		void Update(double passed)
 		{
-			if (!On() || Waits())
+			CheckMenu(passed);
+			if (!On() || control::enabled)
 				return;
-			SelectForDemo(cameras[Map()]);
+			const bool stays = MenuHolds();
+			if (!stays)
+				SelectForDemo(cameras[Map()]);
 			// While a demo goes somewhere else, much time passes in every frame.
 			constexpr double STEP = 0.1;
 			constexpr int MOST_STEPS = 50;
 			const int steps = std::min(static_cast<int>(passed / STEP) + 1, MOST_STEPS);
 			for (int i = 0; i < steps; ++i)
-				Step(passed / steps);
+				Step(passed / steps, stays);
 		}
 
 		std::string Status()
@@ -245,8 +284,10 @@ namespace camera
 			const auto& settings = placed->settings;
 			const auto name = "\"" + placed->name + "\" ";
 			std::string text;
-			if (Waits())
-				text = "stands still while you fly a camera or change its settings. ";
+			if (control::enabled)
+				text = "stands still while you fly a camera. ";
+			else if (MenuHolds())
+				text = "waits until you don't use the menu for 3 seconds. ";
 			const auto after = [](double time, float whole) { return NumberText(static_cast<float>(time)) + " of " + NumberText(whole) + " seconds"; };
 			switch (static_cast<When>(settings.auto_when)) {
 			case When::NEVER: return text + name + "never switches";
@@ -258,6 +299,14 @@ namespace camera
 				return text + name + (now.lost > 0 ? "doesn't see you, " + after(now.lost, settings.auto_lost) : "sees you");
 			}
 			return text;
+		}
+
+		std::string LastSwitches()
+		{
+			std::string text;
+			for (const auto& each : last_switches)
+				text += (text.empty() ? "" : ", ") + each;
+			return text.empty() ? "none" : text;
 		}
 
 		void BXT_CALL CopyCommand(bxt_plugin*, int, const char* const*, void*)
