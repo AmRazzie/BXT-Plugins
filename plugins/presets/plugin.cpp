@@ -1,6 +1,7 @@
 // A menu for saving and loading presets of settings, plugins and key binds.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <deque>
@@ -145,27 +146,35 @@ namespace
 							preset.parts[part][setting.first] = cvar->string;
 		}
 
-		// The plugins in bxt_plugins that the player hasn't unloaded.
+		using PluginNames = std::set<std::string, IgnoreCase>;
+
+		// Reads a list from the settings of Bunnymod XT, where the names of plugins don't have any special letters.
+		// Returns false if it isn't there.
+		bool ReadNames(const std::string& text, const std::string& key, PluginNames& names)
+		{
+			auto at = text.find('"' + key + '"');
+			at = at == std::string::npos ? at : text.find('[', at);
+			const auto end = at == std::string::npos ? at : text.find(']', at);
+			if (end == std::string::npos)
+				return false;
+			while ((at = text.find('"', at)) < end) {
+				const auto close = text.find('"', at + 1);
+				names.insert(text.substr(at + 1, close - at - 1));
+				at = close + 1;
+			}
+			return true;
+		}
+
+		// The plugins in bxt_plugins, and whether the player has loaded them.
 		void ReadPlugins(Preset& preset)
 		{
 			const auto own = Folder();
 			std::ifstream file(own.parent_path() / "settings.json");
 			std::stringstream stream;
 			stream << file.rdbuf();
-			const auto text = stream.str();
-
-			// It's written by Bunnymod XT, and the names of plugins don't have any special letters.
-			std::set<std::string, IgnoreCase> unloaded;
-			auto at = text.find("\"unloaded\"");
-			at = at == std::string::npos ? at : text.find('[', at);
-			const auto end = at == std::string::npos ? at : text.find(']', at);
-			while (at < end && (at = text.find('"', at)) < end) {
-				const auto close = text.find('"', at + 1);
-				if (close == std::string::npos)
-					break;
-				unloaded.insert(text.substr(at + 1, close - at - 1));
-				at = close + 1;
-			}
+			PluginNames loaded;
+			if (!ReadNames(stream.str(), "loaded", loaded))
+				return;
 
 			std::error_code error;
 			for (std::filesystem::directory_iterator it(own.parent_path(), error), last; !error && it != last; it.increment(error)) {
@@ -177,7 +186,7 @@ namespace
 				const bool is_plugin = std::filesystem::exists(it->path() / "main.lua", ignored)
 					|| std::filesystem::exists(it->path() / LIBRARY, ignored);
 				if (is_plugin)
-					preset.parts[PLUGINS][name] = unloaded.count(name) ? "0" : "1";
+					preset.parts[PLUGINS][name] = loaded.count(name) ? "1" : "0";
 			}
 		}
 
@@ -277,6 +286,9 @@ namespace
 		std::string done; // What to say in the end.
 		std::deque<std::string> commands;
 		size_t changes = 0;
+		// Bunnymod XT can wait before it loads a plugin, while others are still being unloaded.
+		constexpr std::chrono::milliseconds PLUGIN_TIME(200);
+		std::chrono::steady_clock::time_point plugins_ready;
 		std::vector<std::string> notes;
 
 		bool has_undo = false;
@@ -321,11 +333,15 @@ namespace
 						break;
 					api->run(plugin, commands.front().c_str());
 				}
+				if (step == Step::PLUGINS)
+					plugins_ready = std::chrono::steady_clock::now() + PLUGIN_TIME;
 				// The console runs them before the next frame.
 				return false;
 			}
 
 			if (step == Step::PLUGINS) {
+				if (std::chrono::steady_clock::now() < plugins_ready)
+					return false;
 				auto now = current::Read().preset;
 				current::AddOther(wanted, now);
 				const auto client = Client();
@@ -835,8 +851,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 {
 	api = bxt;
 	plugin = self;
-	if (api->version < 3) {
-		Print("The preset menu needs a newer version of Bunnymod XT, with plugin API 3.");
+	if (api->version < 5) {
+		Print("The preset menu needs a newer version of Bunnymod XT, with plugin API 5.");
 		return 0;
 	}
 

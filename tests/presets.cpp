@@ -1,6 +1,7 @@
 // The preset menu with a game that isn't there.
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -11,6 +12,8 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <bxt_plugin.h>
@@ -141,14 +144,15 @@ static const char* GameLookup(const char* command)
 }
 
 static std::set<std::string> loaded;
+static bool plugins_changed = false;
 
 static void SaveLoaded()
 {
 	std::ofstream file(fake.plugins / "settings.json");
-	file << "{\n    \"enabled\": true,\n    \"unloaded\": [";
+	file << "{\n    \"enabled\": true,\n    \"loaded\": [";
 	bool first = true;
 	for (const std::string name : { "camera", "tankfird" })
-		if (!loaded.count(name)) {
+		if (loaded.count(name)) {
 			file << (first ? "\n        \"" : ",\n        \"") << name << '"';
 			first = false;
 		}
@@ -167,13 +171,15 @@ static void RunLine(const std::string& line)
 		SetBind(words[1], words.size() > 2 ? words[2] : "");
 	} else if (words[0] == "unbind") {
 		SetBind(words[1], "");
-	} else if (words[0] == "bxt_plugin_load") {
+	} else if (words[0] == "bxt_plugins_load") {
+		plugins_changed = true;
 		loaded.insert(words[1]);
 		SaveLoaded();
 		// It gets its variables now, with the values from the last time.
 		if (words[1] == "camera" && !Variable("bxt_camera"))
 			AddVariable("bxt_camera", "1", true);
-	} else if (words[0] == "bxt_plugin_unload") {
+	} else if (words[0] == "bxt_plugins_unload") {
+		plugins_changed = true;
 		loaded.erase(words[1]);
 		SaveLoaded();
 	} else {
@@ -186,7 +192,7 @@ static void RunLine(const std::string& line)
 static bxt_api MakeApi()
 {
 	bxt_api api{};
-	api.version = 3;
+	api.version = 5;
 	api.print = [](bxt_plugin*, const char* text) { fake.console += text; };
 	api.run = [](bxt_plugin*, const char* text) { fake.queue.push_back(text); };
 	api.on = [](bxt_plugin*, bxt_event event, bxt_event_fn function, void*) { fake.events[event] = function; };
@@ -271,8 +277,12 @@ static void Frame(float yaw = 0, float pitch = 0)
 
 static void Frames()
 {
-	for (int i = 0; i < 20; ++i)
+	for (int i = 0; i < 20; ++i) {
 		Frame();
+		// The plugin gives Bunnymod XT time for this.
+		if (std::exchange(plugins_changed, false))
+			std::this_thread::sleep_for(std::chrono::milliseconds(220));
+	}
 }
 
 static void Key(int key, bool down = true)
@@ -334,7 +344,7 @@ static void TestFiles()
 
 	// Edited by hand.
 	std::ofstream(folder / "edited.cfg") << "\xEF\xBB\xBF" "bind mouse1 \"+attack\" // shoot\r\nBIND W +forward\r\n\r\nbxt_hud 1\r\n"
-		"bxt_hud\nquit now please\nbxt;quit 1\nbxt_plugin_load all\nbind x\nunbind Q\n";
+		"bxt_hud\nquit now please\nbxt;quit 1\nbxt_plugins_load all\nbind x\nunbind Q\n";
 	Preset edited;
 	CHECK(files.Read("edited", edited, wrong));
 	CHECK(wrong == (std::vector<int>{ 5, 6, 7, 8, 9 }));
@@ -359,7 +369,7 @@ static std::string Saved(const std::string& name)
 static void TestPlugin()
 {
 	auto old = MakeApi();
-	old.version = 2;
+	old.version = 4;
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
 	fake.console.clear();
 	static const auto api = MakeApi();
@@ -409,8 +419,8 @@ static void TestPlugin()
 	CHECK(fake.keys.size() == 2);
 	auto text = Saved("My Run");
 	CHECK(text.find("// BXT settings\nbxt_hud \"1\"\nbxt_hud_color \"\"\n\n// Plugin settings") != std::string::npos);
-	CHECK(text.find("hli_nodes \"0\"") != std::string::npos && text.find("bxt_plugin_load camera\nbxt_plugin_unload tankfird\n") == std::string::npos);
-	CHECK(text.find("bxt_plugin_unload camera\nbxt_plugin_load tankfird\n") != std::string::npos);
+	CHECK(text.find("hli_nodes \"0\"") != std::string::npos && text.find("bxt_plugins_load camera\nbxt_plugins_unload tankfird\n") == std::string::npos);
+	CHECK(text.find("bxt_plugins_unload camera\nbxt_plugins_load tankfird\n") != std::string::npos);
 	CHECK(text.find("bind \"MOUSE2\" \"+attack\"") != std::string::npos);
 	CHECK(text.find("tas") == std::string::npos && text.find("sensitivity") == std::string::npos && text.find("bxt_presets_mouse") == std::string::npos);
 
@@ -432,7 +442,7 @@ static void TestPlugin()
 
 	// Everything changes, with a plugin that has to be loaded first.
 	std::ofstream(fake.plugins / "presets" / "saved" / "all.cfg") << "bxt_hud 1\nbxt_camera 0\nsensitivity 5\nbxt_gone 1\nwhat\n"
-		"bxt_plugin_load camera\nbxt_plugin_unload tankfird\nbxt_plugin_load removed\nbind F7 kill\nbind e +use\nunbind w\n";
+		"bxt_plugin_load camera\nbxt_plugin_unload tankfird\nbxt_plugins_load removed\nbind F7 kill\nbind e +use\nunbind w\n";
 	fake.console.clear();
 	Command("bxt_presets_load", { "ALL" });
 	Command("bxt_presets_load", { "hud" });

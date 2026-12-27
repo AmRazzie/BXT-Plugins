@@ -12,7 +12,9 @@ namespace presets
 		namespace fs = std::filesystem;
 
 		const char EXTENSION[] = ".cfg";
-		const char LOAD[] = "bxt_plugin_load", UNLOAD[] = "bxt_plugin_unload";
+		const char LOAD[] = "bxt_plugins_load", UNLOAD[] = "bxt_plugins_unload";
+		// The names in presets from before Bunnymod XT renamed these commands.
+		const char OLD_LOAD[] = "bxt_plugin_load", OLD_UNLOAD[] = "bxt_plugin_unload";
 		// Comments that start the parts of a file. Only the settings need them, to know which are from plugins.
 		const char* const TITLES[] = { "// BXT settings", "// Plugin settings", "// Plugins that are loaded", "// Key binds" };
 
@@ -115,8 +117,8 @@ namespace presets
 			}
 			if (words.size() != 2)
 				return false;
-			const bool load = SameName(words[0], LOAD);
-			if (load || SameName(words[0], UNLOAD)) {
+			const bool load = SameName(words[0], LOAD) || SameName(words[0], OLD_LOAD);
+			if (load || SameName(words[0], UNLOAD) || SameName(words[0], OLD_UNLOAD)) {
 				if (!ValidPlugin(words[1]))
 					return false;
 				preset.parts[PLUGINS][words[1]] = load ? "1" : "0";

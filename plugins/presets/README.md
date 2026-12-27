@@ -8,7 +8,7 @@ Copy this folder to `bxt_plugins` next to the Bunnymod XT library, run `bxt_plug
 bind F7 bxt_presets
 ```
 
-It works with `sv_cheats 0`, and needs a Bunnymod XT library with plugin API 3.
+It works with `sv_cheats 0`, and needs a Bunnymod XT library with plugin API 5 and the `bxt_plugins_load` command.
 
 ## The menu
 
@@ -54,8 +54,8 @@ bxt_hud_speedometer "1"
 bxt_camera_size "0.3"
 
 // Plugins that are loaded
-bxt_plugin_load camera
-bxt_plugin_unload tankfird
+bxt_plugins_load camera
+bxt_plugins_unload tankfird
 
 // Key binds
 bind "F" "impulse 100"
@@ -65,6 +65,7 @@ unbind "MOUSE3"
 - Lines that you delete are left alone when you load the preset, so it can also have just a few binds.
 - You can add other variables of the game, such as `fps_max "100"`. Other commands don't work here. If a line is wrong, the menu says which one.
 - Updating a preset in the menu replaces the whole file, also what you wrote in it.
+- Presets from before version 0.4 have `bxt_plugin_load` and `bxt_plugin_unload` in them, the old names of these commands. They still work here.
 - Binds can run any command, so look at the binds of presets that you get from others.
 
 Keep the `saved` folder and `last.txt` when you update the plugin.
