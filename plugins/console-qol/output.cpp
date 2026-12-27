@@ -1,9 +1,8 @@
 // Changes what the game, Bunnymod XT and the plugins print, and notices the commands that the player types.
 //
 // In versions with the newer console, all text comes to it through VGuiWrap2_ConPrintf(), or VGuiWrap2_ConDPrintf() for
-// the messages of "developer 1". The older console doesn't have these, so there this is in front of Con_Printf() and
-// Con_DPrintf(). That's not used in newer versions, because the ones that the client library gets aren't always the
-// ones that the engine itself uses.
+// the messages of "developer 1". Bunnymod XT already hooks these. If they aren't found, this is in front of Con_Printf()
+// and Con_DPrintf() instead.
 
 #include <chrono>
 #include <cstdarg>
@@ -264,11 +263,31 @@ namespace console
 			developer->Flush();
 		}
 
+		// Version 3248 decrypts its engine into memory that isn't marked as code, and functions there can't be hooked.
+		void MarkAsExecutable(void* function)
+		{
+			#ifdef _WIN32
+			constexpr DWORD EXECUTABLE = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+			// More than the start of the function that is changed.
+			constexpr SIZE_T SIZE = 32;
+			MEMORY_BASIC_INFORMATION info;
+			DWORD before;
+			if (VirtualQuery(function, &info, sizeof(info)) && !(info.Protect & EXECUTABLE))
+				VirtualProtect(function, SIZE, PAGE_EXECUTE_READWRITE, &before);
+			#endif
+		}
+
 		template<typename T>
 		bool Hook(T target, T detour, T* next)
 		{
-			return target && api->hook(plugin, reinterpret_cast<void*>(target), reinterpret_cast<void*>(detour),
-				reinterpret_cast<void**>(next));
+			if (!target)
+				return false;
+			MarkAsExecutable(reinterpret_cast<void*>(target));
+			if (api->hook(plugin, reinterpret_cast<void*>(target), reinterpret_cast<void*>(detour), reinterpret_cast<void**>(next)))
+				return true;
+			// It can be set even if the function wasn't hooked.
+			*next = nullptr;
+			return false;
 		}
 
 		template<typename T>

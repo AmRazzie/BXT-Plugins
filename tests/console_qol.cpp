@@ -253,7 +253,7 @@ static std::map<std::string, std::string> cvars;
 static std::map<std::string, std::pair<bxt_command_fn, void*>> commands;
 static std::map<int, bxt_event_fn> events;
 static cl_enginefunc_t functions;
-static bool client_loaded = false;
+static bool client_loaded = false, client_cmd_fails = false;
 static bool bxt_uses_same_function = true;
 using PrintFunction = void (__cdecl*)(char*, ...);
 static PrintFunction printf_detour, dprintf_detour;
@@ -299,16 +299,11 @@ static void __cdecl EngineDPrintf(char* format, ...)
 		(printf_detour ? printf_detour : EnginePrintf)(const_cast<char*>("%s"), text);
 }
 
-// With the newer console the client library gets another function than the one that the engine uses.
-static void __cdecl ClientPrintf(char* format, ...)
-{
-	FORMAT(text);
-	EnginePrintf(const_cast<char*>("%s"), text);
-}
-
 static int BXT_CALL FakeHook(bxt_plugin*, void* target, void* detour, void** original)
 {
 	*original = target;
+	if (target == reinterpret_cast<void*>(functions.pfnClientCmd) && client_cmd_fails)
+		return 0;
 	if (target == reinterpret_cast<void*>(&EnginePrintf))
 		printf_detour = reinterpret_cast<PrintFunction>(detour);
 	else if (target == reinterpret_cast<void*>(&EngineDPrintf))
@@ -464,7 +459,7 @@ static void TestFeatures(T frame)
 static void TestPlugin()
 {
 	static const auto api = MakeApi();
-	functions.Con_Printf = new_console ? ClientPrintf : EnginePrintf;
+	functions.Con_Printf = EnginePrintf;
 	functions.Con_DPrintf = EngineDPrintf;
 	functions.Con_IsVisible = [] { return console_visible ? 1 : 0; };
 	functions.pfnClientCmd = [](char*) { return 0; };
@@ -484,8 +479,11 @@ static void TestPlugin()
 	CHECK(!printf_detour && commands.size() == 14);
 	TestQueue();
 	client_loaded = true;
+	client_cmd_fails = new_console;
+	shown.clear();
 	const auto frame = [] { events[BXT_EVENT_FRAME](nullptr, nullptr, nullptr); };
 	frame();
+	CHECK((shown.find("may not be remembered") != std::string::npos) == client_cmd_fails);
 	CHECK(!printf_detour == new_console && !dprintf_detour == new_console);
 
 	// Without filters nothing changes.
