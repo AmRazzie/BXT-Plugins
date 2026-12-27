@@ -98,9 +98,13 @@ namespace camera
 		std::map<std::string, Size> sizes;
 		for (const auto& word : ReadOrders(text)) {
 			Size size;
-			char separator = 0;
-			std::istringstream stream(word.second.empty() ? "" : word.second.front());
-			if (stream >> size.width >> separator >> size.rows && separator == 'x' && size.width >= 0 && size.rows >= 0)
+			const auto value = word.second.empty() ? "" : word.second.front();
+			const auto split = value.find('x');
+			if (split == std::string::npos)
+				continue;
+			// Apart from each other, because "0x7" can also be read as one number.
+			std::istringstream width(value.substr(0, split)), rows(value.substr(split + 1));
+			if (width >> size.width && rows >> size.rows && size.width >= 0 && size.rows >= 0)
 				sizes[word.first] = size;
 		}
 		return sizes;
