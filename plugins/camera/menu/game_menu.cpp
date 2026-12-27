@@ -18,12 +18,14 @@ namespace camera
 {
 	namespace
 	{
-		// For each tab.
-		const char* const OPEN_COMMANDS[TAB_COUNT] = { "bxt_camera_menu", "bxt_camera_path_menu", "bxt_camera_demo_menu", "bxt_camera_options_menu" };
+		// For each tab, and LAST_TAB.
+		const char* const OPEN_COMMANDS[TAB_COUNT + 1] = { "bxt_camera_menu", "bxt_camera_path_menu", "bxt_camera_demo_menu", "bxt_camera_options_menu", "bxt_camera_last_menu" };
 		int opened_with = 0; // The key that opened the menu.
-		std::string new_open_keys[TAB_COUNT]; // Chosen in the menu for that.
+		std::string new_open_keys[TAB_COUNT + 1]; // Chosen in the menu for that.
 
 		void RunInGame(MenuAction action);
+		std::string ChooseLayout(ButtonLayout layout);
+		std::string ResetPositions();
 
 		const char* const DEMO_UNUSED[] = { "+forward", "+back", "+moveleft", "+moveright", "+left", "+right", "+jump", "+duck", "+speed",
 			"+attack", "+attack2", "+use", "+reload" };
@@ -193,6 +195,51 @@ namespace camera
 				api->cvar_set(plugin, cvars.buttons_position, position.c_str());
 			}
 
+			std::string ControlsPosition() override
+			{
+				return camera::Text(cvars.controls_position);
+			}
+
+			void SetControlsPosition(const std::string& position) override
+			{
+				api->cvar_set(plugin, cvars.controls_position, position.c_str());
+			}
+
+			ButtonLayout Layout() override
+			{
+				return static_cast<ButtonLayout>(static_cast<int>(Number(cvars.buttons_layout, 0, LAYOUT_COUNT - 1)));
+			}
+
+			void SetLayout(ButtonLayout layout) override
+			{
+				SetNumber(cvars.buttons_layout, static_cast<float>(layout));
+			}
+
+			int Columns(bool controls) override
+			{
+				return static_cast<int>(Number(controls ? cvars.controls_columns : cvars.buttons_columns, 1, 12));
+			}
+
+			void SetColumns(bool controls, int columns) override
+			{
+				SetNumber(controls ? cvars.controls_columns : cvars.buttons_columns, static_cast<float>(columns));
+			}
+
+			int FixedPlace(bool controls) override
+			{
+				return static_cast<int>(Number(controls ? cvars.controls_place : cvars.buttons_place, 0, 8));
+			}
+
+			std::string Spots() override
+			{
+				return camera::Text(cvars.buttons_spots);
+			}
+
+			void SetSpots(const std::string& spots) override
+			{
+				api->cvar_set(plugin, cvars.buttons_spots, spots.c_str());
+			}
+
 			float MenuTransparency() override
 			{
 				return Number(cvars.menu_transparency, 0, 100) / 100;
@@ -323,7 +370,42 @@ namespace camera
 				menu.help = "How much you see through the menu, in percent. The text stays as it is.";
 				Row buttons{ "Buttons transparency", cvars.buttons_transparency, 0, 100, 5 };
 				buttons.help = "The same for the buttons, while they're detached from the menu.";
-				return { position, speed, menu, buttons };
+				std::vector<Row> rows = { position, speed, menu, buttons };
+
+				const auto layout = static_cast<ButtonLayout>(static_cast<int>(Number(cvars.buttons_layout, 0, LAYOUT_COUNT - 1)));
+				Row layouts{ "Detached buttons", nullptr, 0, 0, 1, { "One block", "Groups that snap", "Every button alone", "Fixed places" }, static_cast<int>(layout), [](int value) {
+					return ChooseLayout(static_cast<ButtonLayout>(value));
+				} };
+				const char* const layout_help[] = {
+					"All buttons are together. Drag them where you want them.",
+					"The buttons of the tab and the controls for every tab. Drag each group, and it snaps to edges and the other one.",
+					"\"Edit layout\" on the screen lets you move and hide every button.",
+					"The same groups, at the places that you choose below.",
+				};
+				layouts.help = layout_help[static_cast<int>(layout)];
+				rows.push_back(layouts);
+				const auto place = [](const char* name, bxt_cvar* cvar) {
+					return Row{ name, cvar, 0, 8, 1, { "Top left", "Top center", "Top right", "Left", "Center", "Right", "Bottom left", "Bottom center", "Bottom right" },
+						static_cast<int>(Number(cvar, 0, 8)), [cvar](int value) {
+							SetNumber(cvar, static_cast<float>(value));
+							return std::string();
+						} };
+				};
+				if (layout == ButtonLayout::FIXED) {
+					rows.push_back(place("Buttons of the tab", cvars.buttons_place));
+					rows.push_back(place("Controls", cvars.controls_place));
+					rows.back().help = "The buttons that every tab has, such as \"Fly it\". If there's no room, they're next to the other ones.";
+				}
+				if (layout == ButtonLayout::FIXED || layout == ButtonLayout::GROUPS) {
+					rows.push_back({ "Tab, in a row", cvars.buttons_columns, 1, 12, 1 });
+					rows.back().help = "How many buttons of the tab are next to each other, if there's room.";
+					rows.push_back({ "Controls, in a row", cvars.controls_columns, 1, 8, 1 });
+					rows.back().help = "The same for the buttons that every tab has.";
+				}
+				Row reset{ "Positions of buttons", nullptr, 0, 0, 1, { "Reset" }, 0, [](int) { return ResetPositions(); } };
+				reset.help = "Moves the detached buttons back to where they were at first, and shows the hidden ones.";
+				rows.push_back(reset);
+				return rows;
 			}
 		};
 
@@ -331,6 +413,17 @@ namespace camera
 		Menu menu(menu_actions);
 		int menu_frames = 0; // Since the menu was drawn.
 		int menu_uses = 0;
+
+		std::string ChooseLayout(ButtonLayout layout)
+		{
+			return menu.ChooseLayout(layout);
+		}
+
+		std::string ResetPositions()
+		{
+			return menu.ResetPositions();
+		}
+
 		int pointer_key = 0; // The player holds it to use the menu, or a right click kept the pointer after that.
 		bool pointer_down = false, pointer_stays = false;
 
@@ -566,7 +659,7 @@ namespace camera
 			};
 			// The key for another tab shows it first.
 			const bool any = opens(MenuTab::CAMERAS) || opens(MenuTab::PATH) || opens(MenuTab::DEMOS) || opens(MenuTab::OPTIONS);
-			Give(key, any ? opens(menu.Tab()) : key == opened_with);
+			Give(key, opens(LAST_TAB) || (any ? opens(menu.Tab()) : key == opened_with));
 			return true;
 		}
 	}
@@ -666,6 +759,8 @@ namespace camera
 			const bool stops = action == MenuAction::PLAY_FOLDER && menu_actions.Enabled(action);
 			if (action == MenuAction::DETACH) {
 				text = menu.Detach();
+			} else if (action == MenuAction::DETACH_CONTROLS) {
+				text = menu.DetachControls();
 			} else if (action == MenuAction::OPTIONS || action == MenuAction::SEARCH || action == MenuAction::AUTO || action == MenuAction::PLAY || (action == MenuAction::PLAY_FOLDER && !stops)
 				|| ((action == MenuAction::ADD || action == MenuAction::RENAME) && menu_actions.Enabled(action))) {
 				if (OpenMenu())
@@ -686,7 +781,7 @@ namespace camera
 
 	bool ClosesMenu(const std::string& command)
 	{
-		return command == OPEN_COMMANDS[static_cast<int>(menu.Tab())];
+		return command == OPEN_COMMANDS[static_cast<int>(menu.Tab())] || command == OPEN_COMMANDS[TAB_COUNT];
 	}
 
 	namespace
@@ -694,7 +789,7 @@ namespace camera
 		void OpenTab(MenuTab tab)
 		{
 			// The detached buttons only change their tab, and the whole menu needs the key for the pointer.
-			const bool buttons = !menu.IsOpen() && tab != MenuTab::OPTIONS && menu.Detached() && menu.HasPointerKey() && !pointer_key
+			const bool buttons = !menu.IsOpen() && tab != MenuTab::OPTIONS && menu.TabDetached() && menu.HasPointerKey() && !pointer_key
 				&& !Enabled(cvars.hide_hud);
 			if (buttons)
 				menu.ShowTab(tab);
@@ -723,6 +818,14 @@ namespace camera
 	void BXT_CALL OptionsMenuCommand(bxt_plugin*, int, const char* const*, void*)
 	{
 		OpenTab(MenuTab::OPTIONS);
+	}
+
+	void BXT_CALL LastMenuCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		if (menu.IsOpen())
+			menu.Close();
+		else if (OpenMenu())
+			menu.OpenLast();
 	}
 
 	void DrawMenu(const bxt_screen& screen, const Area& picture)
