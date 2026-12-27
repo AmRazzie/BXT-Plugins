@@ -126,6 +126,7 @@ namespace camera
 							return std::string();
 						} },
 					Switch("Show yourself", cvars.player),
+					Switch("Crosshair", cvars.crosshair, "In the middle", "Where you aim"),
 					{ "Flying speed", cvars.speed, MIN_SPEED, 10, 0.1f },
 					{ "Glide seconds", cvars.select_time, 0, 10, 0.25f },
 					{ "New cameras are for", cvars.default_belongs, 0, 0, 1, { "The map", "The demo", "The folder" },

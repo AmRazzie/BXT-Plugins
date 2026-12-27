@@ -130,6 +130,11 @@ namespace camera
 	// Tells the view what to draw in the next frame. Returns where the picture is, which can be empty.
 	CameraView DrawView(const bxt_screen& screen);
 
+	// Whether the crosshair shows where the player aims in the camera's view, and not the middle.
+	bool MovesCrosshair();
+	// How many pixels that is to the right and down from the middle of a screen with this width. Returns false if it's behind the camera.
+	bool CrosshairOffset(int width, float& x, float& y);
+
 	namespace effects
 	{
 		using AddEntity = int (*)(cl_entity_t*);

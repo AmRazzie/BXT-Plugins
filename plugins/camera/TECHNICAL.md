@@ -44,6 +44,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`moving.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/moving.cpp) | Moves the cameras that follow something. |
 | [`belongs.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/belongs.cpp) | Brings the cameras of a demo or a folder when it plays, and puts them away after. |
 | [`kinds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/kinds.cpp) | The kinds of cameras to add, and `kinds.txt`. |
+| [`crosshair.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/crosshair.cpp) | Where the player aims in the camera's view. |
 | [`control.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/control.cpp) | Flying the camera with the player's keys and mouse. |
 | [`commands.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/commands.cpp), [`camera_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/camera_page.cpp) | The commands for cameras, and their tab in the menu. |
 | [`saved.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/saved.cpp) | Reads and writes `cameras.txt`. |
@@ -162,6 +163,10 @@ The engine calls `CL_CreateMove` to turn keys and mouse into a command for the s
 4. It removes the movement and the buttons from the command, except for ducking, before the server gets it.
 
 Turning a camera with `bxt_camera_orbit` uses the first two steps for the angle of the camera around its target. The command keeps its movement and buttons. If there are any and `bxt_camera_orbit_player` is `1`, the player gets the angles of the camera too, the same way as if the mouse had turned them. The camera is a bit higher than the player and looks down, and that part is left out, so that the player looks straight ahead.
+
+### The crosshair
+
+While the camera covers the whole screen, the plugin follows a line from the player's eyes in the direction of their view. It ends at the level or at something solid, which the engine's own `PM_TraceLine` finds. The plugin calculates where that point is in the camera's picture, and gives the engine's `DrawCrosshair` that place instead of the middle. If that function isn't found, the plugin sets the number of `crosshair` to 0 without changing its text, and draws its own one.
 
 ### The menu
 

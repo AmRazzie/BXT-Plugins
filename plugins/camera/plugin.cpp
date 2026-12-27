@@ -189,6 +189,7 @@ namespace camera
 				&& cvar(cvars.demo_sort, "bxt_camera_demo_sort", "date")
 				&& cvar(cvars.demo_reset_sounds, "bxt_camera_demo_reset_sounds", "1")
 				&& cvar(cvars.hide_hud, "bxt_camera_hide_hud", "0")
+				&& cvar(cvars.crosshair, "bxt_camera_crosshair", "1")
 				&& cvar(cvars.speed, "bxt_camera_speed", "1")
 				&& cvar(cvars.select_time, "bxt_camera_select_time", "0")
 				&& cvar(cvars.follow_distance, "bxt_camera_follow_distance", "150")
@@ -235,6 +236,7 @@ namespace camera
 				api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
 					demo::Moving() ? "Moving in the demo" : demo::AtEnd() ? "This is the end of the demo" : "The demo is paused", nullptr);
 			const auto picture = DrawView(screen);
+			DrawOwnCrosshair(screen);
 			DrawMenu(screen, { picture.x, picture.y, picture.width, picture.height });
 		}
 

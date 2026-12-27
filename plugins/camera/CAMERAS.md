@@ -104,6 +104,7 @@ While you fly a camera, opening the menu stops it until you close the menu. The 
 | `bxt_camera_speed` | `1` | How fast the camera flies, from `0.1` to `20`. `2` is twice as fast as normal. |
 | `bxt_camera_orbit_player` | `1` | What you do while the mouse turns the camera. With `1`, you turn to where the camera looks when you move, shoot or use something. With `0`, only the camera turns. |
 | `bxt_camera_select_time` | `0` | How many seconds the view takes to go to another camera that you select, up to `60`. With `0` it jumps there right away. |
+| `bxt_camera_crosshair` | `1` | While the camera covers the whole screen, the crosshair shows [where you aim](#the-crosshair-in-third-person). `0` leaves it in the middle. |
 | `bxt_camera_player` | `1` | Whether the camera shows you. |
 | `bxt_camera_far_entities` | `1` | Whether the camera shows entities, such as monsters and doors, outside the area you could see from your position. |
 | `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
@@ -207,6 +208,16 @@ With `bxt_camera_orbit` or **Turn with mouse** in the menu, your mouse turns a c
 - If the camera follows a monster or something else, you can turn it around that, and you don't turn yourself.
 - With `bxt_camera_follow_level 1`, it only turns sideways.
 - While the camera waits for its target or has lost it, the mouse is for you.
+
+### The crosshair in third person
+
+You shoot from your own eyes and not from the camera, so the middle of the screen isn't where you hit. While the camera covers the whole screen, the plugin moves the crosshair to what you would really hit, such as a wall or a monster. It isn't drawn if that is behind the camera, for example when you look at yourself from the front.
+
+- The crosshair moves when something comes between you and what you aimed at. The camera sees that from another place than you do.
+- Weapons don't always hit exactly there, because of their spread, and things that you throw fall down.
+- In demos, the plugin only knows about the level and roughly about monsters, but not about doors.
+- While you fly the camera, the crosshair is in the middle.
+- If the plugin can't move the game's crosshair in your version, it draws a simple white one.
 
 ### Distance with the mouse wheel
 

@@ -37,6 +37,8 @@ namespace camera
 		bool FindTarget(int entity, Target& target);
 		// How much of the way is free, from 0 to 1. Only the level counts, without doors and other moving parts.
 		float Trace(const Vec3& from, const Vec3& to);
+		// The same with everything that's solid for the player, as far as the engine knows.
+		float TraceSolid(const Vec3& from, const Vec3& to);
 		void EndVideoPicture(const CameraView& view) override { recording.End(view); }
 
 		cl_enginefunc_t* Client() const;

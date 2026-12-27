@@ -4,6 +4,8 @@
 
 #include <GL/gl.h>
 
+#include "HLSDK/common/pmtrace.h"
+
 namespace camera
 {
 	BxtGame::BxtGame(const bxt_api* api, bxt_plugin* plugin, Recording& recording)
@@ -195,6 +197,17 @@ namespace camera
 		const float free = TraceNode(hull, hull.firstclipnode, 0, 1, from, way, 0);
 		// If it starts in a wall, there's nothing better.
 		return free > 0 ? free : 1;
+	}
+
+	float BxtGame::TraceSolid(const Vec3& from, const Vec3& to)
+	{
+		const auto client = Client();
+		if (!client || !client->PM_TraceLine)
+			return 1;
+		float start[] = { from.x, from.y, from.z }, end[] = { to.x, to.y, to.z };
+		constexpr int SOLID_ONLY = 0, POINT_HULL = 2, IGNORE_NONE = -1;
+		const auto trace = client->PM_TraceLine(start, end, SOLID_ONLY, POINT_HULL, IGNORE_NONE);
+		return trace && !trace->startsolid ? trace->fraction : 1;
 	}
 
 	void BxtGame::GetViewport(int viewport[4])

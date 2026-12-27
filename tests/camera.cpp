@@ -12,6 +12,7 @@
 
 #include <bxt_plugin.h>
 #include <hlsdk.hpp>
+#include "HLSDK/common/pmtrace.h"
 #include "HLSDK/public/keydefs.h"
 
 #include "camera.hpp"
@@ -418,7 +419,8 @@ static cvar_t game_cvars[] = {
 };
 static cvar_t* first_cvar = game_cvars;
 static int huds = 0, crosshairs = 0;
-static void __cdecl GameCrosshair(int, int) { ++crosshairs; }
+static int crosshair_x = 0, crosshair_y = 0;
+static void __cdecl GameCrosshair(int x, int y) { ++crosshairs; crosshair_x = x; crosshair_y = y; }
 static void __cdecl GameRedraw(float, int) { huds += (game_cvars[1].value != 0) + (game_cvars[2].value == 0); }
 static void __cdecl GameFrame(double) {}
 static int stopped_sounds = 0;
@@ -1858,6 +1860,62 @@ static void TestHud()
 	CHECK(Printed("The HUD is shown.") && frame(2, 1));
 	draw_crosshair(1, 2);
 	CHECK(crosshairs == 1);
+
+	// In third person, it's where the player aims. The camera looks down a bit, so that's higher than the middle.
+	const auto old_time = demo_playing;
+	demo_playing = 0;
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	Command("bxt_camera_follow", { "player", "behind" });
+	fake.cvars["bxt_camera_follow_smooth"] = "0";
+	fake.cvars["bxt_camera_fov"] = "90";
+	const int x = 640 / 2, y = 480 / 2;
+	const auto crosshair = [&] {
+		DrawFrame();
+		DrawFrame();
+		crosshair_x = crosshair_y = -1;
+		draw_crosshair(x, y);
+	};
+	crosshair();
+	CHECK(crosshair_x == x && crosshair_y == y);
+	Command("bxt_camera_switch");
+	crosshair();
+	CHECK(crosshair_x == x && std::abs(y - crosshair_y - x * std::tan(std::atan2(40, 150))) < 4);
+	// Something solid is close, so it's nearer to the middle.
+	static pmtrace_s solid{};
+	fake.client.PM_TraceLine = [](float*, float*, int, int, int) { return &solid; };
+	solid.fraction = 50 / 8192.0f;
+	crosshair();
+	CHECK(crosshair_x == x && crosshair_y < y && y - crosshair_y < x * 0.1f);
+	// Not while flying, or if the player doesn't want it.
+	Command("bxt_camera_control");
+	crosshair();
+	CHECK(crosshair_y == y);
+	Command("bxt_camera_control");
+	fake.cvars["bxt_camera_crosshair"] = "0";
+	crosshair();
+	CHECK(crosshair_y == y);
+	fake.cvars["bxt_camera_crosshair"] = "1";
+	// From in front, the player aims at something behind the camera.
+	solid.fraction = 1;
+	fake.cvars["bxt_camera_follow_side"] = "180";
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	DrawFrame();
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	crosshair();
+	CHECK(crosshair_x == -1);
+	fake.cvars["bxt_camera_follow_side"] = "0";
+	// The plugin draws its own one if it has to.
+	fake.functions["engine:DrawCrosshair"] = nullptr;
+	crosshair();
+	CHECK(game_cvars[0].value == 0);
+	fake.functions["engine:DrawCrosshair"] = function;
+	Command("bxt_camera_switch");
+	crosshair();
+	CHECK(game_cvars[0].value == 1 && crosshair_y == y);
+	fake.client.PM_TraceLine = nullptr;
+	fake.cvars["bxt_camera_follow_smooth"] = "0.2";
+	Command("bxt_camera_remove");
+	demo_playing = old_time;
 }
 
 static void TestFolder()
