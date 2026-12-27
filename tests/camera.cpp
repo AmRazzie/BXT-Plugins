@@ -505,6 +505,13 @@ static int key_saw_demo = -1;
 static bool console_open = false, tells_game = true;
 static void __cdecl GameKey(int key, int down)
 {
+	// The engine ignores a key that it already knows as held down. Only for the mouse here, because the tests don't always
+	// let go of the others.
+	static std::map<int, bool> held;
+	const bool repeated = down && held[key] && key >= K_MOUSE1 && key < K_MOUSE1 + 5;
+	held[key] = down != 0;
+	if (repeated)
+		return;
 	key_saw_demo = demo_playing;
 	if (!console_open && tells_game)
 		Detour<int __cdecl(int, int, const char*)>("client:HUD_Key_Event")(down, key, key == 'w' ? "+forward" : key == 'd' ? "+moveright" : "");
@@ -6292,6 +6299,31 @@ static void TestKinds(const std::filesystem::path& file)
 	CHECK(Printed("Last click: the pinned buttons, hud"));
 	key('u');
 	CHECK(cvars["bxt_camera_hide_hud"] == "0" && drawn("Freecam"));
+	// The same if the click before that was for the open menu, or for the buttons.
+	const auto clicks_hud = [&](int times) {
+		for (int i = 0; i < times; ++i) {
+			const auto old = cvars["bxt_camera_hide_hud"];
+			key(K_MOUSE1);
+			if (cvars["bxt_camera_hide_hud"] == old)
+				return false;
+			key('u');
+			drawn("");
+		}
+		return true;
+	};
+	Command("bxt_camera_menu");
+	drawn("");
+	point(-2000, -2000);
+	key(K_MOUSE1, 1);
+	Command("bxt_camera_menu");
+	drawn("");
+	point(-2000, 2000);
+	point(250, -20);
+	CHECK(clicks_hud(3));
+	key(K_MOUSE1, 1);
+	key('u');
+	drawn("");
+	CHECK(clicks_hud(3));
 	key(POINTER, 0);
 	CHECK(turns_player());
 

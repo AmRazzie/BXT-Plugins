@@ -818,6 +818,8 @@ namespace camera
 				last = key;
 				last_time = Now();
 				pressed[key] = Now();
+				// If the menu had this key before and nobody saw that it's up, the game still has to see that after this one.
+				taken.erase(key);
 				return false;
 			}
 			if (key == '`' || key == '~') {

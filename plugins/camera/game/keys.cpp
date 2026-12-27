@@ -1,7 +1,9 @@
+#include "HLSDK/public/keydefs.h"
 #include "keys.hpp"
 
 #include <cctype>
 #include <map>
+#include <set>
 
 #include "game_menu.hpp"
 #include "scene.hpp"
@@ -40,6 +42,15 @@ namespace camera
 			return "";
 		}
 
+		bool IsMouseButton(int key)
+		{
+			constexpr int COUNT = 5;
+			return key >= K_MOUSE1 && key < K_MOUSE1 + COUNT;
+		}
+		std::set<int> engine_holds; // The mouse buttons that are down for the engine.
+
+		void EngineKey(int key, int down);
+
 		// Without this, the engine opens the menu for every key while a demo plays. bxt_allow_keypresses_in_demo does
 		// the same, but then the player would have to know about it.
 		void __cdecl Key_Event(int key, int down)
@@ -49,6 +60,20 @@ namespace camera
 				control::held.erase(key);
 			if (menu_keys::Take(key, down))
 				return;
+			// While a level loads, the engine can miss that a button is up. Then it ignores the next click, because it thinks that
+			// the button is still held. Unlike other keys, the system never repeats these.
+			if (IsMouseButton(key)) {
+				const bool held = engine_holds.erase(key) != 0;
+				if (down && held)
+					EngineKey(key, 0);
+				if (down)
+					engine_holds.insert(key);
+			}
+			EngineKey(key, down);
+		}
+
+		void EngineKey(int key, int down)
+		{
 			const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback"));
 			if (!playing || !*playing || !game->PlayingDemo()) {
 				next_Key_Event(key, down);
