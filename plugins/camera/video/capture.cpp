@@ -101,6 +101,20 @@ namespace camera
 			return value;
 		}
 
+		void TurnEverythingOff()
+		{
+			for (int i = std::min(std::max(Get(MAX_TEXTURE_UNITS), 1), 8) - 1; i >= 0; --i) {
+				gl.ActiveTexture(TEXTURE0 + i);
+				for (const auto target : { static_cast<GLenum>(GL_TEXTURE_1D), static_cast<GLenum>(GL_TEXTURE_2D), TEXTURE_3D, TEXTURE_CUBE_MAP })
+					glDisable(target);
+				for (const auto coordinate : { GL_TEXTURE_GEN_S, GL_TEXTURE_GEN_T, GL_TEXTURE_GEN_R, GL_TEXTURE_GEN_Q })
+					glDisable(coordinate);
+			}
+			for (const auto capability : { GL_SCISSOR_TEST, GL_BLEND, GL_ALPHA_TEST, GL_DEPTH_TEST, GL_STENCIL_TEST, GL_CULL_FACE,
+				GL_FOG, GL_LIGHTING, GL_COLOR_LOGIC_OP, GL_POLYGON_STIPPLE, GL_POLYGON_OFFSET_FILL })
+				glDisable(capability);
+		}
+
 		// Puts back what the game was using.
 		class Bindings
 		{
@@ -142,17 +156,17 @@ namespace camera
 	{
 		// They went away together with the old context.
 		if (context && context == CurrentContext()) {
-			for (const auto image : { &player, &picture, &small_picture }) {
+			for (const auto image : { &player, &picture, &small_picture, &screen_picture }) {
 				gl.DeleteFramebuffers(1, &image->framebuffer);
 				glDeleteTextures(1, &image->texture);
 			}
 			gl.DeleteBuffers(BUFFERS, buffers);
 		}
 		context = nullptr;
-		player = picture = small_picture = {};
+		player = picture = small_picture = screen_picture = {};
 		std::fill(std::begin(buffers), std::end(buffers), 0);
 		width = height = size[0] = size[1] = 0;
-		has_picture = false;
+		has_picture = has_screen_picture = false;
 		next = waiting = 0;
 	}
 
@@ -222,17 +236,7 @@ namespace camera
 		const GLuint program = gl.UseProgram ? Get(CURRENT_PROGRAM) : 0;
 		if (program)
 			gl.UseProgram(0);
-
-		for (int i = std::min(std::max(Get(MAX_TEXTURE_UNITS), 1), 8) - 1; i >= 0; --i) {
-			gl.ActiveTexture(TEXTURE0 + i);
-			for (const auto target : { static_cast<GLenum>(GL_TEXTURE_1D), static_cast<GLenum>(GL_TEXTURE_2D), TEXTURE_3D, TEXTURE_CUBE_MAP })
-				glDisable(target);
-			for (const auto coordinate : { GL_TEXTURE_GEN_S, GL_TEXTURE_GEN_T, GL_TEXTURE_GEN_R, GL_TEXTURE_GEN_Q })
-				glDisable(coordinate);
-		}
-		for (const auto capability : { GL_SCISSOR_TEST, GL_BLEND, GL_ALPHA_TEST, GL_DEPTH_TEST, GL_STENCIL_TEST, GL_CULL_FACE,
-			GL_FOG, GL_LIGHTING, GL_COLOR_LOGIC_OP, GL_POLYGON_STIPPLE, GL_POLYGON_OFFSET_FILL })
-			glDisable(capability);
+		TurnEverythingOff();
 		glDepthMask(GL_FALSE);
 		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 		glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
@@ -282,12 +286,38 @@ namespace camera
 		return true;
 	}
 
-	bool Capture::TakePicture(int count)
+	// If this doesn't work, the picture on the screen is the same as in the video.
+	void Capture::CopyForScreen(const std::function<void()>& draw)
+	{
+		has_screen_picture = false;
+		if (!draw)
+			return;
+		const Bindings bindings;
+		gl.ActiveTexture(TEXTURE0);
+		if (!screen_picture.texture && !MakeImage(screen_picture, width, height))
+			return;
+		gl.BindFramebuffer(DRAW_FRAMEBUFFER, bindings.draw);
+		const GLuint program = gl.UseProgram ? Get(CURRENT_PROGRAM) : 0;
+		if (program)
+			gl.UseProgram(0);
+		TurnEverythingOff();
+		draw();
+		CopyTo(screen_picture);
+		if (program)
+			gl.UseProgram(program);
+		gl.ActiveTexture(TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, screen_picture.texture);
+		gl.GenerateMipmap(GL_TEXTURE_2D);
+		has_screen_picture = true;
+	}
+
+	bool Capture::TakePicture(int count, const std::function<void()>& only_on_screen)
 	{
 		if (!context || context != CurrentContext())
 			return Fail("the game's window was made again");
 
 		CopyTo(picture);
+		CopyForScreen(only_on_screen);
 		Draw(player, window, GL_NEAREST, 0);
 
 		const Bindings bindings;
@@ -323,7 +353,7 @@ namespace camera
 	void Capture::DrawPicture(const int rectangle[4], int border)
 	{
 		if (has_picture && context == CurrentContext())
-			Draw(picture, rectangle, GL_LINEAR_MIPMAP_LINEAR, border);
+			Draw(has_screen_picture ? screen_picture : picture, rectangle, GL_LINEAR_MIPMAP_LINEAR, border);
 	}
 
 	bool Capture::Fetch(std::vector<uint8_t>& pixels, int& count, bool flush)

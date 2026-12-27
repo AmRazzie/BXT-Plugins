@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "level_draw.hpp"
 #include "menu.hpp"
 
 // What the camera does with the pictures and the videos in the tests.
@@ -35,5 +36,6 @@ struct FakeDrawing
 	int rectangles = 0;
 	std::vector<Lines> lines;
 	std::vector<camera::Line> boxes;
+	std::vector<camera::LevelLines> level; // Into the camera's view.
 };
 extern FakeDrawing fake_drawing;

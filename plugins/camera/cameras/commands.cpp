@@ -24,11 +24,15 @@ namespace camera
 		{ "tilt", cvars.follow_tilt, nullptr, &FollowSettings::tilt, -89, 89 },
 		{ "keep_angle", cvars.follow_keep_angle, &cvars.default_keep_angle, &FollowSettings::keep_angle, 0, 1 },
 		{ "auto", cvars.auto_use, nullptr, &FollowSettings::auto_use, 0, 1, true },
-		{ "auto_when", cvars.auto_when, &cvars.default_auto_when, &FollowSettings::auto_when, 0, 3, true },
+		{ "auto_when", cvars.auto_when, &cvars.default_auto_when, &FollowSettings::auto_when, 0, 4, true },
 		{ "auto_seconds", cvars.auto_seconds, &cvars.default_auto_seconds, &FollowSettings::auto_seconds, 0.1f, 3600, true },
 		{ "auto_lost", cvars.auto_lost, &cvars.default_auto_lost, &FollowSettings::auto_lost, 0, 3600, true },
 		{ "auto_random", cvars.auto_random, &cvars.default_auto_random, &FollowSettings::auto_random, 0, 1, true },
 		{ "glide", cvars.select_time, &cvars.default_select_time, &FollowSettings::glide, 0, 60, true },
+		{ "path_start", cvars.path_start, nullptr, &FollowSettings::path_start, 0, 1, false, true },
+		{ "path_repeat", cvars.path_repeat, nullptr, &FollowSettings::path_repeat, 0, 1, false, true },
+		{ "path_speed", cvars.path_speed, nullptr, &FollowSettings::path_speed, 0.05f, 20, false, true },
+		{ "path_seconds", cvars.path_seconds, nullptr, &FollowSettings::path_seconds, 0.1f, 3600, false, true },
 	};
 
 	namespace
@@ -96,6 +100,14 @@ namespace camera
 		return placed;
 	}
 
+	bool IsLocked(const PlacedCamera* camera)
+	{
+		if (!camera || !camera->locked)
+			return false;
+		Print("The camera \"" + camera->name + "\" is locked. bxt_camera_lock unlocks it.");
+		return true;
+	}
+
 	std::string FollowText(const Follow& follow)
 	{
 		if (follow.mode == Follow::Mode::OFF)
@@ -116,6 +128,8 @@ namespace camera
 		for (size_t i = 0; i < camera.moments.size(); ++i)
 			result.settings[MOMENT + std::to_string(i + 1)] = camera.moments[i];
 		result.follow = camera.follow;
+		if (!camera.path.points.empty())
+			result.path = camera.path;
 		result.belongs = camera.belongs;
 		return result;
 	}
@@ -129,8 +143,12 @@ namespace camera
 				camera.settings.*setting.value = std::min(std::max(static_cast<float>(value->second), setting.min), setting.max);
 		}
 		// Files from before that don't have these.
-		if (from.settings.count("auto"))
+		if (from.settings.count("auto")) {
 			camera.moments.clear();
+			camera.path = {};
+		}
+		if (from.path)
+			camera.path = *from.path;
 		for (const auto& setting : from.settings)
 			if (setting.first.rfind(MOMENT, 0) == 0 && setting.second >= 0 && camera.moments.size() < auto_switch::MOST_MOMENTS)
 				camera.moments.push_back(setting.second);
@@ -163,15 +181,6 @@ namespace camera
 			camera.belongs = BelongsNow(to == "demo" ? Belongs::To::DEMO : to == "folder" ? Belongs::To::FOLDER : Belongs::To::MAP);
 			camera.map = Map();
 			UpdateSettings();
-		}
-
-		// Also tells it.
-		bool IsLocked(const PlacedCamera* camera)
-		{
-			if (!camera || !camera->locked)
-				return false;
-			Print("The camera \"" + camera->name + "\" is locked. bxt_camera_lock unlocks it.");
-			return true;
 		}
 
 		bool PlaceSelected(const Place& place)
@@ -250,6 +259,8 @@ namespace camera
 				text += "\n" + std::to_string(++number) + ". " + camera.name + place + (&camera == list.Selected() ? " (selected)" : "");
 				const auto follow = FollowText(camera.follow);
 				text += (follow.empty() ? "" : ", " + follow) + (camera.locked ? ", locked" : "");
+				if (!camera.path.points.empty())
+					text += ", path with " + std::to_string(camera.path.points.size()) + (camera.path.points.size() > 1 ? " points" : " point");
 				if (camera.belongs.to != Belongs::To::MAP)
 					text += ", belongs to " + BelongsText(camera.belongs);
 			}

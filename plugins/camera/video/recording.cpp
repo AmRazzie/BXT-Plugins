@@ -107,7 +107,7 @@ namespace camera
 		return true;
 	}
 
-	void Recording::End(const CameraView& view)
+	void Recording::End(const CameraView& view, const std::function<void()>& only_on_screen)
 	{
 		Send(false);
 		if (mixer && writer) {
@@ -118,7 +118,7 @@ namespace camera
 			sound_samples = wanted;
 			writer->AddSound(std::move(samples));
 		}
-		if (capture.TakePicture(count))
+		if (capture.TakePicture(count, only_on_screen))
 			pictures = true;
 		else if (error.empty())
 			error = capture.Error();

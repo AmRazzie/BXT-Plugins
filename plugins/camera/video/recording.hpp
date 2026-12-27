@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -33,7 +34,8 @@ namespace camera
 		// See Camera::Game.
 		Camera::Game::Picture Next(double seconds);
 		bool Begin(const int window[4]);
-		void End(const CameraView& view);
+		// See Capture::TakePicture().
+		void End(const CameraView& view, const std::function<void()>& only_on_screen = {});
 		void DrawPicture(const int rectangle[4], int border);
 
 	private:

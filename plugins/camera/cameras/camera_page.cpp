@@ -171,7 +171,7 @@ namespace camera
 				if (!placed)
 					return rows;
 				const auto when = static_cast<When>(placed->settings.auto_when);
-				add({ "The next one comes", cvars.auto_when, 0, 0, 1, { "Never", "After some seconds", "After it first sees you", "When it doesn't see you" },
+				add({ "The next one comes", cvars.auto_when, 0, 0, 1, { "Never", "After some seconds", "After it first sees you", "When it doesn't see you", "At the end of its path" },
 					static_cast<int>(when), [](int value) {
 						SetNumber(cvars.auto_when, static_cast<float>(value));
 						UpdateSettings();
@@ -210,6 +210,7 @@ namespace camera
 					"The time starts when this camera gets selected.",
 					"The time starts when you first come into its view.",
 					"Changes when you leave its view, to the nearest camera that sees you.",
+					"The tab \"Path\" is for making its path. Without one, this camera stays.",
 				};
 				const std::string text = HELP[static_cast<int>(camera.settings.auto_when)];
 				if (static_cast<When>(camera.settings.auto_when) == When::NEVER)
@@ -226,7 +227,7 @@ namespace camera
 			{
 				const auto defaults = DefaultSettings();
 				for (const auto& setting : follow_settings)
-					if (setting.switching == switching)
+					if (setting.switching == switching && !setting.path)
 						camera.settings.*setting.value = defaults.*setting.value;
 				ShowSettings();
 				return std::string("The camera has the default settings for ") + (switching ? "switching" : "following") + " now.";

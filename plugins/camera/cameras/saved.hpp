@@ -18,6 +18,7 @@ namespace camera
 		// These came later, so they can be missing.
 		std::map<std::string, double> settings;
 		std::optional<Follow> follow;
+		std::optional<Path> path;
 		Belongs belongs;
 
 		CameraKey Key() const { return { belongs, map, name }; }

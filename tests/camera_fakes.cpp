@@ -17,6 +17,13 @@ namespace camera
 	void FillBox(const Line& corners, const Color&) { fake_drawing.boxes.push_back(corners); }
 	void DrawLines(const std::vector<Line>& lines, float width, const Color&) { fake_drawing.lines.push_back({ width, lines }); }
 
+	LevelView GetLevelView() { return {}; }
+	void DrawInLevel(const std::vector<LevelLines>& lines, const LevelView&)
+	{
+		fake_video.steps.push_back("lines");
+		fake_drawing.level = lines;
+	}
+
 	Capture::~Capture() {}
 
 	bool Capture::SavePlayer(const int window[4], const int new_size[2])
@@ -32,9 +39,11 @@ namespace camera
 		return true;
 	}
 
-	bool Capture::TakePicture(int count)
+	bool Capture::TakePicture(int count, const std::function<void()>& only_on_screen)
 	{
 		fake_video.steps.push_back("take");
+		if (only_on_screen)
+			only_on_screen();
 		counts[next] = count;
 		next = (next + 1) % BUFFERS;
 		++waiting;

@@ -384,6 +384,7 @@ struct Fake
 	std::map<void*, void*> hooks;
 	int hook_count = 0;
 	std::string drawn;
+	std::vector<std::vector<float>> lines; // In the level.
 	float angles[3] = { 10, 20, 0 };
 };
 static Fake fake;
@@ -593,6 +594,10 @@ static bxt_api MakeApi()
 	api.cvar_float = [](bxt_plugin*, bxt_cvar* cvar) { return std::strtof(reinterpret_cast<std::string*>(cvar)->c_str(), nullptr); };
 	api.cvar_set = [](bxt_plugin*, bxt_cvar* cvar, const char* value) { *reinterpret_cast<std::string*>(cvar) = value; };
 	api.draw_text = [](bxt_plugin*, int x, int, const char* text, const float*) { fake.drawn += text; return x; };
+	api.draw_mode = [](bxt_plugin*, bxt_render_mode) {};
+	api.draw_color = [](bxt_plugin*, const float*) {};
+	api.draw_line_width = [](bxt_plugin*, float) {};
+	api.draw_vertices = [](bxt_plugin*, bxt_primitive, const float* vertices, size_t count) { fake.lines.emplace_back(vertices, vertices + 3 * count); };
 	api.screen = [](bxt_plugin*, bxt_screen* out) { *out = { 640, 480, 16 }; };
 	api.get_interface = [](bxt_plugin*, const char* name_) -> void* {
 		const std::string name(name_);
@@ -2857,6 +2862,456 @@ static void TestAuto()
 	RemoveCameras();
 }
 
+// The way between the points, without the game.
+static void TestPathPoints()
+{
+	const auto point = [](double time, float x, float yaw = 0, float fov = 90) { return PathPoint{ { { x, 0, 0 }, { 0, yaw, 0 } }, fov, time }; };
+	Path path;
+	CHECK(path.Add(point(0, 0, 170)) == 0 && path.Add(point(10, 1000, -170, 50)) == 1);
+	const auto x = [&](double time, bool round = false) { return path.At(time, round).place.origin.x; };
+	CHECK(x(-5) == 0 && x(0) == 0 && x(10) == 1000 && x(20) == 1000 && Near(x(5), 500));
+	// It starts and stops softly, and turns the shorter way around.
+	CHECK(x(0.1) < 5 && x(9.9) > 995);
+	const auto middle = path.At(5, false);
+	CHECK(Near(std::abs(middle.place.angles.y), 180) && Near(middle.fov, 70));
+	// In the middle, with the same time as before, and at the end.
+	CHECK(path.Add(point(5, 500)) == 1 && path.Add(point(5.02, 600)) == 1 && path.points.size() == 3 && path.points[1].time == 5);
+	CHECK(path.Add(point(15, 1000)) == 3 && path.current == 3);
+	// There are no jumps, also in how fast it goes, and it goes through the points.
+	double last = 0, last_speed = 0, most = 0, change = 0;
+	for (int i = 1; i <= 1500; ++i) {
+		const double now = x(i * 0.01), speed = (now - last) * 100;
+		most = std::max(most, std::abs(speed));
+		change = std::max(change, std::abs(speed - last_speed));
+		last = now;
+		last_speed = speed;
+	}
+	CHECK(most < 300 && change < 3 && Near(x(5), 600));
+	// Two points at the same place: the camera stands still, and doesn't go past it.
+	for (double time = 10; time <= 15; time += 0.1)
+		CHECK(Near(x(time), 1000));
+	CHECK(x(9.9) <= 1000);
+
+	path = {};
+	path.Add(point(0, 0));
+	path.Add(point(3, 100));
+	path.Add(point(5, 200));
+	path.Add(point(8, 0));
+	CHECK(path.Closed());
+	CHECK(std::abs(x(0.01)) < 0.01 && std::abs(x(0.01, true)) < std::abs(x(0.01)) + 2);
+	path.points[1].place.origin.y = path.points[2].place.origin.y = 100;
+	const auto y = [&](double time, bool round) { return path.At(time, round).place.origin.y; };
+	path.points[1].place.origin.x = -100;
+	// Around and around, it's as fast at the end as at the start.
+	const double ends = x(8, true) - x(7.99, true), starts = x(0.01, true) - x(0, true);
+	CHECK(ends < -0.1 && std::abs(ends - starts) < 0.05 && std::abs(y(0.01, false)) < 0.01);
+	path.SetSeconds(1, 4);
+	CHECK(path.points[1].time == 4 && path.points[2].time == 6 && path.points[3].time == 9);
+	path.Remove(1);
+	CHECK(path.points.size() == 3 && path.points[1].time == 2 && path.points[2].time == 5);
+	path.Remove(0);
+	CHECK(path.points[0].time == 0 && path.points[1].time == 3);
+	path.demo = true;
+	path.Remove(0);
+	CHECK(path.points[0].time == 3 && path.current == 0 && !path.Closed());
+}
+
+static void TestPath(const std::filesystem::path& file)
+{
+	std::filesystem::remove(file);
+	auto& cvars = fake.cvars;
+	demo_playing = 0;
+	RemoveCameras();
+	const auto old_time = params.frametime;
+	params.frametime = 0.1f;
+	const auto old_level = fake.level;
+	fake.level = "maps/c1a0.bsp";
+	const auto wait = [](double seconds) {
+		for (int i = 0; i < static_cast<int>(seconds * 10 + 0.5); ++i)
+			DrawFrame();
+	};
+	const auto printed = [](const char* text) {
+		const bool same = Printed(text);
+		fake.console.clear();
+		return same;
+	};
+	const auto at = [](float x) { return std::abs(drawn_origins.at(1) - x) < 1; };
+	const auto set = [](const char* x) { Command("bxt_camera_set", { x, "0", "0", "0", "0" }); };
+	fake.console.clear();
+	Command("bxt_camera_path_add");
+	CHECK(printed("There's no camera on this map"));
+	Command("bxt_camera_add", { "a" });
+	DrawFrame();
+	Command("bxt_camera_path");
+	CHECK(printed("needs a point"));
+	set("0");
+	Command("bxt_camera_path_add");
+	CHECK(printed("Point 1 is here. Fly the camera"));
+	Command("bxt_camera_path_play");
+	CHECK(printed("needs at least two points"));
+	set("1000");
+	Command("bxt_camera_path_add", { "4" });
+	CHECK(printed("Point 2: 4 seconds after point 1."));
+	set("1000");
+	cvars["bxt_camera_fov"] = "60";
+	Command("bxt_camera_path_add");
+	CHECK(printed("Point 3: 3 seconds after point 2."));
+	Command("bxt_camera_path_add", { "x" });
+	CHECK(printed("Usage: bxt_camera_path_add"));
+	wait(2);
+	CHECK(at(1000));
+
+	// It only moves in this game, and not while it's paused.
+	Command("bxt_camera_path_play");
+	DrawFrame();
+	CHECK(at(0));
+	wait(2);
+	CHECK(at(500) && seen_fov == 90);
+	params.paused = 1;
+	wait(1);
+	CHECK(at(500));
+	params.paused = 0;
+	wait(3);
+	CHECK(at(1000));
+	wait(3);
+	CHECK(at(1000));
+	fake.console.clear();
+	Command("bxt_camera_list");
+	CHECK(printed("path with 3 points"));
+	// The line is only in the player's view.
+	const auto draws = [] {
+		fake.lines.clear();
+		fake.events[BXT_EVENT_WORLD](nullptr, "", nullptr);
+		return fake.lines.size();
+	};
+	CHECK(draws() == 3 && fake.lines[0].size() == 2 * 16 * 6 && fake.lines[0][0] == 0 && fake.lines[0].end()[-3] == 1000);
+	cvars["bxt_camera_path_show"] = "0";
+	CHECK(draws() == 0);
+	cvars["bxt_camera_path_show"] = "1";
+	// The camera's picture only has it if the player wants that, and a video never.
+	const auto in_picture = [] {
+		fake_drawing.level.clear();
+		DrawFrame();
+		return fake_drawing.level.size();
+	};
+	CHECK(in_picture() == 0);
+	cvars["bxt_camera_path_show_in_picture"] = "1";
+	CHECK(in_picture() == 3 && fake_drawing.level[0].vertices.size() == 2 * 16 * 6);
+	cvars["bxt_camera_hide_hud"] = "1";
+	CHECK(in_picture() == 0);
+	cvars["bxt_camera_hide_hud"] = "0";
+	Command("bxt_camera_record", { "path" });
+	fake_video.steps.clear();
+	CHECK(in_picture() == 3);
+	const auto take = std::find(fake_video.steps.begin(), fake_video.steps.end(), "take");
+	CHECK(std::count(fake_video.steps.begin(), fake_video.steps.end(), "lines") == 1 && take != fake_video.steps.end() && take[1] == "lines");
+	cvars["bxt_camera_path_show_in_picture"] = "0";
+	fake_video.steps.clear();
+	CHECK(in_picture() == 0 && std::count(fake_video.steps.begin(), fake_video.steps.end(), "take") == 1);
+	Command("bxt_camera_record");
+	Command("bxt_camera_path_play");
+	wait(8);
+
+	// The speed, stopping, and starting again at the end.
+	cvars["bxt_camera_path_speed"] = "2";
+	Command("bxt_camera_path_play");
+	wait(1.1);
+	CHECK(at(500));
+	Command("bxt_camera_path_stop");
+	wait(1);
+	CHECK(at(500));
+	cvars["bxt_camera_path_speed"] = "1";
+	cvars["bxt_camera_path_repeat"] = "1";
+	Command("bxt_camera_path_play");
+	wait(9.1);
+	CHECK(at(500));
+	cvars["bxt_camera_path_repeat"] = "0";
+	// Changing the points.
+	fake.console.clear();
+	Command("bxt_camera_path_time", { "2", "2" });
+	CHECK(printed("Point 2: 2 seconds after point 1."));
+	Command("bxt_camera_path_time", { "1", "2" });
+	CHECK(printed("Usage: bxt_camera_path_time <point> <seconds after"));
+	Command("bxt_camera_path_go", { "3" });
+	DrawFrame();
+	CHECK(at(1000) && cvars["bxt_camera_fov"] == "60");
+	set("2000");
+	Command("bxt_camera_path_set", { "3" });
+	CHECK(printed("Point 3 is here now."));
+	for (const auto number : { "0", "4", "x" }) {
+		Command("bxt_camera_path_go", { number });
+		CHECK(printed("Usage: bxt_camera_path_go"));
+	}
+	Command("bxt_camera_path");
+	CHECK(printed("1. Start, at 0 0 0, field of view 90\n2. 2 seconds after point 1, at 1000 0 0, field of view 90\n3. 3 seconds after point 2, at 2000 0 0, field of view 60"));
+	Command("bxt_camera_lock");
+	Command("bxt_camera_path_add");
+	Command("bxt_camera_path_clear");
+	CHECK(printed("is locked"));
+	Command("bxt_camera_path_play");
+	wait(1.1);
+	CHECK(drawn_origins[1] > 100 && drawn_origins[1] < 900);
+	Command("bxt_camera_lock");
+
+	// It's saved with the camera. After selecting the camera, it starts by itself, and the next one can come at its end.
+	Command("bxt_camera_save_all");
+	Command("bxt_camera_path_clear");
+	CHECK(printed("has no path now"));
+	Command("bxt_camera_load_all");
+	Command("bxt_camera_path");
+	CHECK(printed("3. 3 seconds after point 2, at 2000 0 0, field of view 60"));
+	cvars["bxt_camera_auto_when"] = "4";
+	Command("bxt_camera_add", { "b" });
+	set("-500");
+	wait(6);
+	CHECK(at(-500));
+	fake.console.clear();
+	Command("bxt_camera_select", { "a" });
+	wait(4.5);
+	CHECK(drawn_origins[1] > 1000 && drawn_origins[1] < 2000);
+	wait(1);
+	CHECK(at(-500));
+	Command("bxt_camera_status");
+	CHECK(printed("\"a\" to \"b\" (end of its path)"));
+	Command("bxt_camera_select", { "a" });
+	cvars["bxt_camera_auto_when"] = "0";
+	cvars["bxt_camera_path_start"] = "0";
+	Command("bxt_camera_select", { "b" });
+	DrawFrame();
+	Command("bxt_camera_select", { "a" });
+	const float stands = (DrawFrame(), drawn_origins[1]);
+	wait(1);
+	CHECK(at(stands));
+	// The game loads a level.
+	cvars["bxt_camera_path_start"] = "1";
+	Detour<void __cdecl()>("client:HUD_VidInit")();
+	DrawFrame();
+	CHECK(at(0));
+	// A camera that moves behind the player can't have one, but one that looks at them can.
+	Command("bxt_camera_follow", { "player" });
+	Command("bxt_camera_path_play");
+	wait(2.1);
+	CHECK(at(1000));
+	Command("bxt_camera_follow", { "player", "behind" });
+	fake.console.clear();
+	Command("bxt_camera_path_play");
+	CHECK(printed("can't move along a path"));
+	CHECK(draws() == 0);
+	RemoveCameras();
+
+	// The page in the menu.
+	const auto key = [](int key) {
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+		fake.drawn.clear();
+		DrawFrame();
+	};
+	const auto drawn = [](const char* text) { return fake.drawn.find(text) != std::string::npos; };
+	Command("bxt_camera_add", { "m" });
+	set("0");
+	key('q'); // The last key before it would close it.
+	Command("bxt_camera_menu");
+	key(K_TAB);
+	CHECK(drawn("Path of \"m\"") && drawn("None yet") && drawn("New point after"));
+	key(K_INS);
+	CHECK(drawn("Point 1 is here.") && drawn("Start"));
+	set("100");
+	key(K_INS);
+	CHECK(drawn("Point 2: 3 seconds after point 1.") && drawn("Seconds to point 2") && drawn("Move point 2"));
+	set("200");
+	key(K_HOME);
+	CHECK(drawn("Point 2 is here now."));
+	set("100");
+	key(K_HOME);
+	for (int i = 0; i < 4; ++i)
+		key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	CHECK(drawn("Seconds to point 23.1"));
+	for (int i = 0; i < 2; ++i)
+		key(K_DOWNARROW);
+	CHECK(drawn("> Point 23.1 seconds after point 1"));
+	for (int i = 0; i < 3; ++i)
+		key(K_UPARROW);
+	key(K_UPARROW);
+	key(K_UPARROW);
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_auto_when"] == "4" && drawn("Next camera comes"));
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_auto_when"] == "0" && cvars["bxt_camera_path_repeat"] == "1" && drawn("Starts again"));
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_path_repeat"] == "0" && drawn("Play path"));
+	key('g');
+	CHECK(drawn("Stop path"));
+	key('g');
+	key('z');
+	CHECK(drawn("Removed point 2.") && !drawn("Point 2"));
+	key('o');
+	CHECK(drawn("Options for paths") && drawn("Line in the picture"));
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_path_show_in_picture"] == "1");
+	key(K_TAB);
+	key(K_TAB);
+	CHECK(drawn("Settings of \"m\""));
+	Command("bxt_camera_path_menu");
+	DrawFrame();
+	Command("bxt_camera_path_clear");
+	key(K_F1);
+	CHECK(drawn("Path of \"m\"") && drawn("None yet"));
+	Command("bxt_camera_path_menu");
+	fake.drawn.clear();
+	DrawFrame();
+	CHECK(!drawn("Path of"));
+	// It opens with the last tab.
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(drawn("Path of \"m\""));
+	key(K_TAB);
+	key(K_TAB);
+	Command("bxt_camera_menu");
+	cvars["bxt_camera_path_show_in_picture"] = "0";
+	RemoveCameras();
+	fake.level = old_level;
+	params.frametime = old_time;
+	std::filesystem::remove(file);
+}
+
+// With the time of a demo.
+static void TestDemoPath()
+{
+	auto& cvars = fake.cvars;
+	const auto add_text = Detour<void __cdecl(const char*)>("engine:Cbuf_AddText");
+	const std::filesystem::path folder = "demos for the tests";
+	std::filesystem::create_directory(folder);
+	WriteDemo(folder / "path.dem", true);
+	RemoveCameras();
+	const auto old_time = params.frametime;
+	params.frametime = 0.01f;
+	add_text("playdemo path\n");
+	// This level starts at 10 seconds.
+	const auto run = [](double seconds) {
+		for (int i = 0; i < static_cast<int>(seconds * 100 + 0.5); ++i)
+			DemoFrame();
+	};
+	const auto start = [](bool second) {
+		fake.level = second ? "maps/tl_b.bsp" : "maps/tl_a.bsp";
+		demo_start = second ? 1 : 100;
+		StartDemo();
+	};
+	// Going back starts the demo again, and then it goes through the first level.
+	const auto back = [&](double time) {
+		CHECK(fake.ran == "playdemo \"path\"");
+		add_text(fake.ran.c_str());
+		start(false);
+		for (int i = 0; i < 3000 && (demo_start == 100 || std::abs(client_time - time) > 0.05); ++i) {
+			DemoFrame();
+			if (demo_start == 100 && client_time >= 109)
+				start(true);
+		}
+		run(0.1);
+		CHECK(std::abs(client_time - time) < 0.05);
+	};
+	const auto until = [&](double time) {
+		for (int i = 0; i < 1000 && client_time < time; ++i)
+			DemoFrame();
+	};
+	// The view needs real time to get there after the player put the camera somewhere else.
+	const auto place = [] {
+		const auto old = std::exchange(fake.console, "");
+		Command("bxt_camera_list");
+		const auto text = std::exchange(fake.console, old);
+		const auto selected = text.find("(selected)");
+		return std::stof(text.substr(text.rfind(" at ", selected) + 4));
+	};
+	const auto at = [&](float x) { return std::abs(place() - x) < 3; };
+	const auto set = [](const char* x) { Command("bxt_camera_set", { x, "0", "0", "0", "0" }); };
+	start(true);
+	until(3);
+	Command("bxt_camera_add", { "a" });
+	Command("bxt_camera_demo_pause");
+	set("0");
+	fake.console.clear();
+	Command("bxt_camera_path_add");
+	CHECK(Printed("Point 1 is here. Let the demo go on"));
+	set("50");
+	Command("bxt_camera_path_add");
+	CHECK(Printed("Point 1 is here now. Let the demo go on"));
+	set("0");
+	Command("bxt_camera_path_add");
+	Command("bxt_camera_demo_pause");
+	until(5);
+	Command("bxt_camera_demo_pause");
+	set("400");
+	Command("bxt_camera_path_add");
+	CHECK(Printed("Point 2: At 0:14"));
+	// It stays where the player puts it until the demo goes on.
+	run(0.5);
+	CHECK(at(400));
+	set("700");
+	run(0.5);
+	CHECK(at(700));
+	Command("bxt_camera_demo_pause");
+	run(1.5);
+	CHECK(at(400));
+
+	// To another place in the demo, also while it's paused.
+	Command("bxt_camera_demo_pause");
+	fake.ran.clear();
+	Command("bxt_camera_demo_goto", { "13" });
+	back(4);
+	CHECK(std::abs(place() - 200) < 15);
+	fake.ran.clear();
+	Command("bxt_camera_path_go", { "1" });
+	back(3);
+	CHECK(at(0));
+	// It moves evenly while the demo plays.
+	Command("bxt_camera_demo_pause");
+	run(0.2);
+	float last = place(), last_step = 0, most = 0;
+	for (int i = 0; i < 150; ++i) {
+		DemoFrame();
+		const float step = place() - last;
+		if (i > 0)
+			most = std::max(most, std::abs(step - last_step));
+		last = place();
+		last_step = step;
+	}
+	CHECK(last > 300 && last < 400 && most <= 1);
+	// Without the path, and back on it.
+	Command("bxt_camera_path_stop");
+	run(0.3);
+	CHECK(at(last));
+	Command("bxt_camera_path_play");
+	run(1);
+	CHECK(at(400));
+	fake.console.clear();
+	Command("bxt_camera_path_time", { "2", "0:12" });
+	CHECK(Printed("Another point already has this time."));
+	Command("bxt_camera_path_time", { "2", "0:18" });
+	CHECK(Printed("Point 2: At 0:18."));
+	run(0.1);
+	CHECK(place() < 390);
+
+	// The next camera comes when the demo gets to the last point.
+	cvars["bxt_camera_auto_when"] = "4";
+	Command("bxt_camera_add", { "b" });
+	set("-500");
+	Command("bxt_camera_select", { "a" });
+	until(8.9);
+	CHECK(!at(-500));
+	until(9.2);
+	CHECK(at(-500));
+	RemoveCameras();
+	std::filesystem::remove_all(folder);
+	add_text("playdemo test\n");
+	fake.level = "maps/c1a0.bsp";
+	demo_start = 100;
+	StartDemo();
+	run(0.2);
+	params.frametime = old_time;
+	demo_playing = 0;
+}
+
 static void TestSaved(const std::filesystem::path& file)
 {
 	std::filesystem::remove(file);
@@ -3050,9 +3505,12 @@ static void TestLists()
 		std::string RemoveKind(int) override { return ""; }
 		bool KeysInGame() override { return false; }
 		void SetKeysInGame(bool) override {}
-		std::string Keys() override { return ""; }
-		void SetKeys(const std::string&) override {}
-		std::string open_keys[2] = { "f8", "f9" };
+		std::string keys;
+		std::string Keys() override { return keys; }
+		void SetKeys(const std::string& new_keys) override { keys = new_keys; }
+		double time = 100;
+		double Time() override { return time; }
+		std::string open_keys[TAB_COUNT] = { "f8", "", "f9" };
 		std::string OpenKey(MenuTab tab) override { return open_keys[static_cast<int>(tab)]; }
 		void SetOpenKey(MenuTab tab, const std::string& key) override { open_keys[static_cast<int>(tab)] = key; }
 		std::string Position() override { return "0 0"; }
@@ -3088,6 +3546,9 @@ static void TestLists()
 	key(K_F1 + 7);
 	CHECK(menu.Tab() == MenuTab::CAMERAS && !shows(0));
 	point(120, 20);
+	key(K_MOUSE1);
+	CHECK(menu.Tab() == MenuTab::PATH && !shows(0));
+	point(230, 20);
 	key(K_MOUSE1);
 	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(8) && !shows(9));
 
@@ -3177,6 +3638,78 @@ static void TestLists()
 	CHECK(actions.selected == 0);
 	key(K_PGDN);
 	CHECK(actions.selected == 1);
+
+	// Holding Esc removes a key, and a short press keeps it.
+	const auto has = [&](const char* text) { return canvas.drawn.find(text) != std::string::npos; };
+	menu.Close();
+	menu.Open();
+	key('o');
+	key('o');
+	key(K_DOWNARROW);
+	key(K_ENTER);
+	CHECK(has("Press a key") && has("Hold Esc"));
+	key(K_ESCAPE);
+	CHECK(menu.IsOpen() && actions.keys.empty() && !has("Press a key"));
+	key(K_ENTER);
+	menu.KeyDown(K_ESCAPE, false);
+	actions.time += 0.5;
+	// The system repeats the key.
+	menu.KeyDown(K_ESCAPE, false);
+	draw();
+	CHECK(has("Keep holding Esc") && actions.keys.empty());
+	actions.time += 0.4;
+	draw();
+	menu.KeyUp(K_ESCAPE);
+	CHECK(menu.IsOpen() && actions.keys == "add=NONE" && has("\"New camera\" has no key now.") && has("None"));
+	key('n');
+	CHECK(!has("Kind of the new camera"));
+	// Another button's key, which has none after that.
+	key(K_ENTER);
+	key('f');
+	CHECK(actions.keys == "add=F fly=NONE" && has("\"Fly it\" has no key anymore."));
+	// The same button on another tab has none either.
+	key(K_TAB);
+	CHECK(menu.Tab() == MenuTab::PATH && menu.GameAction('f', false) == MenuAction::ADD && menu.GameAction('n', false) == MenuAction::NONE);
+	CHECK(menu.GameAction(K_INS, false) == MenuAction::PATH_ADD && menu.GameAction('g', false) == MenuAction::PATH_PLAY
+		&& menu.GameAction('q', true) == MenuAction::PREVIOUS_DEMO && menu.GameAction(K_TAB, false) == MenuAction::NONE);
+	// Taking the key of a button that's also on another tab. The one that has the old key there gets the new one.
+	actions.keys = "play_folder=Y";
+	key('o');
+	key('o');
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_ENTER);
+	key('v');
+	CHECK(actions.keys == "path_play=V play_folder=Y record=G" && !has("no key"));
+	key(K_ENTER);
+	key('g');
+	CHECK(actions.keys == "play_folder=Y");
+	actions.keys.clear();
+	key(K_ENTER);
+	key(K_SPACE);
+	CHECK(actions.keys == "demo_pause=G path_play=SPACE play_folder=SPACE");
+	actions.keys.clear();
+	// The key that opens the tab.
+	key(K_UPARROW);
+	for (int i = 0; i < 40; ++i)
+		key(K_DOWNARROW);
+	key(K_UPARROW);
+	key(K_ENTER);
+	key(K_F1 + 8);
+	CHECK(has("F9 already opens the menu with the tab \"Demos\".") && actions.open_keys[1].empty());
+	key(K_ENTER);
+	key(K_F1 + 6);
+	CHECK(actions.open_keys[1] == "F7" && has("Open this page"));
+	key(K_ENTER);
+	menu.KeyDown(K_ESCAPE, false);
+	actions.time += 1;
+	draw();
+	menu.KeyUp(K_ESCAPE);
+	CHECK(actions.open_keys[1].empty() && has("No key opens this page now.") && menu.IsOpen());
+	key(K_ESCAPE);
+	CHECK(!menu.IsOpen());
 }
 
 static void TestMenu()
@@ -3387,6 +3920,9 @@ static void TestMenu()
 	CHECK(cvars["bxt_camera_menu_keys"] == "record_demo=TAB tab=B");
 	key('b');
 	draw();
+	CHECK(drawn("Path of"));
+	key('b');
+	draw();
 	CHECK(drawn("Demos in the folder of the game"));
 	key('b');
 	cvars["bxt_camera_menu_keys"] = "";
@@ -3530,7 +4066,7 @@ static void TestMenu()
 	Command("bxt_camera_menu");
 	draw();
 	point(-1000, -1000);
-	point(300, 45);
+	point(500, 45);
 	key(K_MOUSE1, 1);
 	point(-10, -6);
 	key(K_MOUSE1, 0);
@@ -3678,9 +4214,10 @@ static void TestMenu()
 	draw();
 	CHECK(drawn("- runs/"));
 	key(K_LEFTARROW);
-	// The page stays the same while the other tab is open.
+	// The page stays the same while another tab is open.
 	key(K_DOWNARROW);
 	key(K_DOWNARROW);
+	key(K_TAB);
 	key(K_TAB);
 	key(K_TAB);
 	fake.ran.clear();
@@ -4747,6 +5284,9 @@ int main(int, char** argv)
 	TestGameSounds();
 	TestRecording(std::filesystem::absolute(argv[0]).parent_path());
 	TestAuto();
+	TestPathPoints();
+	TestPath(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
+	TestDemoPath();
 	TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
 	TestBelongs(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
 	TestKinds(std::filesystem::absolute(argv[0]).parent_path() / "kinds.txt");
