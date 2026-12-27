@@ -1,0 +1,245 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "demos.hpp"
+
+namespace camera
+{
+	struct Color
+	{
+		float r, g, b, a = 1;
+	};
+
+	struct Area
+	{
+		int x = 0, y = 0, width = 0, height = 0;
+
+		bool Has(float px, float py) const;
+	};
+
+	struct Canvas
+	{
+		virtual ~Canvas() = default;
+		virtual void Fill(const Area& area, const Color& color) = 0;
+		virtual void Text(int x, int y, const std::string& text, const Color& color) = 0;
+		virtual int TextWidth(const std::string& text) = 0;
+
+		int width = 640, height = 480, line = 16;
+	};
+
+	// Something to change in the menu.
+	struct Setting
+	{
+		std::string name, text; // The text is its value.
+		float value = 0, min = 0, max = 1, step = 1;
+		bool slider = true; // Otherwise a click goes to the next value.
+		// For the list of demos, instead of the value.
+		std::vector<std::string> columns;
+		enum class Folder { NO, CLOSED, OPEN } folder = Folder::NO;
+	};
+
+	// How far the demo is that plays now, in seconds.
+	struct Timeline
+	{
+		struct Level
+		{
+			double start;
+			std::string map;
+		};
+
+		double position = 0, length = 0; // The length is 0 if there's nothing to show.
+		std::vector<Level> levels;
+	};
+
+	enum class MenuTab { CAMERAS, DEMOS };
+	constexpr int TAB_COUNT = 2;
+	enum class MenuPage { MAIN, OPTIONS, KEYS,
+		KINDS, // What kind of camera to add.
+		AUTO }; // When the next camera gets selected.
+	enum class MenuAction { NONE, TAB, PAGE, CLOSE,
+		// For cameras.
+		ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT, AUTO, MOMENT,
+		AUTO_DEFAULTS, AUTO_MAKE_DEFAULT, // The same buttons as above on the page for switching.
+		SCROLL, // For its key, which the player holds in the game while they turn the mouse wheel.
+		// For demos.
+		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO, WHOLE_LEVEL };
+
+	// What the menu does. The functions with a text return what to tell the player.
+	struct MenuActions
+	{
+		virtual ~MenuActions() = default;
+		virtual std::vector<std::string> Cameras() = 0;
+		virtual int Selected() = 0;
+		virtual void Select(int camera) = 0;
+		// The main pages have the settings of the selected camera, and the demos. The menu has its own ones for the
+		// keys. The page with the kinds has a row for each one, and choosing it adds a camera.
+		virtual std::vector<Setting> Settings(MenuTab tab, MenuPage page) = 0;
+		// Changes a setting, and plays a demo.
+		virtual std::string Set(MenuTab tab, MenuPage page, int setting, float value) = 0;
+		// Plays all demos of a folder in the list, or a demo in the list and the ones after it in its folder.
+		virtual std::string PlayFolder(int setting) = 0;
+		// These are for everything except for TAB, PAGE, CLOSE and PLAY. PLAY_FOLDER is for stopping it.
+		virtual bool Enabled(MenuAction action) = 0;
+		// If the button has another text now, or an empty one.
+		virtual std::string Text(MenuAction action) = 0;
+		// Not for RENAME.
+		virtual std::string Run(MenuAction action) = 0;
+		virtual DemoOrder Order() = 0;
+		virtual void SetOrder(const DemoOrder& order) = 0;
+		virtual Timeline DemoTimeline() = 0;
+		virtual std::string MoveDemo(double position) = 0;
+		virtual std::string Rename(const std::string& name) = 0;
+		virtual size_t LongestName() = 0;
+		// Saves the settings of the selected camera as a kind. Returns what's wrong, like Rename().
+		virtual std::string SaveKind(const std::string& name) = 0;
+		virtual std::string RemoveKind(int kind) = 0;
+		// The changed keys of the menu, such as "add=A place=F3".
+		virtual std::string Keys() = 0;
+		virtual void SetKeys(const std::string& keys) = 0;
+		// Whether they also work while the menu is closed.
+		virtual bool KeysInGame() = 0;
+		virtual void SetKeysInGame(bool on) = 0;
+		// The key that opens the menu with this tab, or an empty text.
+		virtual std::string OpenKey(MenuTab tab) = 0;
+		virtual void SetOpenKey(MenuTab tab, const std::string& key) = 0;
+		// Where the player moved the menu: two numbers from 0 to 1, or an empty text.
+		virtual std::string Position() = 0;
+		virtual void SetPosition(const std::string& position) = 0;
+	};
+
+	// The name of a key in the console, or an empty text if it can't be bound.
+	std::string KeyName(int key);
+
+	// The menu without the game. Keys are the engine's key numbers.
+	class Menu
+	{
+	public:
+		explicit Menu(MenuActions& actions);
+
+		// With the same tab as the last time.
+		void Open();
+		void Close();
+		MenuTab Tab() const { return tab; }
+		void ShowTab(MenuTab tab);
+		// For a button that needs the menu, if its key was pressed while the menu was closed. After a new camera it closes again.
+		void OpenFor(MenuAction action);
+		// What a key does while the menu is closed.
+		MenuAction GameAction(int key, bool demo);
+		bool IsScrollKey(int key);
+		bool IsOpen() const { return open; }
+		// All keys are for a name now, or for choosing a key.
+		bool Typing() const { return typing || changed_key >= 0; }
+
+		void KeyDown(int key, bool shift);
+		void KeyUp(int key);
+		void MoveMouse(float x, float y);
+		// It stays away from the camera's picture if there's room.
+		void Draw(Canvas& canvas, const Area* picture);
+
+	private:
+		struct Button
+		{
+			MenuAction action;
+			Area area;
+		};
+
+		struct Row
+		{
+			int setting;
+			Area area, slider;
+		};
+
+		// A list that can be longer than the menu, with what's necessary for its scroll bar.
+		struct List
+		{
+			int first = 0, count = 0, rows = 1;
+			Area area, bar; // The bar is empty if everything fits.
+
+			void Scroll(int new_first);
+			// The part of the list where the bar can be.
+			Area Track() const;
+		};
+
+		bool Enabled(MenuAction action);
+		void Run(MenuAction action);
+		void Refresh();
+		void ReadKeys();
+		void ChangeKey(int key);
+		std::string OpenKeyName(MenuTab tab);
+		void ShowPage(MenuPage page);
+		// The one with the demos doesn't have values, and clicks start or open something.
+		bool ShowsDemos() const { return tab == MenuTab::DEMOS && page == MenuPage::MAIN; }
+		void Confirm();
+		void SelectCamera(int camera);
+		void SelectSetting(int setting);
+		void Step(int setting, int direction);
+		// To where the pointer is.
+		void Drag();
+		void MovePanel();
+		void MoveBar();
+		void Click();
+		void Wheel(int direction);
+		void DrawTabs(Canvas& canvas, const Area& area);
+		void DrawBar(Canvas& canvas, List& list);
+		void DrawCameras(Canvas& canvas);
+		// Returns where the columns start.
+		std::vector<int> DrawDemo(Canvas& canvas, const Setting& demo, const Area& area, const Color& name, const Color& columns);
+		// A click on one sorts the list.
+		void DrawHeadings(Canvas& canvas, const Area& area);
+		void DrawSettings(Canvas& canvas);
+		void DrawButtons(Canvas& canvas, Area area);
+		// The time in the demo where the pointer is.
+		double PointedTime() const;
+		void DrawTimeline(Canvas& canvas, const Area& area);
+		void DrawPointer(Canvas& canvas);
+
+		MenuActions& actions;
+		bool open = false, typing = false;
+		bool naming_kind = false; // The typed name is for a kind of camera, and not for the selected one.
+		bool opened_for_adding = false;
+		MenuTab tab = MenuTab::CAMERAS;
+		MenuPage page = MenuPage::MAIN;
+		std::vector<std::string> cameras;
+		std::vector<Setting> settings;
+		int camera = 0, setting = 0;
+		int shown_camera = 0; // The selected one in the last frame.
+		List camera_list, setting_list;
+		bool show_setting = false; // The list has to scroll to the selected one.
+		struct { int setting = 0, first = 0; } left_at[TAB_COUNT]; // On the main pages.
+		std::vector<int> keys[TAB_COUNT]; // For each action.
+		std::vector<int> key_rows; // The actions on the page with the keys.
+		int changed_key = -1; // The row of the key that gets chosen now.
+		int dragged = -1; // The setting whose slider moves with the pointer.
+		std::string typed, message;
+		bool moved = false; // The player chose where the menu is, as a part of the room on the screen.
+		float panel_x = 0, panel_y = 0;
+		bool moving = false; // They do that now, and this is where the pointer holds it.
+		float hold_x = 0, hold_y = 0;
+		bool seeking = false; // The mouse button is down on the timeline. The demo moves when it's up.
+		List* scrolled = nullptr; // The one whose bar moves with the pointer.
+
+		// Where things were in the last frame.
+		std::vector<Button> buttons;
+		std::vector<Row> rows;
+		std::vector<Area> headings;
+		Timeline timeline;
+		Area timeline_area, timeline_track;
+		Area panel, title, tabs[TAB_COUNT];
+		int row_height = 1;
+		int screen_width = 0, screen_height = 0;
+		float mouse_x = -1, mouse_y = -1;
+	};
+
+	// The game's own function for this can't draw dark colors.
+	void FillRectangle(const Area& area, const Color& color);
+
+	struct Line
+	{
+		float x1, y1, x2, y2;
+	};
+	// From one corner to the other. Unlike areas, these can end in the middle of a pixel.
+	void FillBox(const Line& corners, const Color& color);
+	void DrawLines(const std::vector<Line>& lines, float width, const Color& color);
+}

@@ -1,0 +1,33 @@
+// The menu in the game.
+#pragma once
+
+#include "menu.hpp"
+#include "plugin.hpp"
+
+namespace camera
+{
+	bool MenuOpen();
+	bool MenuShowsCameras(); // It's open with that tab.
+	void CloseMenu();
+	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*);
+	// Whether a key with this command closes the menu that is open now.
+	bool ClosesMenu(const std::string& command);
+	// The game turned something that looked straight ahead, and the pointer moves by as much as the mouse did for that.
+	void MoveMenuPointer(cl_enginefunc_t& client, const Vec3& turned);
+	// It stays away from the camera's picture, which can be empty.
+	void DrawMenu(const bxt_screen& screen, const Area& picture);
+	// In every frame, also without a HUD.
+	void UpdateMenu();
+
+	// The keys that go to the menu and not to the game.
+	namespace menu_keys
+	{
+		// Returns false if the game should get it.
+		bool Take(int key, int down);
+		// For the menu. The key that opened it also closes it.
+		void Give(int key, bool closes);
+		// For keys that do something while the menu is closed. Returns false if the game should get it.
+		bool PressInGame(int key, const char* binding);
+	}
+}

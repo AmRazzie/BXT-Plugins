@@ -1,0 +1,529 @@
+#include "game_menu.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <map>
+#include <set>
+#include <utility>
+
+#include "HLSDK/public/keydefs.h"
+
+#include "demo.hpp"
+#include "pages.hpp"
+#include "scene.hpp"
+
+namespace camera
+{
+	namespace
+	{
+		// For each tab.
+		const char* const OPEN_COMMANDS[TAB_COUNT] = { "bxt_camera_menu", "bxt_camera_demo_menu" };
+		int opened_with = 0; // The key that opened the menu.
+		std::string new_open_keys[TAB_COUNT]; // Chosen in the menu for that.
+
+		// What the menu shows and does. Most of it are the commands, whose answers it also shows.
+		class GameMenuActions : public MenuActions
+		{
+		public:
+			std::vector<std::string> Cameras() override
+			{
+				std::vector<std::string> names;
+				for (const auto& camera : cameras[Map()].All())
+					names.push_back(camera.name);
+				return names;
+			}
+
+			int Selected() override
+			{
+				auto& list = cameras[Map()];
+				return list.All().empty() ? 0 : static_cast<int>(list.Selected() - list.All().data());
+			}
+
+			void Select(int camera) override
+			{
+				SelectCamera(camera);
+			}
+
+			std::vector<Setting> Settings(MenuTab tab, MenuPage page) override
+			{
+				std::vector<Setting> settings;
+				for (const auto& row : Rows(tab, page)) {
+					Setting setting;
+					setting.name = row.name;
+					setting.slider = row.values.empty();
+					setting.columns = row.columns;
+					setting.folder = row.folder;
+					if (setting.slider) {
+						setting.value = api->cvar_float(plugin, row.cvar);
+						setting.text = NumberText(setting.value);
+						setting.min = row.min;
+						setting.max = row.max;
+						setting.step = row.step;
+					} else {
+						setting.value = static_cast<float>(row.value);
+						setting.text = row.values[row.value];
+						setting.max = static_cast<float>(row.values.size() - 1);
+					}
+					settings.push_back(setting);
+				}
+				return settings;
+			}
+
+			std::string Set(MenuTab tab, MenuPage page, int setting, float value) override
+			{
+				const auto rows = Rows(tab, page);
+				if (setting >= static_cast<int>(rows.size()))
+					return "";
+				const auto& row = rows[setting];
+				if (!row.values.empty())
+					return row.choose(static_cast<int>(value));
+				SetNumber(row.cvar, value);
+				UpdateSettings();
+				return "";
+			}
+
+			std::string PlayFolder(int setting) override
+			{
+				const auto rows = Rows(MenuTab::DEMOS, MenuPage::MAIN);
+				return setting < static_cast<int>(rows.size()) ? rows[setting].play_folder() : "";
+			}
+
+			bool Enabled(MenuAction action) override
+			{
+				return Part(action).Enabled(action);
+			}
+
+			std::string Text(MenuAction action) override
+			{
+				return Part(action).Text(action);
+			}
+
+			std::string Run(MenuAction action) override
+			{
+				return Part(action).Run(action);
+			}
+
+			DemoOrder Order() override
+			{
+				return ReadOrder(camera::Text(cvars.demo_sort));
+			}
+
+			void SetOrder(const DemoOrder& order) override
+			{
+				api->cvar_set(plugin, cvars.demo_sort, OrderText(order).c_str());
+			}
+
+			Timeline DemoTimeline() override
+			{
+				return demo::GetTimeline();
+			}
+
+			std::string MoveDemo(double position) override
+			{
+				return RunCommand(demo::GotoCommand, { std::to_string(position).c_str() });
+			}
+
+			std::string Rename(const std::string& name) override
+			{
+				const auto text = RunCommand(RenameCommand, { name.c_str() });
+				const auto placed = camera::Selected();
+				return placed && placed->name == name ? "" : text;
+			}
+
+			std::string Keys() override
+			{
+				return camera::Text(cvars.menu_keys);
+			}
+
+			std::string Position() override
+			{
+				return camera::Text(cvars.menu_position);
+			}
+
+			void SetPosition(const std::string& position) override
+			{
+				api->cvar_set(plugin, cvars.menu_position, position.c_str());
+			}
+
+			void SetKeys(const std::string& keys) override
+			{
+				api->cvar_set(plugin, cvars.menu_keys, keys.c_str());
+			}
+
+			bool KeysInGame() override
+			{
+				return camera::Enabled(cvars.game_keys);
+			}
+
+			void SetKeysInGame(bool on) override
+			{
+				SetNumber(cvars.game_keys, on);
+			}
+
+			std::string SaveKind(const std::string& name) override
+			{
+				const auto text = RunCommand(SaveKindCommand, { name.c_str() });
+				return text.rfind("Saved", 0) == 0 ? "" : text;
+			}
+
+			std::string RemoveKind(int kind) override
+			{
+				const auto rows = Rows(MenuTab::CAMERAS, MenuPage::KINDS);
+				return kind < static_cast<int>(rows.size()) ? RunCommand(RemoveKindCommand, { rows[kind].name.c_str() }) : "";
+			}
+
+			std::string OpenKey(MenuTab tab) override
+			{
+				const auto client = game->Client();
+				const auto key = client ? client->Key_LookupBinding(OPEN_COMMANDS[static_cast<int>(tab)]) : nullptr;
+				return key ? key : "";
+			}
+
+			void SetOpenKey(MenuTab tab, const std::string& key) override
+			{
+				const auto old = OpenKey(tab);
+				if (!old.empty() && !SameName(old, key))
+					api->run(plugin, ("unbind \"" + old + "\"").c_str());
+				opened_with = 0;
+				new_open_keys[static_cast<int>(tab)] = key;
+				api->run(plugin, ("bind \"" + key + "\" \"" + OPEN_COMMANDS[static_cast<int>(tab)] + "\"").c_str());
+			}
+
+			size_t LongestName() override
+			{
+				return 32;
+			}
+
+		private:
+			static MenuPart& Part(MenuTab tab)
+			{
+				return tab == MenuTab::DEMOS ? DemoPart() : CameraPart();
+			}
+
+			static MenuPart& Part(MenuAction action)
+			{
+				return Part(action >= MenuAction::PLAY ? MenuTab::DEMOS : MenuTab::CAMERAS);
+			}
+
+			static std::vector<Row> Rows(MenuTab tab, MenuPage page)
+			{
+				return page == MenuPage::OPTIONS ? Part(tab).Options() : page == MenuPage::KINDS ? Part(tab).Kinds()
+					: page == MenuPage::AUTO ? Part(tab).Auto() : Part(tab).Main();
+			}
+		};
+
+		GameMenuActions menu_actions;
+		Menu menu(menu_actions);
+		int menu_frames = 0; // Since the menu was drawn.
+		// What a key did while the menu was closed.
+		std::string notice;
+		double notice_time = -100;
+
+		void ShowNotice(const std::string& text)
+		{
+			notice = text;
+			notice_time = Now();
+		}
+
+		struct GameCanvas : Canvas
+		{
+			explicit GameCanvas(const bxt_screen& screen)
+			{
+				width = screen.width;
+				height = screen.height;
+				line = std::max(screen.line_height, 8);
+			}
+
+			void Fill(const Area& area, const Color& color) override
+			{
+				FillRectangle(area, color);
+			}
+
+			void Text(int x, int y, const std::string& text, const Color& color) override
+			{
+				if (!text.empty())
+					api->draw_text(plugin, x, y, text.c_str(), &color.r);
+			}
+
+			int TextWidth(const std::string& text) override
+			{
+				int length = 0, height = 0;
+				if (const auto client = game->Client())
+					client->pfnDrawConsoleStringLen(text.c_str(), &length, &height);
+				return length;
+			}
+		};
+	}
+
+	std::string RunCommand(bxt_command_fn command, std::vector<const char*> args)
+	{
+		std::string text;
+		printed = &text;
+		command(plugin, static_cast<int>(args.size()), args.data(), nullptr);
+		printed = nullptr;
+		// This is for copying it from the console.
+		const auto start = text.find(" To put it here again:");
+		if (start != std::string::npos)
+			text.erase(start, text.find('\n', start) - start);
+		std::replace(text.begin(), text.end(), '\n', ' ');
+		return text;
+	}
+
+	Row Switch(const char* name, bxt_cvar* cvar, const char* off, const char* on)
+	{
+		return { name, cvar, 0, 1, 1, { off, on }, Enabled(cvar), [cvar](int value) {
+			SetNumber(cvar, static_cast<float>(value));
+			UpdateSettings();
+			return std::string();
+		} };
+	}
+
+	Row MenuPositionRow()
+	{
+		const bool moved = !Text(cvars.menu_position).empty();
+		return { "Menu position", nullptr, 0, 0, 1, { "Automatic", "Yours" }, moved, [](int value) {
+			api->cvar_set(plugin, cvars.menu_position, "");
+			return std::string(value ? "Drag the top of the menu to move it." : "");
+		} };
+	}
+
+	bool MenuOpen()
+	{
+		return menu.IsOpen();
+	}
+
+	bool MenuShowsCameras()
+	{
+		return menu.IsOpen() && menu.Tab() == MenuTab::CAMERAS;
+	}
+
+	void CloseMenu()
+	{
+		menu.Close();
+	}
+
+	void MoveMenuPointer(cl_enginefunc_t& client, const Vec3& turned)
+	{
+		const auto setting = [&](const char* name) { return client.pfnGetCvarFloat(const_cast<char*>(name)); };
+		const float x = setting("m_yaw") * setting("sensitivity"), y = setting("m_pitch") * setting("sensitivity");
+		const float speed = Number(cvars.menu_speed, 0.05f, 20);
+		if (x != 0 && y != 0)
+			menu.MoveMouse(-std::remainder(turned.y, 360.0f) / x * speed, turned.x / y * speed);
+	}
+
+	namespace menu_keys
+	{
+		namespace
+		{
+			constexpr double SAME_MOMENT = 0.5;
+			int last = 0; // The last key before the menu was open, which may have opened it.
+			double last_time = 0;
+			// The game shouldn't see that these are released.
+			std::set<int> taken;
+			std::map<int, double> pressed; // When, for keys that are held down.
+			bool shift = false;
+
+			// The system repeats keys that are held down, which is only useful for moving in the menu and for typing.
+			bool Repeated(int key)
+			{
+				constexpr double LONGEST_REPEAT = 1;
+				const int moving[] = { K_UPARROW, K_DOWNARROW, K_LEFTARROW, K_RIGHTARROW, K_PGUP, K_PGDN, K_KP_UPARROW, K_KP_DOWNARROW,
+					K_KP_LEFTARROW, K_KP_RIGHTARROW, K_KP_PGUP, K_KP_PGDN, K_MWHEELUP, K_MWHEELDOWN };
+				const double now = Now();
+				const auto before = pressed.find(key);
+				const bool repeated = before != pressed.end() && now - before->second < LONGEST_REPEAT;
+				pressed[key] = now;
+				return repeated && !menu.Typing() && std::find(std::begin(moving), std::end(moving), key) == std::end(moving);
+			}
+
+			bool ConsoleOpen()
+			{
+				const auto client = game->Client();
+				return client && client->Con_IsVisible();
+			}
+		}
+
+		void Give(int key, bool closes)
+		{
+			if (closes && !menu.Typing())
+				menu.Close();
+			else
+				menu.KeyDown(key, shift);
+		}
+
+		bool Take(int key, int down)
+		{
+			if (key == K_SHIFT)
+				shift = down != 0;
+			if (!down) {
+				menu.KeyUp(key);
+				pressed.erase(key);
+				return taken.erase(key) != 0;
+			}
+			if (!MenuOpen() || ConsoleOpen()) {
+				last = key;
+				last_time = Now();
+				pressed[key] = Now();
+				return false;
+			}
+			if (key == '`' || key == '~') {
+				CloseMenu();
+				return false;
+			}
+			taken.insert(key);
+			// There's no console now, so the mouse is for the menu.
+			control::in_game = true;
+			if (Repeated(key))
+				return true;
+			const auto opens = [name = KeyName(key)](MenuTab tab) {
+				return !name.empty() && (name == new_open_keys[static_cast<int>(tab)] || SameName(name, menu_actions.OpenKey(tab)));
+			};
+			// The key for the other tab shows it first.
+			const bool demos = opens(MenuTab::DEMOS);
+			Give(key, opens(MenuTab::CAMERAS) || (demos ? menu.Tab() == MenuTab::DEMOS : key == opened_with));
+			return true;
+		}
+	}
+
+	namespace
+	{
+		bool OpenMenu()
+		{
+			if (LoadedMap().empty())
+				return false;
+			const bool console = menu_keys::ConsoleOpen();
+			if (console)
+				Print("Close the console to use the menu. To open it with a key: bind F8 bxt_camera_menu");
+			// The same key also closes it.
+			opened_with = !console && Now() - menu_keys::last_time < menu_keys::SAME_MOMENT ? menu_keys::last : 0;
+			control::mouse_started = false;
+			menu_frames = 0;
+			UpdateSettings();
+			menu.Open();
+			return true;
+		}
+	}
+
+	namespace menu_keys
+	{
+		namespace
+		{
+			bool ScrollKeyHeld()
+			{
+				return std::any_of(pressed.begin(), pressed.end(), [](const auto& key) { return menu.IsScrollKey(key.first); });
+			}
+
+			// The distance of a camera that moves behind something, and the zoom of others.
+			bool Scroll(int direction)
+			{
+				const auto placed = Selected();
+				if (!placed || !Enabled(cvars.show))
+					return false;
+				const bool behind = placed->follow.mode == Follow::Mode::BEHIND;
+				constexpr float STEP = 10, MOST = 1000;
+				const auto cvar = behind ? cvars.follow_distance : cvars.fov;
+				const float step = behind ? STEP : Number(cvars.fov_step, 0.1f, MAX_FOV);
+				const float value = Number(cvar, behind ? 0 : MIN_FOV, behind ? MOST : MAX_FOV) - direction * step;
+				SetNumber(cvar, std::min(std::max(value, behind ? 0 : MIN_FOV), behind ? MOST : MAX_FOV));
+				UpdateSettings();
+				ShowNotice((behind ? "Distance: " : "Field of view: ") + NumberText(api->cvar_float(plugin, cvar)));
+				return true;
+			}
+
+			// A key for moving or shooting. While a demo plays, these do nothing, except for flying a camera.
+			bool IsForPlayer(const std::string& binding)
+			{
+				if (binding.empty() || binding[0] != '+')
+					return false;
+				if (!game->PlayingDemo() || control::enabled)
+					return true;
+				const char* const unused[] = { "+forward", "+back", "+moveleft", "+moveright", "+left", "+right", "+jump", "+duck", "+speed",
+					"+attack", "+attack2", "+use", "+reload" };
+				return std::find(std::begin(unused), std::end(unused), binding) == std::end(unused);
+			}
+
+			void RunInGame(MenuAction action)
+			{
+				const bool needs_menu = action == MenuAction::ADD || action == MenuAction::AUTO || action == MenuAction::RENAME || action == MenuAction::PAGE;
+				std::string text;
+				if (action != MenuAction::PAGE && action != MenuAction::AUTO && !menu_actions.Enabled(action)) {
+					text = "There's no camera on this map.";
+				} else if (needs_menu) {
+					if (OpenMenu())
+						menu.OpenFor(action);
+					// Another press is for the menu.
+					opened_with = 0;
+				} else {
+					text = action == MenuAction::CONTROL ? RunCommand(ControlCommand) : menu_actions.Run(action);
+				}
+				if (text.empty())
+					return;
+				ShowNotice(text);
+				Print(text);
+			}
+		}
+
+		bool PressInGame(int key, const char* binding)
+		{
+			if (MenuOpen() || Map().empty())
+				return false;
+			if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && ScrollKeyHeld() && Scroll(key == K_MWHEELUP ? 1 : -1))
+				return true;
+			const std::string bound = binding ? binding : "";
+			if (!Enabled(cvars.game_keys) || IsForPlayer(bound)
+				|| std::find(std::begin(OPEN_COMMANDS), std::end(OPEN_COMMANDS), bound) != std::end(OPEN_COMMANDS))
+				return false;
+			const auto action = menu.GameAction(key, game->PlayingDemo());
+			if (action == MenuAction::NONE)
+				return false;
+			RunInGame(action);
+			return true;
+		}
+	}
+
+	bool ClosesMenu(const std::string& command)
+	{
+		return command == OPEN_COMMANDS[static_cast<int>(MenuTab::CAMERAS)]
+			|| (command == OPEN_COMMANDS[static_cast<int>(MenuTab::DEMOS)] && menu.Tab() == MenuTab::DEMOS);
+	}
+
+	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		if (menu.IsOpen())
+			menu.Close();
+		else
+			OpenMenu();
+	}
+
+	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		if (menu.IsOpen() && menu.Tab() == MenuTab::DEMOS) {
+			menu.Close();
+			return;
+		}
+		if (menu.IsOpen() || OpenMenu())
+			menu.ShowTab(MenuTab::DEMOS);
+	}
+
+	void DrawMenu(const bxt_screen& screen, const Area& picture)
+	{
+		menu_frames = 0;
+		if (!menu.IsOpen()) {
+			constexpr double NOTICE_SECONDS = 3;
+			if (Now() - notice_time < NOTICE_SECONDS && !Enabled(cvars.hide_hud))
+				api->draw_text(plugin, MARGIN, screen.height - 3 * MARGIN - 2 * screen.line_height, notice.c_str(), nullptr);
+			return;
+		}
+		GameCanvas canvas(screen);
+		menu.Draw(canvas, picture.width > 0 ? &picture : nullptr);
+	}
+
+	void UpdateMenu()
+	{
+		// Without a HUD, for example in the main menu, it can't have the keys.
+		// Demos also have none while they load the next level, but then it stays.
+		if (menu.IsOpen() && !game->PlayingDemo() && !demo::Moving() && ++menu_frames > 30)
+			menu.Close();
+	}
+}

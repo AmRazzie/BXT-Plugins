@@ -1,684 +1,335 @@
-// A camera in the level, with its view in a corner of the screen.
+// A camera in the level, with its view in a corner of the screen. This connects the parts with the game, see plugin.hpp.
 
-#include <algorithm>
-#include <cctype>
-#include <cmath>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <filesystem>
-#include <map>
-#include <memory>
-#include <string>
+#include "plugin.hpp"
 
-#include "game.hpp"
-#include "saved.hpp"
+#include "demo.hpp"
+#include "game_menu.hpp"
+#include "hud.hpp"
+#include "keys.hpp"
+#include "record.hpp"
+#include "scene.hpp"
 
 #ifndef _WIN32
 #include <dlfcn.h>
 #endif
 
-using namespace camera;
-
-namespace
+namespace camera
 {
-	constexpr int MARGIN = 10;
-	constexpr float MIN_FOV = 10, MAX_FOV = 150;
-	constexpr float DEFAULT_SPEED = 320;
+	std::filesystem::path plugin_folder;
 
-	const bxt_api* api;
-	bxt_plugin* plugin;
-	std::unique_ptr<BxtGame> game;
-	std::unique_ptr<Camera> view;
-	std::unique_ptr<SavedCameras> saved;
-
-	struct
+	namespace
 	{
-		bxt_cvar* show;
-		bxt_cvar* size;
-		bxt_cvar* position;
-		bxt_cvar* fov;
-		bxt_cvar* fov_step;
-		bxt_cvar* player;
-		bxt_cvar* far_entities;
-		bxt_cvar* far_effects;
-	} cvars;
+		void (__cdecl* next_HUD_Init)();
+		void (__cdecl* next_HUD_Shutdown)();
+		void (__cdecl* next_HUD_VidInit)();
+		void (__cdecl* next_HUD_Redraw)(float, int);
+		void (__cdecl* next_HUD_Frame)(double);
 
-	struct Placed
-	{
-		Vec3 origin, angles;
-	};
-	// One for each map, so the camera is still there after loading a save or coming back to the map.
-	std::map<std::string, Placed> cameras;
-
-	// The player's view in the last frame.
-	Placed player_view;
-	// The engine's variable, if the parameters of V_CalcRefdef() are one and not on the stack.
-	ref_params_t* engine_params;
-	bool told_missing = false;
-
-	namespace control
-	{
-		// The player's keys and mouse move the camera.
-		bool enabled = false;
-	}
-
-	void Print(const std::string& text)
-	{
-		api->print(plugin, (text + '\n').c_str());
-	}
-
-	// The names of the functions below are the ones in Bunnymod XT. These are what they call next.
-	void (__cdecl* next_V_CalcRefdef)(ref_params_t*);
-	int (__cdecl* next_CL_IsThirdPerson)();
-	void (__cdecl* next_HUD_Init)();
-	void (__cdecl* next_HUD_VidInit)();
-	void (__cdecl* next_HUD_Redraw)(float, int);
-	void (__cdecl* next_HUD_Frame)(double);
-	void (__cdecl* next_HUD_DrawTransparentTriangles)();
-	int (__cdecl* next_HUD_AddEntity)(int, cl_entity_t*, char*);
-	int (__cdecl* next_V_FadeAlpha)();
-	void (__cdecl* next_R_DrawViewModel)();
-	void (__cdecl* next_R_PreDrawViewModel)();
-	void (__cdecl* next_R_DrawParticles)();
-	void (__cdecl* next_R_SetFrustum)();
-	int (__cdecl* next_AddToFullPack)(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*);
-
-	std::string Map()
-	{
-		const auto client = game->Client();
-		const auto level = client ? client->pfnGetLevelName() : nullptr;
-		std::string name = level ? level : "";
-		if (name.compare(0, 5, "maps/") == 0)
-			name.erase(0, 5);
-		if (name.size() > 4 && name.compare(name.size() - 4, 4, ".bsp") == 0)
-			name.resize(name.size() - 4);
-		return name;
-	}
-
-	bool HasFunction(const char* name)
-	{
-		return api->game_function(plugin, name) != nullptr;
-	}
-
-	void CallGame(const char* name)
-	{
-		if (const auto function = reinterpret_cast<void (__cdecl*)()>(api->game_function(plugin, name)))
-			function();
-	}
-
-	bool ThirdPerson()
-	{
-		return next_CL_IsThirdPerson && HasFunction("client:CL_IsThirdPerson") && next_CL_IsThirdPerson();
-	}
-
-	int __cdecl CL_IsThirdPerson()
-	{
-		return next_CL_IsThirdPerson();
-	}
-
-	void FindEngineParams(ref_params_t* params)
-	{
-		size_t size = 0;
-		const auto base = reinterpret_cast<uintptr_t>(api->module(plugin, "engine", &size));
-		const auto address = reinterpret_cast<uintptr_t>(params);
-		engine_params = base && address >= base && address < base + size ? params : nullptr;
-	}
-
-	void __cdecl V_CalcRefdef(ref_params_t* params)
-	{
-		if (view->BeginView(*params, ThirdPerson()))
-			return;
-
-		next_V_CalcRefdef(params);
-		player_view = {
-			{ params->vieworg[0], params->vieworg[1], params->vieworg[2] },
-			{ params->viewangles[0], params->viewangles[1], params->viewangles[2] },
+		struct ClientHook
+		{
+			const char* name;
+			void* detour;
+			void** original;
+			void* target;
 		};
 
-		if (!engine_params)
-			FindEngineParams(params);
-		// Asks the engine for the view of the camera after this one.
-		view->EndPlayerView(*params);
-	}
+		ClientHook client_hooks[] = {
+			{ "HUD_TempEntUpdate", reinterpret_cast<void*>(effects::HUD_TempEntUpdate), reinterpret_cast<void**>(&effects::original), nullptr },
+			{ "CL_CreateMove", reinterpret_cast<void*>(control::CL_CreateMove), reinterpret_cast<void**>(&control::original), nullptr },
+			{ "Demo_ReadBuffer", reinterpret_cast<void*>(demo::Demo_ReadBuffer), reinterpret_cast<void**>(&demo::original_ReadBuffer), nullptr },
+		};
+		bool tried_client_hooks = false;
 
-	void __cdecl HUD_VidInit()
-	{
-		view->ForgetEntities();
-		// A new map or a loaded save, where the player has to be able to move.
-		control::enabled = false;
-		next_HUD_VidInit();
-	}
-
-	void __cdecl HUD_Redraw(float time, int intermission)
-	{
-		// All views are drawn.
-		view->EndFrame();
-		next_HUD_Redraw(time, intermission);
-	}
-
-	void __cdecl HUD_Frame(double time)
-	{
-		// Also if there was no HUD.
-		view->EndFrame();
-		next_HUD_Frame(time);
-	}
-
-	void __cdecl HUD_DrawTransparentTriangles()
-	{
-		if (view->DrawingPlayer()) {
-			next_HUD_DrawTransparentTriangles();
-			return;
-		}
-		// Without what Bunnymod XT and other plugins draw.
-		if (view->DrawingCamera())
-			CallGame("client:HUD_DrawTransparentTriangles");
-		view->EndTriangles();
-	}
-
-	// Entities that are only there for the camera stay out of the player's view.
-	int __cdecl HUD_AddEntity(int type, cl_entity_t* entity, char* model_name)
-	{
-		const int added = next_HUD_AddEntity(type, entity, model_name);
-		if (!view->IsOnlyForCamera(type, entity))
-			return added;
-		if (added)
-			view->KeepForCamera(type, entity);
-		return 0;
-	}
-
-	int __cdecl V_FadeAlpha()
-	{
-		return view->SkipFade() ? 0 : next_V_FadeAlpha();
-	}
-
-	void __cdecl R_DrawViewModel()
-	{
-		if (view->DrawingPlayer())
-			next_R_DrawViewModel();
-	}
-
-	void __cdecl R_PreDrawViewModel()
-	{
-		if (view->DrawingPlayer())
-			next_R_PreDrawViewModel();
-	}
-
-	void __cdecl R_DrawParticles()
-	{
-		if (view->DrawingPlayer() || view->DrawingCamera())
-			next_R_DrawParticles();
-	}
-
-	void __cdecl R_SetFrustum()
-	{
-		if (view->DrawingPlayer()) {
-			next_R_SetFrustum();
-			return;
-		}
-		if (const auto fov = static_cast<float*>(api->get_interface(plugin, "engine:scr_fov_value")))
-			view->SetFov(*fov);
-		// Bunnymod XT would use the field of view from its own settings.
-		CallGame("engine:R_SetFrustum");
-	}
-
-	int __cdecl AddToFullPack(entity_state_t* state, int index, edict_t* entity, edict_t* host, int host_flags,
-		int is_player, unsigned char* set)
-	{
-		int added = next_AddToFullPack(state, index, entity, host, host_flags, is_player, set);
-		if (host != game->PlayerEdict())
-			return added;
-		if (const auto camera_set = view->CheckEntity(index, added != 0, set)) {
-			added = next_AddToFullPack(state, index, entity, host, host_flags, is_player, camera_set);
-			if (added)
-				view->AddedEntity(index);
-		}
-		return added;
-	}
-
-	// The functions that Bunnymod XT doesn't hook, so they are hooked here.
-	namespace effects
-	{
-		using AddEntity = int (*)(cl_entity_t*);
-		using PlaySound = void (*)(TEMPENTITY*, float);
-
-		void (__cdecl* original)(double, double, double, TEMPENTITY**, TEMPENTITY**, AddEntity, PlaySound);
-		AddEntity engine_add_entity;
-
-		// The game removes effects when the engine doesn't accept them for the player's view.
-		int AddOrKeep(cl_entity_t* entity)
+		void HookClient()
 		{
-			const int added = engine_add_entity(entity);
-			return added ? added : view->KeepEffect(entity);
-		}
-
-		void __cdecl HUD_TempEntUpdate(double frame_time, double client_time, double gravity, TEMPENTITY** free_list,
-			TEMPENTITY** active_list, AddEntity add_entity, PlaySound play_sound)
-		{
-			if (view->WantsEffects()) {
-				engine_add_entity = add_entity;
-				add_entity = AddOrKeep;
+			if (tried_client_hooks)
+				return;
+			tried_client_hooks = true;
+			for (auto& hook : client_hooks) {
+				hook.target = api->symbol(plugin, "client", hook.name);
+				if (hook.target && !api->hook(plugin, hook.target, hook.detour, hook.original))
+					hook.target = nullptr;
 			}
-			original(frame_time, client_time, gravity, free_list, active_list, add_entity, play_sound);
 		}
-	}
 
-	// Moving the camera instead of the player.
-	namespace control
-	{
-		void (__cdecl* original)(float, usercmd_t*, int);
-		unsigned short player_buttons = 0;
-
-		void Move(Placed& placed, const usercmd_t& cmd, float frame_time)
+		// The game can load its client library again.
+		void UnhookClient()
 		{
-			const float angles[] = { placed.angles.x, placed.angles.y, placed.angles.z };
-			float forward[3], right[3], up[3];
-			AngleVectors(angles, forward, right, up);
-			// Up and down are the same as in water, but they always go straight up and down.
-			float vertical = cmd.upmove;
-			const float speed = std::max({ std::abs(cmd.forwardmove), std::abs(cmd.sidemove), DEFAULT_SPEED });
-			if (cmd.buttons & IN_JUMP)
-				vertical += speed;
-			if (cmd.buttons & IN_DUCK)
-				vertical -= speed;
-			// Loading can take long, and the camera shouldn't jump after it.
-			const float time = std::min(std::max(frame_time, 0.0f), 0.1f);
-			placed.origin.x += (forward[0] * cmd.forwardmove + right[0] * cmd.sidemove) * time;
-			placed.origin.y += (forward[1] * cmd.forwardmove + right[1] * cmd.sidemove) * time;
-			placed.origin.z += (forward[2] * cmd.forwardmove + right[2] * cmd.sidemove + vertical) * time;
+			for (auto& hook : client_hooks) {
+				if (hook.target)
+					api->unhook(plugin, hook.target);
+				hook.target = nullptr;
+				*hook.original = nullptr;
+			}
+			tried_client_hooks = false;
 		}
 
-		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active)
+		void __cdecl HUD_Init()
+		{
+			// The game may have a new window after this.
+			StopRecording();
+			UnhookClient();
+			HookClient();
+			next_HUD_Init();
+		}
+
+		void __cdecl HUD_Shutdown()
+		{
+			// When the game closes, the plugin is unloaded only after Windows has stopped all other threads, which is too late
+			// for finishing a video.
+			StopRecording();
+			next_HUD_Shutdown();
+		}
+
+		void __cdecl HUD_VidInit()
+		{
+			view->ForgetEntities();
+			shown.reset();
+			follower.Reset();
+			UpdateBelongs();
+			for (auto& map : cameras)
+				map.second.RestartAll();
+			visible.clear();
+			last_visible.clear();
+			if (game->PlayingDemo()) {
+				mixer->Reset();
+				demo::NewLevel();
+			} else {
+				mixer->Restart();
+				CloseMenu();
+				// A new map or a loaded save, where the player has to be able to move.
+				control::enabled = false;
+			}
+			next_HUD_VidInit();
+		}
+
+		void __cdecl HUD_Redraw(float time, int intermission)
+		{
+			// All views are drawn.
+			EndViews();
+			// While there's a video, the picture in the corner is a copy of it.
+			int rectangle[4];
+			if (recording->Active() && !game->video_waits && view->CornerRectangle(rectangle))
+				recording->DrawPicture(rectangle, Camera::BORDER);
+			const HiddenHud hidden;
+			next_HUD_Redraw(time, intermission);
+		}
+
+		void __cdecl HUD_Frame(double time)
+		{
+			// Also if there was no HUD.
+			EndViews();
+			CheckViews();
+			UpdateCrosshair();
+			control::Demo();
+			auto_switch::CheckStart();
+			next_HUD_Frame(time);
+		}
+
+		std::vector<Function> Functions()
+		{
+			std::vector<Function> all = {
+				FUNCTION("client", HUD_Init, nullptr),
+				FUNCTION("client", HUD_Shutdown, nullptr),
+				FUNCTION("client", HUD_VidInit, nullptr),
+				FUNCTION("client", HUD_Redraw, "there is no picture"),
+				FUNCTION("client", HUD_Frame, nullptr),
+			};
+			for (const auto& part : { ViewFunctions(), KeyFunctions(), HudFunctions(), demo::PlaybackFunctions(), SoundFunctions() })
+				all.insert(all.end(), part.begin(), part.end());
+			return all;
+		}
+
+		void BXT_CALL StatusCommand(bxt_plugin*, int, const char* const*, void*)
 		{
 			const auto client = game->Client();
-			const auto placed = enabled && active && client ? cameras.find(Map()) : cameras.end();
-			if (placed == cameras.end()) {
-				original(frame_time, cmd, active);
-				if (!enabled)
-					player_buttons = cmd->buttons;
-				return;
+			const auto map = Map();
+			const auto placed = Selected();
+			Print("Game: " + std::to_string(api->build_number ? api->build_number(plugin) : 0) + ", map: " + (map.empty() ? "none" : map)
+				+ ", camera on this map: " + (placed ? "yes, \"" + placed->name + "\" of " + std::to_string(cameras[map].All().size()) : "no")
+				+ ", demo: " + (game->PlayingDemo() ? "yes" : "no") + ", spectator: " + (client && client->IsSpectateOnly() ? "yes" : "no")
+				+ ", waits: " + (game->video_waits ? "yes" : "no") + ", clock: " + (demo::HasClock() ? "yes" : "no"));
+			Print(view->Status() + "\nParameters: " + (engine_params ? "kept" : "on the stack")
+				+ ", keys in demos: " + (control::engine_asks ? "yes" : "no")
+				+ ", mouse: " + std::to_string(static_cast<int>(control::mouse)) + ", in the game: " + (control::in_game ? "yes" : "no")
+				+ ", keys from the game: " + (ever_got_key ? "yes" : "no")
+				+ ", ground: " + std::to_string(player_ground.value) + " of " + std::to_string(player_ground.least) + " to "
+				+ std::to_string(player_ground.most) + ", feet: " + NumberText(player_feet)
+				+ "\n" + CrosshairStatus());
+		}
+
+		std::vector<Command> Commands()
+		{
+			std::vector<Command> all = {
+				{ "bxt_camera_menu", MenuCommand },
+				{ "bxt_camera_demo_menu", DemoMenuCommand },
+				{ "bxt_camera_hud", HudCommand },
+				{ "bxt_camera_record", RecordCommand },
+				{ "bxt_camera_status", StatusCommand },
+			};
+			for (const auto& part : { CameraCommands(), KindCommands(), demo::Commands() })
+				all.insert(all.end(), part.begin(), part.end());
+			return all;
+		}
+
+		bool MakeCvars()
+		{
+			const auto cvar = [](bxt_cvar*& out, const char* name, const char* value) {
+				out = api->cvar(plugin, name, value);
+				return out != nullptr;
+			};
+			return cvar(cvars.show, "bxt_camera", "1")
+				&& cvar(cvars.size, "bxt_camera_size", "0.3")
+				&& cvar(cvars.position, "bxt_camera_position", "topleft")
+				&& cvar(cvars.fov, "bxt_camera_fov", "90")
+				&& cvar(cvars.fov_step, "bxt_camera_fov_step", "5")
+				&& cvar(cvars.player, "bxt_camera_player", "1")
+				&& cvar(cvars.far_entities, "bxt_camera_far_entities", "1")
+				&& cvar(cvars.far_effects, "bxt_camera_far_effects", "1")
+				&& cvar(cvars.demo_everything, "bxt_camera_demo_everything", "0")
+				&& cvar(cvars.demo_seconds, "bxt_camera_demo_seconds", "5")
+				&& cvar(cvars.demo_sort, "bxt_camera_demo_sort", "date")
+				&& cvar(cvars.demo_reset_sounds, "bxt_camera_demo_reset_sounds", "1")
+				&& cvar(cvars.hide_hud, "bxt_camera_hide_hud", "0")
+				&& cvar(cvars.crosshair, "bxt_camera_crosshair", "1")
+				&& cvar(cvars.speed, "bxt_camera_speed", "1")
+				&& cvar(cvars.select_time, "bxt_camera_select_time", "0")
+				&& cvar(cvars.follow_distance, "bxt_camera_follow_distance", "150")
+				&& cvar(cvars.follow_height, "bxt_camera_follow_height", "40")
+				&& cvar(cvars.follow_smooth, "bxt_camera_follow_smooth", "0.2")
+				&& cvar(cvars.follow_steady, "bxt_camera_follow_steady", "0")
+				&& cvar(cvars.follow_level, "bxt_camera_follow_level", "0")
+				&& cvar(cvars.follow_wait, "bxt_camera_follow_wait", "0")
+				&& cvar(cvars.follow_stop, "bxt_camera_follow_stop", "0")
+				&& cvar(cvars.follow_stop_time, "bxt_camera_follow_stop_time", "1")
+				&& cvar(cvars.follow_side, "bxt_camera_follow_side", "0")
+				&& cvar(cvars.follow_tilt, "bxt_camera_follow_tilt", "0")
+				&& cvar(cvars.follow_keep_angle, "bxt_camera_follow_keep_angle", "0")
+				&& cvar(cvars.orbit_player, "bxt_camera_orbit_player", "1")
+				&& cvar(cvars.auto_on, "bxt_camera_auto", "1")
+				&& cvar(cvars.auto_use, "bxt_camera_auto_use", "1")
+				&& cvar(cvars.auto_when, "bxt_camera_auto_when", "0")
+				&& cvar(cvars.auto_seconds, "bxt_camera_auto_seconds", "5")
+				&& cvar(cvars.auto_lost, "bxt_camera_auto_lost", "1")
+				&& cvar(cvars.auto_shortest, "bxt_camera_auto_shortest", "2")
+				&& cvar(cvars.auto_random, "bxt_camera_auto_random", "0")
+				&& cvar(cvars.default_auto_when, "bxt_camera_default_auto_when", "0")
+				&& cvar(cvars.default_auto_seconds, "bxt_camera_default_auto_seconds", "5")
+				&& cvar(cvars.default_auto_lost, "bxt_camera_default_auto_lost", "1")
+				&& cvar(cvars.default_auto_shortest, "bxt_camera_default_auto_shortest", "2")
+				&& cvar(cvars.default_auto_random, "bxt_camera_default_auto_random", "0")
+				&& cvar(cvars.default_select_time, "bxt_camera_default_select_time", "0")
+				&& cvar(cvars.default_belongs, "bxt_camera_default_belongs_to", "map")
+				&& cvar(cvars.default_distance, "bxt_camera_default_distance", "150")
+				&& cvar(cvars.default_height, "bxt_camera_default_height", "40")
+				&& cvar(cvars.default_smooth, "bxt_camera_default_smooth", "0.2")
+				&& cvar(cvars.default_steady, "bxt_camera_default_steady", "0")
+				&& cvar(cvars.default_level, "bxt_camera_default_level", "0")
+				&& cvar(cvars.default_wait, "bxt_camera_default_wait", "0")
+				&& cvar(cvars.default_stop, "bxt_camera_default_stop", "0")
+				&& cvar(cvars.default_stop_time, "bxt_camera_default_stop_time", "1")
+				&& cvar(cvars.default_keep_angle, "bxt_camera_default_keep_angle", "0")
+				&& cvar(cvars.menu_speed, "bxt_camera_menu_speed", "1")
+				&& cvar(cvars.menu_keys, "bxt_camera_menu_keys", "")
+				&& cvar(cvars.game_keys, "bxt_camera_game_keys", "0")
+				&& cvar(cvars.menu_position, "bxt_camera_menu_position", "")
+				&& cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
+				&& cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
+				&& cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
+				&& cvar(cvars.record_encoder, "bxt_camera_record_encoder", "auto")
+				&& cvar(cvars.record_codec, "bxt_camera_record_codec", "h264")
+				&& cvar(cvars.record_quality, "bxt_camera_record_quality", "0")
+				&& cvar(cvars.record_height, "bxt_camera_record_height", "0");
+		}
+
+		void BXT_CALL Hud(bxt_plugin*, const char*, void*)
+		{
+			bxt_screen screen;
+			api->screen(plugin, &screen);
+			// Without the HUD, there's only what the player sees in the level.
+			if ((demo::Moving() || demo::Paused()) && (MenuOpen() || !Enabled(cvars.hide_hud)))
+				api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
+					demo::Moving() ? "Moving in the demo" : demo::AtEnd() ? "This is the end of the demo" : "The demo is paused", nullptr);
+			const auto picture = DrawView(screen);
+			DrawOwnCrosshairs(screen);
+			DrawMenu(screen, { picture.x, picture.y, picture.width, picture.height });
+		}
+
+		// The folder of the plugin.
+		std::filesystem::path Folder()
+		{
+			#ifdef _WIN32
+			HMODULE module = nullptr;
+			GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+				reinterpret_cast<LPCWSTR>(&Folder), &module);
+			std::wstring path(32768, L'\0');
+			path.resize(GetModuleFileNameW(module, &path[0], static_cast<DWORD>(path.size())));
+			return std::filesystem::path(path).parent_path();
+			#else
+			Dl_info info = {};
+			dladdr(reinterpret_cast<void*>(&Folder), &info);
+			return std::filesystem::path(info.dli_fname ? info.dli_fname : "").parent_path();
+			#endif
+		}
+
+		void BXT_CALL Frame(bxt_plugin*, const char*, void*)
+		{
+			// For when the plugin is loaded in the middle of the game.
+			HookClient();
+			HookSetCrosshair();
+			UpdateBelongs();
+			UpdateMenu();
+			demo::UpdateRecording();
+			if (Enabled(cvars.record_sound)) {
+				HookServerSounds();
+				HookEventSounds();
 			}
+			UpdateRecording();
+		}
 
-			// The game turns the camera as if it was the player, with the same sensitivity and limits.
-			auto& angles = placed->second.angles;
-			float player[3], turned[] = { angles.x, angles.y, 0 };
-			client->GetViewAngles(player);
-			client->SetViewAngles(turned);
-			original(frame_time, cmd, active);
-			client->GetViewAngles(turned);
-			client->SetViewAngles(player);
-			angles = { turned[0], turned[1], 0 };
-			Move(placed->second, *cmd, frame_time);
+		// Before the entities of the new map start their sounds.
+		void BXT_CALL MapLoaded(bxt_plugin*, const char*, void*)
+		{
+			mixer->Reset();
+			demo::NewMap();
+			if (Enabled(cvars.record_sound) || Enabled(cvars.demo_everything))
+				HookServerSounds();
+		}
 
-			// The player stands still, and keeps ducking if they did before.
-			for (int i = 0; i < 3; ++i)
-				cmd->viewangles[i] = player[i];
-			cmd->forwardmove = cmd->sidemove = cmd->upmove = 0;
-			cmd->buttons = player_buttons & IN_DUCK;
-			cmd->impulse = 0;
-			cmd->weaponselect = 0;
+		void BXT_CALL Unload(bxt_plugin*, const char*, void*)
+		{
+			StopRecording();
+			control::Reset();
+			ShowCrosshair();
+			ForgetView();
+			whole_screen = false;
+			ever_got_key = false;
+			demo::ResetPlayback();
+			view->Set(nullptr);
+			view->EndFrame();
+			// The engine can keep this from the last view, and then it wouldn't draw the player's view anymore.
+			if (engine_params)
+				engine_params->onlyClientDraw = 0;
 		}
 	}
-
-	struct ClientHook
-	{
-		const char* name;
-		void* detour;
-		void** original;
-		void* target;
-	};
-
-	ClientHook client_hooks[] = {
-		{ "HUD_TempEntUpdate", reinterpret_cast<void*>(effects::HUD_TempEntUpdate), reinterpret_cast<void**>(&effects::original), nullptr },
-		{ "CL_CreateMove", reinterpret_cast<void*>(control::CL_CreateMove), reinterpret_cast<void**>(&control::original), nullptr },
-	};
-	auto& effects_hook = client_hooks[0];
-	auto& control_hook = client_hooks[1];
-	bool tried_client_hooks = false;
-
-	void HookClient()
-	{
-		if (tried_client_hooks)
-			return;
-		tried_client_hooks = true;
-		for (auto& hook : client_hooks) {
-			hook.target = api->symbol(plugin, "client", hook.name);
-			if (hook.target && !api->hook(plugin, hook.target, hook.detour, hook.original))
-				hook.target = nullptr;
-		}
-	}
-
-	// The game can load its client library again.
-	void UnhookClient()
-	{
-		for (auto& hook : client_hooks) {
-			if (hook.target)
-				api->unhook(plugin, hook.target);
-			hook.target = nullptr;
-		}
-		tried_client_hooks = false;
-	}
-
-	void __cdecl HUD_Init()
-	{
-		UnhookClient();
-		HookClient();
-		next_HUD_Init();
-	}
-
-	struct Function
-	{
-		const char* name;
-		void* detour;
-		void** next;
-		const char* without; // What doesn't work without it.
-	};
-
-#define FUNCTION(module, name, without) \
-	{ module ":" #name, reinterpret_cast<void*>(name), reinterpret_cast<void**>(&next_##name), without }
-
-	const Function functions[] = {
-		FUNCTION("client", V_CalcRefdef, "there is no picture"),
-		FUNCTION("client", CL_IsThirdPerson, nullptr),
-		FUNCTION("client", HUD_Init, nullptr),
-		FUNCTION("client", HUD_VidInit, nullptr),
-		FUNCTION("client", HUD_Redraw, "there is no picture"),
-		FUNCTION("client", HUD_Frame, nullptr),
-		FUNCTION("client", HUD_DrawTransparentTriangles, "the picture also has what other plugins draw"),
-		FUNCTION("client", HUD_AddEntity, "you can see far entities through the sky"),
-		FUNCTION("engine", V_FadeAlpha, "the picture has the screen fade"),
-		FUNCTION("engine", R_DrawViewModel, "the picture can have your weapon"),
-		FUNCTION("engine", R_PreDrawViewModel, nullptr),
-		FUNCTION("engine", R_DrawParticles, nullptr),
-		FUNCTION("engine", R_SetFrustum, "bxt_camera_fov doesn't work"),
-		FUNCTION("server", AddToFullPack, "there are no far entities"),
-	};
-
-#undef FUNCTION
 
 	void TellMissing()
 	{
+		static bool told_missing = false;
 		if (told_missing)
 			return;
 		told_missing = true;
-		for (const auto& function : functions)
+		for (const auto& function : Functions())
 			if (function.without && !HasFunction(function.name))
 				Print(std::string(function.name) + " wasn't found in this game, so " + function.without + ".");
 		if (!api->get_interface(plugin, "engine:scr_fov_value"))
 			Print("scr_fov_value wasn't found in this game, so bxt_camera_fov doesn't work.");
-		if (!effects_hook.target)
+		if (!effects::original)
 			Print("HUD_TempEntUpdate couldn't be hooked in this game, so there are no far effects.");
 	}
-
-	bool Enabled(bxt_cvar* cvar)
-	{
-		return api->cvar_float(plugin, cvar) != 0;
-	}
-
-	// Also replaces values that aren't numbers.
-	float Number(bxt_cvar* cvar, float min, float max)
-	{
-		const float value = api->cvar_float(plugin, cvar);
-		return value != value ? min : std::min(std::max(value, min), max);
-	}
-
-	std::string LoadedMap()
-	{
-		const auto map = Map();
-		if (map.empty())
-			Print("Load a map first.");
-		return map;
-	}
-
-	Placed* FindCamera()
-	{
-		const auto map = LoadedMap();
-		const auto placed = cameras.find(map);
-		if (placed != cameras.end())
-			return &placed->second;
-		if (!map.empty())
-			Print("There's no camera on this map. bxt_camera_place places one.");
-		return nullptr;
-	}
-
-	void PrintPlace(const char* what, const Placed& placed)
-	{
-		char text[256];
-		std::snprintf(text, sizeof(text), "%s To put it here again: bxt_camera_set %.2f %.2f %.2f %.2f %.2f", what,
-			placed.origin.x, placed.origin.y, placed.origin.z, placed.angles.x, placed.angles.y);
-		Print(text);
-	}
-
-	void SetFov(float fov)
-	{
-		char text[32];
-		std::snprintf(text, sizeof(text), "%g", fov);
-		api->cvar_set(plugin, cvars.fov, text);
-	}
-
-	void Place(const Placed& placed)
-	{
-		const auto map = LoadedMap();
-		if (map.empty())
-			return;
-		cameras[map] = placed;
-		PrintPlace("Placed the camera.", placed);
-		if (!Enabled(cvars.show))
-			Print("Its view is hidden, bxt_camera 1 shows it.");
-		TellMissing();
-	}
-
-	void BXT_CALL PlaceCommand(bxt_plugin*, int, const char* const*, void*)
-	{
-		auto placed = player_view;
-		placed.angles.z = 0;
-		Place(placed);
-	}
-
-	void BXT_CALL SetCommand(bxt_plugin*, int argc, const char* const* argv, void*)
-	{
-		float values[5];
-		bool valid = argc == 5;
-		for (int i = 0; i < 5 && valid; ++i) {
-			char* end;
-			values[i] = std::strtof(argv[i], &end);
-			valid = end != argv[i] && !*end && std::abs(values[i]) <= 100000;
-		}
-		if (!valid) {
-			Print("Usage: bxt_camera_set <x> <y> <z> <pitch> <yaw>");
-			return;
-		}
-		Place({ { values[0], values[1], values[2] }, { values[3], values[4], 0 } });
-	}
-
-	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*)
-	{
-		cameras.erase(Map());
-	}
-
-	void Zoom(float direction)
-	{
-		const float step = Number(cvars.fov_step, 0.1f, MAX_FOV);
-		const float fov = Number(cvars.fov, MIN_FOV, MAX_FOV) + direction * step;
-		SetFov(std::min(std::max(fov, MIN_FOV), MAX_FOV));
-	}
-
-	void BXT_CALL ZoomInCommand(bxt_plugin*, int, const char* const*, void*)
-	{
-		Zoom(-1);
-	}
-
-	void BXT_CALL ZoomOutCommand(bxt_plugin*, int, const char* const*, void*)
-	{
-		Zoom(1);
-	}
-
-	void StopControl()
-	{
-		if (!control::enabled)
-			return;
-		control::enabled = false;
-		const auto placed = cameras.find(Map());
-		if (placed != cameras.end())
-			PrintPlace("You control the player again.", placed->second);
-		else
-			Print("You control the player again.");
-	}
-
-	void BXT_CALL ControlCommand(bxt_plugin*, int, const char* const*, void*)
-	{
-		if (control::enabled) {
-			StopControl();
-			return;
-		}
-		if (!FindCamera())
-			return;
-		if (!Enabled(cvars.show)) {
-			Print("The camera's view is hidden, bxt_camera 1 shows it.");
-			return;
-		}
-		if (!control_hook.target) {
-			Print("CL_CreateMove couldn't be hooked in this game, so the camera can't be controlled.");
-			return;
-		}
-		control::enabled = true;
-		Print("You control the camera. Move and look around like the player, jump goes up and duck goes down. "
-			"Run bxt_camera_control again to stop.");
-	}
-
-	// Names can have spaces, with or without quotes.
-	std::string JoinName(int argc, const char* const* argv)
-	{
-		std::string name;
-		for (int i = 0; i < argc; ++i)
-			name += (i > 0 ? " " : "") + std::string(argv[i]);
-		return name;
-	}
-
-	void BXT_CALL SaveCommand(bxt_plugin*, int argc, const char* const* argv, void*)
-	{
-		const auto name = JoinName(argc, argv);
-		if (!SavedCameras::ValidName(name)) {
-			Print("Usage: bxt_camera_save <name>");
-			return;
-		}
-		const auto placed = FindCamera();
-		if (!placed)
-			return;
-		const bool ok = saved->Save({ Map(), name, { placed->origin.x, placed->origin.y, placed->origin.z,
-			placed->angles.x, placed->angles.y, Number(cvars.fov, MIN_FOV, MAX_FOV) } });
-		Print(ok ? "Saved the camera \"" + name + "\" for " + Map() + "."
-			: "The camera wasn't saved, because this file couldn't be written: " + saved->Path().u8string());
-	}
-
-	void BXT_CALL LoadCommand(bxt_plugin*, int argc, const char* const* argv, void*)
-	{
-		const auto map = LoadedMap();
-		if (map.empty())
-			return;
-		const auto name = JoinName(argc, argv);
-
-		std::string names, other_maps;
-		for (const auto& camera : saved->All()) {
-			const bool same_name = SameName(camera.name, name);
-			if (!SameName(camera.map, map)) {
-				if (same_name)
-					other_maps += (other_maps.empty() ? "" : ", ") + camera.map;
-				continue;
-			}
-			if (same_name) {
-				float values[6];
-				std::copy(std::begin(camera.values), std::end(camera.values), values);
-				SetFov(std::min(std::max(values[5], MIN_FOV), MAX_FOV));
-				Place({ { values[0], values[1], values[2] }, { values[3], values[4], 0 } });
-				return;
-			}
-			names += (names.empty() ? "" : ", ") + camera.name;
-		}
-
-		if (name.empty())
-			Print("Usage: bxt_camera_load <name>");
-		else if (!other_maps.empty())
-			Print("The camera \"" + name + "\" is for another map: " + other_maps + ".");
-		else
-			Print("There's no saved camera with the name \"" + name + "\".");
-		Print(names.empty() ? "There are no saved cameras for " + map + "." : "Saved cameras for " + map + ": " + names);
-	}
-
-	void BXT_CALL Hud(bxt_plugin*, const char*, void*)
-	{
-		const auto placed = Enabled(cvars.show) ? cameras.find(Map()) : cameras.end();
-		if (placed == cameras.end()) {
-			StopControl();
-			view->Set(nullptr);
-			return;
-		}
-
-		bxt_screen screen;
-		api->screen(plugin, &screen);
-		CameraView settings;
-		settings.origin = placed->second.origin;
-		settings.angles = placed->second.angles;
-
-		const float scale = Number(cvars.size, 0.05f, 1);
-		settings.width = static_cast<int>(screen.width * scale);
-		settings.height = static_cast<int>(screen.height * scale);
-		// A big picture has no room for the margin.
-		settings.x = std::min(MARGIN, screen.width - settings.width);
-		settings.y = std::min(MARGIN, screen.height - settings.height);
-		char text[32];
-		api->cvar_string(plugin, cvars.position, text, sizeof(text));
-		std::string corner(text);
-		for (auto& letter : corner)
-			letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
-		if (corner.find("right") != std::string::npos)
-			settings.x = screen.width - settings.width - settings.x;
-		if (corner.find("bottom") != std::string::npos)
-			settings.y = screen.height - settings.height - settings.y;
-
-		settings.fov = Number(cvars.fov, MIN_FOV, MAX_FOV);
-		settings.player = Enabled(cvars.player);
-		settings.far_entities = Enabled(cvars.far_entities);
-		settings.far_effects = Enabled(cvars.far_effects);
-		view->Set(&settings);
-
-		if (control::enabled)
-			api->draw_text(plugin, settings.x + 5, settings.y + 5, "Controlling the camera", nullptr);
-	}
-
-	// The folder of the plugin.
-	std::filesystem::path Folder()
-	{
-		#ifdef _WIN32
-		HMODULE module = nullptr;
-		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-			reinterpret_cast<LPCWSTR>(&Folder), &module);
-		std::wstring path(32768, L'\0');
-		path.resize(GetModuleFileNameW(module, &path[0], static_cast<DWORD>(path.size())));
-		return std::filesystem::path(path).parent_path();
-		#else
-		Dl_info info = {};
-		dladdr(reinterpret_cast<void*>(&Folder), &info);
-		return std::filesystem::path(info.dli_fname ? info.dli_fname : "").parent_path();
-		#endif
-	}
-
-	void BXT_CALL Frame(bxt_plugin*, const char*, void*)
-	{
-		// For when the plugin is loaded in the middle of the game.
-		HookClient();
-	}
-
-	void BXT_CALL Unload(bxt_plugin*, const char*, void*)
-	{
-		control::enabled = false;
-		view->Set(nullptr);
-		view->EndFrame();
-		// The engine can keep this from the last view, and then it wouldn't draw the player's view anymore.
-		if (engine_params)
-			engine_params->onlyClientDraw = 0;
-	}
 }
+
+using namespace camera;
 
 BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* self)
 {
@@ -689,39 +340,30 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		return 0;
 	}
 
-	game = std::make_unique<BxtGame>(api, plugin);
+	recording = std::make_unique<Recording>([](const std::filesystem::path& path, const VideoFormat& format, std::string& error) {
+		return MakeProcessEncoder(plugin_folder / "video-encoder.exe", path, format, error);
+	});
+	game = std::make_unique<BxtGame>(api, plugin, *recording);
 	view = std::make_unique<Camera>(*game);
-	saved = std::make_unique<SavedCameras>(Folder() / "cameras.txt");
+	mixer = std::make_unique<Mixer>(*game);
+	plugin_folder = Folder();
+	saved = std::make_unique<SavedCameras>(plugin_folder / "cameras.txt");
+	OpenKinds();
 
-	const auto cvar = [](bxt_cvar*& out, const char* name, const char* value) {
-		out = api->cvar(plugin, name, value);
-		return out != nullptr;
-	};
-	if (!cvar(cvars.show, "bxt_camera", "1")
-		|| !cvar(cvars.size, "bxt_camera_size", "0.3")
-		|| !cvar(cvars.position, "bxt_camera_position", "topleft")
-		|| !cvar(cvars.fov, "bxt_camera_fov", "90")
-		|| !cvar(cvars.fov_step, "bxt_camera_fov_step", "5")
-		|| !cvar(cvars.player, "bxt_camera_player", "1")
-		|| !cvar(cvars.far_entities, "bxt_camera_far_entities", "1")
-		|| !cvar(cvars.far_effects, "bxt_camera_far_effects", "1")
-		|| !api->command(plugin, "bxt_camera_place", PlaceCommand, nullptr)
-		|| !api->command(plugin, "bxt_camera_set", SetCommand, nullptr)
-		|| !api->command(plugin, "bxt_camera_remove", RemoveCommand, nullptr)
-		|| !api->command(plugin, "bxt_camera_zoom_in", ZoomInCommand, nullptr)
-		|| !api->command(plugin, "bxt_camera_zoom_out", ZoomOutCommand, nullptr)
-		|| !api->command(plugin, "bxt_camera_control", ControlCommand, nullptr)
-		|| !api->command(plugin, "bxt_camera_save", SaveCommand, nullptr)
-		|| !api->command(plugin, "bxt_camera_load", LoadCommand, nullptr))
+	if (!MakeCvars())
 		return 0;
+	for (const auto& command : Commands())
+		if (!api->command(plugin, command.name, command.function, nullptr))
+			return 0;
 
-	for (const auto& function : functions)
+	for (const auto& function : Functions())
 		if (!api->hook_bxt(plugin, function.name, function.detour, function.next)) {
 			Print(std::string("This version of Bunnymod XT doesn't have ") + function.name + ", which the camera needs.");
 			return 0;
 		}
 
 	api->on(plugin, BXT_EVENT_HUD, Hud, nullptr);
+	api->on(plugin, BXT_EVENT_MAP, MapLoaded, nullptr);
 	api->on(plugin, BXT_EVENT_FRAME, Frame, nullptr);
 	api->on(plugin, BXT_EVENT_UNLOAD, Unload, nullptr);
 	return 1;
