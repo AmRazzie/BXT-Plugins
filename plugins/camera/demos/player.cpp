@@ -294,14 +294,14 @@ namespace camera
 				return times.Find(Map(), static_cast<size_t>(playback.Level()) - 1, State().time);
 			}
 
-			// The demo stops a moment before its end while the menu is open or if there's a next one, because the game shows its
-			// main menu after it.
+			// The demo stops a moment before its end while a menu with the demos is there or if there's a next one, because the
+			// game shows its main menu after it.
 			// Returns how many seconds are left until then.
 			double TimeLeft(const Playback::State& state)
 			{
 				constexpr double ANY = 1000000, BEFORE_END = 0.1;
 				constexpr int READY_FRAMES = 3;
-				if ((!MenuOpen() && !queue.HasNext()) || !state.playing || !loaded || ready_frames < READY_FRAMES || playback.Moving() || !ReadTimes(false))
+				if ((!MenuShowsDemos() && !queue.HasNext()) || !state.playing || !loaded || ready_frames < READY_FRAMES || playback.Moving() || !ReadTimes(false))
 					return ANY;
 				const auto last = times.Levels().size() - 1;
 				return Level() == last ? times.InLevel(last, times.Length()) - BEFORE_END - state.time : ANY;

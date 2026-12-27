@@ -88,7 +88,9 @@ namespace camera
 
 			PathPoint Here(const PlacedCamera& camera)
 			{
-				PathPoint point{ camera.place, camera.Fov() };
+				// With the freecam, the player can look for a place without moving the camera.
+				const auto& from = freecam::Flies() ? *freecam::camera : camera;
+				PathPoint point{ from.place, from.Fov() };
 				point.place.angles.z = 0;
 				return point;
 			}

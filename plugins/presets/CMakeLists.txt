@@ -1,0 +1,6 @@
+add_plugin(presets binds.cpp draw.cpp menu.cpp plugin.cpp presets.cpp)
+if (WIN32)
+	target_link_libraries(presets PRIVATE opengl32)
+else()
+	target_link_libraries(presets PRIVATE GL)
+endif()

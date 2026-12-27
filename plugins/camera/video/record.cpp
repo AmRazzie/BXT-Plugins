@@ -78,7 +78,7 @@ namespace camera
 			StopRecording();
 			return;
 		}
-		if (!FindCamera())
+		if (!freecam::camera && !FindCamera())
 			return;
 
 		auto name = JoinName(argc, argv);

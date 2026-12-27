@@ -66,7 +66,7 @@ namespace camera
 
 	bool MovesCrosshair()
 	{
-		return Enabled(cvars.crosshair) && whole_screen && Enabled(cvars.show) && !control::enabled && shown && Selected();
+		return Enabled(cvars.crosshair) && whole_screen && Enabled(cvars.show) && !control::enabled && !freecam::camera && shown && Selected();
 	}
 
 	void KeepProjection()

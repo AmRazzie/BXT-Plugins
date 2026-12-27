@@ -1,0 +1,89 @@
+# Presets
+
+A menu in the game for saving your settings as presets and switching between them, for example one for practice, one for runs and one for recording.
+
+Copy this folder to `bxt_plugins` next to the Bunnymod XT library, run `bxt_plugins_enable 1`, and give the menu a key:
+
+```
+bind F7 bxt_presets
+```
+
+It works with `sv_cheats 0`, and needs a Bunnymod XT library with plugin API 5 and the `bxt_plugins_load` command.
+
+## The menu
+
+Use the mouse, or the keys that are written on the buttons. The arrow keys and the mouse wheel choose a preset. The menu is only there while you are in a map, and the game goes on behind it.
+
+A preset can include any of these, and you choose which ones when you save or update it:
+
+- **BXT settings:** the variables of Bunnymod XT.
+- **Plugin settings:** the variables of the plugins.
+- **Which plugins are loaded.**
+- **Key binds.**
+
+Loading a preset only changes what's in it. *Undo last load* brings back what you had before, and undoing again returns to the preset. Undo is forgotten when you close the game or reload this plugin.
+
+### When the game starts
+
+The plugin remembers which preset you loaded last, and loads it again when the game starts. The menu shows it as *loaded*. If you loaded a preset with everything and then one with only key binds, it remembers both.
+
+It loads what's saved in the preset. To keep changes that you make later, update the preset, or turn this off with *Load at start* in the menu. It comes after `config.cfg` and `autoexec.cfg`, so the preset wins if they have the same settings.
+
+If the game crashes while a preset is loading, that preset isn't loaded at the next start.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `bxt_presets` | Opens and closes the menu. |
+| `bxt_presets_load <name>` | Loads a preset. Without a name, it lists them. |
+| `bxt_presets_save <name>` | Saves everything as a preset. One that already exists is replaced, and keeps the same parts. |
+| `bxt_presets_undo` | The same as *Undo last load*. |
+
+Presets can have their own keys: `bind F8 "bxt_presets_load practice"`.
+
+## Editing and sharing
+
+Each preset is a text file in the `saved` folder of this plugin. You can edit it while the game runs, and it's read again each time you load it. To share a preset, send the file.
+
+```
+// BXT settings
+bxt_hud_speedometer "1"
+
+// Plugin settings
+bxt_camera_size "0.3"
+
+// Plugins that are loaded
+bxt_plugins_load camera
+bxt_plugins_unload tankfird
+
+// Key binds
+bind "F" "impulse 100"
+unbind "MOUSE3"
+```
+
+- Lines that you delete are left alone when you load the preset, so it can also have just a few binds.
+- You can add other variables of the game, such as `fps_max "100"`. Other commands don't work here. If a line is wrong, the menu says which one.
+- Updating a preset in the menu replaces the whole file, also what you wrote in it.
+- Presets from before version 0.4 have `bxt_plugin_load` and `bxt_plugin_unload` in them, the old names of these commands. They still work here.
+- Binds can run any command, so look at the binds of presets that you get from others.
+
+Keep the `saved` folder and `last.txt` when you update the plugin.
+
+## Settings
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `bxt_presets_restore` | `1` | Whether the last preset is loaded when the game starts. |
+| `bxt_presets_mouse_speed` | `1` | Speed of the mouse pointer in the menu. |
+| `bxt_presets_plugin_settings` | `bxt_* hli_*` | Which variables are saved as plugin settings. Add the names from other plugins, or ones of the game like `sensitivity`. `*` means anything. |
+| `bxt_presets_exclude` | `_bxt_* bxt_tas_* bxt_taslog*` | Which variables are never saved. |
+
+## Good to know
+
+- Keys that open the menu or load a preset keep doing that, even if a preset has something else on them.
+- Settings of a plugin that hasn't been loaded since the game started aren't in the game, so they are skipped.
+- If you load a plugin's preset without *Which plugins are loaded*, the plugin itself stays as it is.
+- The menu finds your binds in the game's memory. If that doesn't work in your version of the game, it says so when you save, and you can still write them in the file.
+- In demos the menu only works with the keys.
+- If you hold a movement key while you open the menu, you keep moving until you let go of it.

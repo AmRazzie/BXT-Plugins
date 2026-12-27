@@ -19,6 +19,8 @@ namespace camera
 	PlacedCamera* Selected();
 	// The same, but it tells the player if there's none.
 	PlacedCamera* FindCamera();
+	// The one whose view is shown: the freecam while there is one, or otherwise the selected camera.
+	PlacedCamera* ViewedCamera();
 
 	// The demo that plays now, or an empty text.
 	std::string CurrentDemo();
@@ -27,6 +29,8 @@ namespace camera
 	Belongs BelongsNow(Belongs::To to);
 	// Gives the lists the cameras of the demo and its folders, and takes the ones of others away. Called in every frame.
 	void UpdateBelongs();
+	// After a demo got another name. Returns false if the file with the cameras couldn't be written.
+	bool MoveBelongs(const std::string& old_demo, const std::string& new_demo);
 	// These aren't in a list now, because their demo doesn't play or is on another map.
 	extern std::vector<PlacedCamera> unused_cameras;
 	// The player removed these, but they are still in the file.
@@ -209,6 +213,23 @@ namespace camera
 			TEMPENTITY** active_list, AddEntity add_entity, PlaySound play_sound);
 	}
 
+	// A temporary camera that the player flies. The selected one stays the same in the meantime.
+	namespace freecam
+	{
+		extern std::optional<PlacedCamera> camera;
+		// Otherwise it can still go back to the player's view.
+		bool Flies();
+		// The view goes back to what it was before.
+		void Stop();
+		// The same, but at once and without telling the player.
+		void Remove();
+		// Instead of moving the selected camera.
+		void Move(double passed);
+		// After every frame.
+		void CheckReturn();
+		void BXT_CALL Command(bxt_plugin*, int, const char* const*, void*);
+	}
+
 	namespace control
 	{
 		// The player's keys and mouse move the camera.
@@ -242,6 +263,8 @@ namespace camera
 	void BXT_CALL RenameCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL LockCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL ZoomInCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL ZoomOutCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL ControlCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL OrbitCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*);

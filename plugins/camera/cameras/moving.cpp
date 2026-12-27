@@ -104,6 +104,10 @@ namespace camera
 		const double real = std::min(now - last, 0.25), passed = view_seconds;
 		last = now;
 		view_seconds = 0;
+		if (freecam::camera) {
+			freecam::Move(recording->Active() ? passed : real);
+			return;
+		}
 		if (!Selected())
 			return;
 		UpdateSettings();
@@ -189,6 +193,6 @@ namespace camera
 
 	Place Aim(const PlacedCamera& camera)
 	{
-		return control::enabled || whole_screen ? camera.place : player_view;
+		return freecam::camera ? freecam::camera->place : control::enabled || whole_screen ? camera.place : player_view;
 	}
 }

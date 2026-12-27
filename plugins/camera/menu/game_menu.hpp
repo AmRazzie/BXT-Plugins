@@ -8,13 +8,16 @@ namespace camera
 {
 	bool MenuOpen();
 	bool MenuShowsCameras(); // It's open with that tab, or the one for their paths.
+	bool MenuShowsDemos(); // It's open with any tab, or the small menu with the demos is on the screen.
 	bool MenuBusy(); // The player types something or holds something with the mouse there.
 	int MenuUses(); // How many times the player used the menu, also only with the mouse.
 	void CloseMenu();
+	void OpenPresets();
 	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL PathMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL OptionsMenuCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL LastMenuCommand(bxt_plugin*, int, const char* const*, void*); // Like it was when it was closed.
 	// The mouse is for the menu, or for the detached buttons.
 	bool MenuHasMouse();
 	// The player chose a key for the pointer, so the game goes on normally while the menu is open and they don't hold it.
@@ -41,5 +44,7 @@ namespace camera
 		void Release(int key);
 		// For keys that do something while the game has the others. Returns false if the game should get it.
 		bool PressInGame(int key, const char* binding);
+		// What got the last click, for bxt_camera_status.
+		std::string LastClick();
 	}
 }

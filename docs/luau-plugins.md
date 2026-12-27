@@ -8,7 +8,7 @@ If you need something that isn't on this page, such as changing how the game dra
 
 1. Copy [`examples/luau-example`](../examples/luau-example) to `bxt_plugins` next to `BunnymodXT-Plugin.dll`, and give the folder a new name. It can have letters, digits, `-` and `_`.
 2. Change the names of the commands and variables in `main.lua`, because two plugins can't use the same ones.
-3. Run `bxt_plugins_enable 1` in the console, and `bxt_plugin_load <name>` after each change. You don't need to restart the game.
+3. Run `bxt_plugins_enable 1` in the console, and then `bxt_plugins_load <name>`. Run the second one again after each change. You don't need to restart the game.
 
 A small plugin looks like this:
 
@@ -29,7 +29,7 @@ If a script has an error, it's unloaded, and the console shows the file and the 
 
 The [Debugger](../plugins/Debugger) plugin explains these errors in plain words, and `bxt_debug_what "message"` explains one that somebody sent you.
 
-The optional `plugin.json` has text for `bxt_plugin_list`. `api` is the lowest plugin API version the plugin needs, currently `5`:
+The optional `plugin.json` has text for `bxt_plugins_list`. `api` is the lowest plugin API version the plugin needs, currently `5`:
 
 ```json
 { "version": "1.0", "author": "You", "description": "What it does.", "api": 1 }
