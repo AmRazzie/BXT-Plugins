@@ -84,6 +84,7 @@ namespace camera
 					setting.folder = row.folder;
 					setting.help = row.help;
 					setting.plays = row.plays;
+					setting.part = row.part;
 					if (setting.slider) {
 						setting.value = row.cvar ? api->cvar_float(plugin, row.cvar) : row.number;
 						setting.text = NumberText(setting.value);
@@ -369,7 +370,6 @@ namespace camera
 				switch (page) {
 				case MenuPage::MAIN: return Part(tab).Main();
 				case MenuPage::KINDS: return CameraPart().Kinds();
-				case MenuPage::AUTO: return CameraPart().Auto();
 				case MenuPage::CAMERA_OPTIONS: return CameraPart().Options();
 				case MenuPage::NEW_CAMERA_OPTIONS: return CameraPart().Defaults();
 				case MenuPage::PATH_OPTIONS: return PathPart().Options();
@@ -391,12 +391,12 @@ namespace camera
 				speed.help = "How fast the mouse moves the pointer in the menu.";
 				Row menu{ "Transparency", cvars.menu_transparency, 0, 100, 5 };
 				menu.help = "How much you see through the menu, in percent. The text stays as it is.";
-				Row buttons{ "Buttons transparency", cvars.buttons_transparency, 0, 100, 5 };
-				buttons.help = "The same for the buttons, while they're detached from the menu.";
-				std::vector<Row> rows = { position, speed, menu, buttons };
+				Row buttons{ "Transparency", cvars.buttons_transparency, 0, 100, 5 };
+				buttons.help = "How much you see through the pinned buttons, in percent.";
+				std::vector<Row> rows;
 
 				const auto layout = static_cast<ButtonLayout>(static_cast<int>(Number(cvars.buttons_layout, 0, LAYOUT_COUNT - 1)));
-				Row layouts{ "Detached buttons", nullptr, 0, 0, 1, { "One block", "Groups that snap" }, static_cast<int>(layout), [](int value) {
+				Row layouts{ "Layout", nullptr, 0, 0, 1, { "One block", "Groups that snap" }, static_cast<int>(layout), [](int value) {
 					return ChooseLayout(static_cast<ButtonLayout>(value));
 				} };
 				layouts.help = layout == ButtonLayout::BLOCK ? "All buttons are together. Drag them where you want them."
@@ -412,9 +412,13 @@ namespace camera
 				order.help = "Lets you drag the buttons into another order, in the menu and on the screen.";
 				rows.push_back(order);
 				Row reset{ "Places of buttons", nullptr, 0, 0, 1, { "Reset" }, 0, [](int) { return ResetPositions(); } };
-				reset.help = "The buttons get their first order again, and the detached ones go back to where they were at first.";
+				reset.help = "The buttons get their first order again, and the pinned ones go back to where they were at first.";
 				rows.push_back(reset);
-				return rows;
+				rows.push_back(buttons);
+				std::vector<Row> page;
+				AddPart(page, "Look", { position, speed, menu });
+				AddPart(page, "Pinned buttons", rows);
+				return page;
 			}
 		};
 
@@ -525,6 +529,14 @@ namespace camera
 		return text;
 	}
 
+	void AddPart(std::vector<Row>& page, const std::string& name, std::vector<Row> rows)
+	{
+		for (auto& row : rows) {
+			row.part = name;
+			page.push_back(std::move(row));
+		}
+	}
+
 	Row Switch(const char* name, bxt_cvar* cvar, const char* off, const char* on)
 	{
 		return { name, cvar, 0, 1, 1, { off, on }, Enabled(cvar), [cvar](int value) {
@@ -596,6 +608,7 @@ namespace camera
 			std::set<int> taken;
 			std::map<int, double> pressed; // When, for keys that are held down.
 			bool shift = false;
+			std::string last_click = "none";
 
 			// The system repeats keys that are held down, which is only useful for moving in the menu and for typing.
 			bool Repeated(int key)
@@ -615,6 +628,11 @@ namespace camera
 				const auto client = game->Client();
 				return client && client->Con_IsVisible();
 			}
+		}
+
+		std::string LastClick()
+		{
+			return last_click;
 		}
 
 		void Give(int key, bool closes)
@@ -647,6 +665,8 @@ namespace camera
 		{
 			if (key == K_SHIFT)
 				shift = down != 0;
+			if (down && key == K_MOUSE1)
+				last_click = ForMenu(key) ? "the open menu" : "the game";
 			if (!down) {
 				Release(key);
 				return taken.erase(key) != 0;
@@ -656,8 +676,9 @@ namespace camera
 				taken.insert(key);
 				return true;
 			}
-			// The system repeats a key that's still held after the menu is done with it, such as Esc for removing a key.
-			if (!ForMenu(key) && taken.count(key))
+			// The system repeats Esc if it's still held after it removed a key. Only that one, because the game can miss that
+			// another key or a mouse button is up, and then the next press would do nothing.
+			if (key == K_ESCAPE && !ForMenu(key) && taken.count(key))
 				return true;
 			if (!ForMenu(key) || ConsoleOpen()) {
 				last = key;
@@ -754,6 +775,8 @@ namespace camera
 			}
 			const bool wheel = key == K_MWHEELUP || key == K_MWHEELDOWN;
 			if ((key == K_MOUSE1 || (wheel && menu.PointsAtDemos())) && !open && MenuHasMouse()) {
+				if (key == K_MOUSE1)
+					last_click = "the pinned buttons, " + menu.PointedButton();
 				menu.KeyDown(key, false);
 				return true;
 			}

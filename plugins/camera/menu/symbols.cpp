@@ -74,6 +74,16 @@ namespace camera
 		case Symbol::STOP:
 			canvas.Fill({ x, y, width, height }, color);
 			break;
+		case Symbol::PIN: {
+			// Its head, a thinner part, a wide edge, and the needle.
+			const int middle = area.x + area.width / 2, part = std::max(height / 6, 1);
+			const auto fill = [&](int half, int from, int to) { canvas.Fill({ middle - half, y + from, 2 * half, to - from }, color); };
+			fill(2 * part, 0, part);
+			fill(part + part / 2, part, height / 2);
+			fill(3 * part, height / 2, height / 2 + part);
+			fill(1, height / 2 + part, height);
+			break;
+		}
 		}
 	}
 }

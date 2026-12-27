@@ -61,9 +61,9 @@ namespace camera
 			{ MenuAction::OPTIONS, "Options", "options", 'o' },
 			{ MenuAction::TAB, "Next tab", "tab", K_TAB },
 			{ MenuAction::SEARCH, "Search", "search", 'i' },
-			{ MenuAction::DETACH, "Detach buttons", "detach", 0 },
-			{ MenuAction::DETACH_CONTROLS, "Detach controls", "detach_controls", 0 },
-			{ MenuAction::DETACH_DEMOS, "Detach demo menu", "detach_demos", 0 },
+			{ MenuAction::DETACH, "Pin buttons", "detach", 0 },
+			{ MenuAction::DETACH_CONTROLS, "Pin controls", "detach_controls", 0 },
+			{ MenuAction::DETACH_DEMOS, "Pin demo menu", "detach_demos", 0 },
 			{ MenuAction::POINTER, "Hold for pointer", "pointer", 0 },
 			{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
 		};
@@ -126,11 +126,9 @@ namespace camera
 			case MenuTab::CAMERAS:
 				if (page == MenuPage::KINDS)
 					return { MenuAction::ADD, MenuAction::REMOVE, MenuAction::SETTINGS };
-				if (page == MenuPage::AUTO)
-					return { MenuAction::SETTINGS, MenuAction::MOMENT, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT };
 				return { MenuAction::ADD, MenuAction::PLACE, MenuAction::CONTROL, MenuAction::TURN,
-					MenuAction::AUTO, MenuAction::RENAME, MenuAction::REMOVE, MenuAction::LOCK,
-					MenuAction::SAVE_ALL, MenuAction::LOAD_ALL, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT };
+					MenuAction::RENAME, MenuAction::REMOVE, MenuAction::LOCK, MenuAction::SAVE_ALL,
+					MenuAction::LOAD_ALL, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT };
 			case MenuTab::PATH:
 				return { MenuAction::PATH_ADD, MenuAction::PATH_SET, MenuAction::PATH_REMOVE, MenuAction::PATH_PLAY,
 					MenuAction::PATH_CLEAR, MenuAction::SAVE_ALL };
@@ -208,7 +206,7 @@ namespace camera
 		const char* const ORDER_OF_CONTROLS = "controls";
 
 		// The tab for options, in the same order as the pages.
-		const char* const OPTION_PAGES[] = { "Cameras", "New cameras", "Path", "Demos", "Menu", "Keys" };
+		const char* const OPTION_PAGES[] = { "Cameras", "Default settings", "Path", "Demos", "Menu", "Keys" };
 		constexpr int OPTION_PAGE_COUNT = static_cast<int>(std::size(OPTION_PAGES));
 
 		const char* TabName(MenuTab tab)
@@ -354,16 +352,12 @@ namespace camera
 	void Menu::OpenLast()
 	{
 		ShowTab(last_tab);
-		if (last_page == MenuPage::AUTO && !cameras.empty())
-			ShowPage(last_page);
 	}
 
 	void Menu::Close()
 	{
-		if (open) {
+		if (open)
 			last_tab = tab;
-			last_page = page;
-		}
 		if (open && page == MenuPage::MAIN)
 			left_at[static_cast<int>(tab)] = { setting, setting_list.first };
 		open = false;
@@ -395,6 +389,7 @@ namespace camera
 		setting = page == MenuPage::MAIN ? old.setting : 0;
 		setting_list.first = page == MenuPage::MAIN ? old.first : 0;
 		show_setting = false;
+		settings.clear();
 		Refresh();
 	}
 
@@ -407,6 +402,7 @@ namespace camera
 		if (page == MenuPage::MAIN)
 			left_at[static_cast<int>(tab)] = { setting, setting_list.first };
 		tab = new_tab;
+		shown_name = -1;
 		if (tab == MenuTab::CAMERAS || tab == MenuTab::PATH)
 			button_tab = tab;
 		page = MenuPage::KEYS;
@@ -421,27 +417,142 @@ namespace camera
 
 	std::vector<std::string> Menu::Names() const
 	{
-		if (tab == MenuTab::OPTIONS)
-			return { std::begin(OPTION_PAGES), std::end(OPTION_PAGES) };
-		return tab == MenuTab::DEMOS ? std::vector<std::string>() : cameras;
+		if (tab != MenuTab::OPTIONS)
+			return tab == MenuTab::DEMOS ? std::vector<std::string>() : cameras;
+		std::vector<std::string> names;
+		for (const auto& branch : tree)
+			names.push_back(branch.text);
+		return names;
 	}
 
 	int Menu::SelectedName() const
 	{
-		return tab == MenuTab::OPTIONS ? static_cast<int>(page) - static_cast<int>(MenuPage::CAMERA_OPTIONS) : camera;
+		if (tab != MenuTab::OPTIONS)
+			return camera;
+		// Its folder, if that is closed.
+		auto found = std::find_if(tree.begin(), tree.end(), [&](const Branch& branch) { return !branch.folder && branch.page == page && branch.part == options_part; });
+		if (found == tree.end())
+			found = std::find_if(tree.begin(), tree.end(), [&](const Branch& branch) { return branch.page == page; });
+		return static_cast<int>(found - tree.begin());
 	}
 
-	void Menu::SelectName(int name)
+	void Menu::ReadTree()
+	{
+		tree.clear();
+		leaves.clear();
+		for (int i = 0; i < OPTION_PAGE_COUNT; ++i) {
+			const auto shown = static_cast<MenuPage>(static_cast<int>(MenuPage::CAMERA_OPTIONS) + i);
+			std::vector<Setting> all;
+			std::vector<KeyRow> what;
+			if (shown == MenuPage::KEYS)
+				AddKeyRows(all, what);
+			else
+				all = actions.Settings(MenuTab::OPTIONS, shown);
+			std::vector<std::string> names;
+			for (const auto& row : all)
+				if (std::find(names.begin(), names.end(), row.part) == names.end())
+					names.push_back(row.part);
+			if (names.empty())
+				names.emplace_back();
+			if (shown == page && std::find(names.begin(), names.end(), options_part) == names.end())
+				options_part = names.front();
+			const bool folder = names.size() > 1, closed = folder && closed_pages.count(shown);
+			if (folder)
+				tree.push_back({ std::string(closed ? "+ " : "- ") + OPTION_PAGES[i], shown, "", true });
+			for (const auto& name : names) {
+				const Branch leaf{ folder ? "    " + name : OPTION_PAGES[i], shown, name, false };
+				leaves.push_back(leaf);
+				if (!closed)
+					tree.push_back(leaf);
+			}
+		}
+	}
+
+	void Menu::ShowOptions(MenuPage new_page, const std::string& part)
+	{
+		if (new_page == page && part == options_part)
+			return;
+		message.clear();
+		changed_key = -1;
+		escape_since = -1;
+		options_part = part;
+		ShowPage(new_page);
+	}
+
+	void Menu::ClickName(int name)
 	{
 		if (tab != MenuTab::OPTIONS) {
 			SelectCamera(name);
 			return;
 		}
-		name = Clamp(name, 0, OPTION_PAGE_COUNT - 1);
-		if (name == SelectedName())
+		if (name < 0 || name >= static_cast<int>(tree.size()))
 			return;
-		message.clear();
-		ShowPage(static_cast<MenuPage>(static_cast<int>(MenuPage::CAMERA_OPTIONS) + name));
+		const auto clicked = tree[name];
+		if (!clicked.folder) {
+			ShowOptions(clicked.page, clicked.part);
+			return;
+		}
+		if (!closed_pages.erase(clicked.page)) {
+			closed_pages.insert(clicked.page);
+			Refresh();
+			return;
+		}
+		// Opening it also shows the first part, unless the player looks at one of the others.
+		if (clicked.page != page)
+			ShowOptions(clicked.page, std::find_if(leaves.begin(), leaves.end(), [&](const Branch& leaf) { return leaf.page == clicked.page; })->part);
+		Refresh();
+	}
+
+	void Menu::MoveName(int direction)
+	{
+		if (tab != MenuTab::OPTIONS) {
+			SelectCamera(camera + direction);
+			return;
+		}
+		const auto found = std::find_if(leaves.begin(), leaves.end(), [&](const Branch& leaf) { return leaf.page == page && leaf.part == options_part; });
+		const auto next = leaves[Clamp(static_cast<int>(found - leaves.begin()) + direction, 0, static_cast<int>(leaves.size()) - 1)];
+		closed_pages.erase(next.page);
+		ShowOptions(next.page, next.part);
+	}
+
+	void Menu::ShowPlace(int place)
+	{
+		if (place < 0 || place >= static_cast<int>(parts.size()))
+			return;
+		const auto part = parts[place];
+		if (tab == MenuTab::OPTIONS) {
+			closed_pages.erase(page);
+			options_part = part;
+		} else {
+			closed_parts.erase(part);
+		}
+		Refresh();
+		const auto found = std::find(places.begin(), places.end(), place);
+		if (found != places.end())
+			SelectSetting(static_cast<int>(found - places.begin()));
+	}
+
+	void Menu::ToggleSwitching()
+	{
+		if (page != MenuPage::MAIN)
+			ShowPage(MenuPage::MAIN);
+		const auto is_folder = [&](size_t i) { return places[i] < 0 && settings[i].part == SWITCHING_PART; };
+		const bool there = setting < static_cast<int>(settings.size()) && settings[setting].part == SWITCHING_PART;
+		const bool closes = there && !closed_parts.count(SWITCHING_PART);
+		if (closes)
+			closed_parts.insert(SWITCHING_PART);
+		else
+			closed_parts.erase(SWITCHING_PART);
+		Refresh();
+		for (size_t i = 0; i < settings.size(); ++i) {
+			if (!is_folder(i))
+				continue;
+			// Everything in it should be visible.
+			setting = static_cast<int>(i) + !closes;
+			setting_list.first = static_cast<int>(i);
+			show_setting = closes;
+			return;
+		}
 	}
 
 	void Menu::OpenFor(MenuAction action)
@@ -449,6 +560,8 @@ namespace camera
 		if (action != MenuAction::SEARCH)
 			ShowTab(action >= MenuAction::PLAY ? MenuTab::DEMOS : MenuTab::CAMERAS);
 		opened_for_adding = action == MenuAction::ADD;
+		if (action == MenuAction::AUTO)
+			closed_parts.insert(SWITCHING_PART);
 		// The player has to choose a demo first.
 		if (action != MenuAction::PLAY && action != MenuAction::PLAY_FOLDER)
 			Run(action);
@@ -663,7 +776,7 @@ namespace camera
 		}
 		actions.SetLayout(chosen);
 		ReadButtonsPosition();
-		return any ? "" : "You see this after you detach the buttons.";
+		return any ? "" : "You see this after you pin the buttons.";
 	}
 
 	std::string Menu::ResetPositions()
@@ -739,6 +852,9 @@ namespace camera
 				if (action != MenuAction::PLAY || pointing)
 					shown.push_back(action);
 		shown.insert(shown.end(), { MenuAction::DETACH, MenuAction::DETACH_CONTROLS, MenuAction::DETACH_DEMOS });
+		// These are in the menu, and not a button.
+		if (tab_detached && ButtonTab() == MenuTab::CAMERAS)
+			shown.insert(shown.end(), { MenuAction::AUTO, MenuAction::MOMENT });
 		if (PointerKey())
 			shown.push_back(MenuAction::SEARCH);
 		for (const auto action : shown)
@@ -981,12 +1097,13 @@ namespace camera
 	{
 		settings.clear();
 		key_rows.clear();
+		std::string part = "General";
 		const auto add = [&](const std::string& name, const std::string& text, const KeyRow& what) {
 			Setting row;
 			row.name = name;
 			row.text = static_cast<int>(settings.size()) == changed_key ? escape_since < 0 ? "Press a key" : "Keep holding Esc" : text.empty() ? "None" : text;
 			row.slider = false;
-			row.heading = what.what == KeyRow::HEADING;
+			row.part = part;
 			settings.push_back(row);
 			key_rows.push_back(what);
 		};
@@ -996,7 +1113,7 @@ namespace camera
 		add("Open the last tab", OpenKeyName(LAST_TAB), { KeyRow::OPEN, LAST_TAB, 0 });
 
 		const auto add_actions = [&](const std::string& heading, MenuTab where, const std::vector<ActionInfo>& some) {
-			add(heading, "", { KeyRow::HEADING, where, 0 });
+			part = heading;
 			const auto& all = ACTIONS[static_cast<int>(where)];
 			for (const auto& info : some) {
 				// The ones that are on two tabs are only here once.
@@ -1011,9 +1128,10 @@ namespace camera
 				add((for_demo ? "Demo: " : "") + std::string(info.text), KeyName(keys[static_cast<int>(where)][index]), { KeyRow::ACTION, where, index });
 			}
 		};
-		add_actions("On every tab", MenuTab::CAMERAS, COMMON_ACTIONS);
+		add_actions("Every tab", MenuTab::CAMERAS, COMMON_ACTIONS);
 		for (const auto where : { MenuTab::CAMERAS, MenuTab::PATH, MenuTab::DEMOS })
 			add_actions(TabName(where), where, TAB_ACTIONS[static_cast<int>(where)]);
+		part = "General";
 		add("All keys of the menu", "Back to normal", { KeyRow::RESET, tab, 0 });
 	}
 
@@ -1026,19 +1144,47 @@ namespace camera
 			moved = ReadPosition(actions.Position(), panel_x, panel_y);
 		ReadButtonsPosition();
 		ReadKeys();
+		std::vector<Setting> all;
 		if (page == MenuPage::KEYS) {
-			AddKeyRows(settings, key_rows);
+			AddKeyRows(all, key_rows);
 		} else {
-			settings = actions.Settings(tab, page);
+			all = actions.Settings(tab, page);
 			if (page == MenuPage::KINDS && !cameras.empty()) {
 				Setting row;
 				row.name = "Another kind";
 				row.text = "Save this camera's settings";
 				row.slider = false;
-				settings.push_back(row);
+				all.push_back(row);
 			}
 		}
-		setting = Clamp(setting, 0, static_cast<int>(settings.size()) - 1);
+		if (tab == MenuTab::OPTIONS)
+			ReadTree();
+		const bool is_new = settings.empty();
+		settings.clear();
+		places.clear();
+		parts.clear();
+		for (auto& row : all) {
+			const auto part = row.part;
+			const bool folders = tab != MenuTab::OPTIONS && !part.empty(), closed = folders && closed_parts.count(part);
+			if (folders && (parts.empty() || parts.back() != part)) {
+				Setting folder;
+				folder.name = folder.part = part;
+				folder.slider = false;
+				folder.folder = closed ? Setting::Folder::CLOSED : Setting::Folder::OPEN;
+				folder.help = "Enter or a click opens or closes this part.";
+				settings.push_back(folder);
+				places.push_back(-1);
+			}
+			parts.push_back(part);
+			if (closed || (tab == MenuTab::OPTIONS && part != options_part))
+				continue;
+			settings.push_back(std::move(row));
+			places.push_back(static_cast<int>(parts.size()) - 1);
+		}
+		setting = Clamp(setting, 0, std::max(static_cast<int>(settings.size()) - 1, 0));
+		// It starts with something that can be changed, and not with its folder.
+		if (is_new && setting == 0 && settings.size() > 1 && places[0] < 0 && places[1] >= 0)
+			setting = 1;
 		if (cameras.empty())
 			typing = false;
 	}
@@ -1075,10 +1221,6 @@ namespace camera
 	{
 		if (!Enabled(action))
 			return;
-		if (page == MenuPage::AUTO && action == MenuAction::DEFAULTS)
-			action = MenuAction::AUTO_DEFAULTS;
-		if (page == MenuPage::AUTO && action == MenuAction::MAKE_DEFAULT)
-			action = MenuAction::AUTO_MAKE_DEFAULT;
 		message.clear();
 		if (action == MenuAction::PLAY_FOLDER && demos_detached && !ShowsDemos()) {
 			message = RunDemo(action);
@@ -1128,7 +1270,7 @@ namespace camera
 			ShowTab(NextTab(tab));
 			break;
 		case MenuAction::AUTO:
-			ShowPage(page == MenuPage::AUTO ? MenuPage::MAIN : MenuPage::AUTO);
+			ToggleSwitching();
 			break;
 		case MenuAction::OPTIONS:
 			ShowTab(tab == MenuTab::OPTIONS ? tab_before_options : MenuTab::OPTIONS);
@@ -1177,11 +1319,7 @@ namespace camera
 
 	void Menu::SelectSetting(int new_setting)
 	{
-		const int last = static_cast<int>(settings.size()) - 1, direction = new_setting < setting ? -1 : 1;
-		setting = Clamp(new_setting, 0, last);
-		// There's always something before and after a heading.
-		while (setting > 0 && setting < last && settings[setting].heading)
-			setting += direction;
+		setting = Clamp(new_setting, 0, std::max(static_cast<int>(settings.size()) - 1, 0));
 		show_setting = true;
 	}
 
@@ -1210,9 +1348,16 @@ namespace camera
 				ShowPage(MenuPage::MAIN);
 			return;
 		}
-		if (settings[index].heading)
+		const int place = places[index];
+		if (place < 0) {
+			const auto part = settings[index].part;
+			if (!closed_parts.erase(part))
+				closed_parts.insert(part);
+			message.clear();
+			Refresh();
 			return;
-		const auto key_row = page == MenuPage::KEYS ? key_rows[index].what : KeyRow::HEADING;
+		}
+		const auto key_row = page == MenuPage::KEYS ? key_rows[place].what : KeyRow::ACTION;
 		if (key_row == KeyRow::IN_GAME) {
 			actions.SetKeysInGame(!actions.KeysInGame());
 			message = actions.KeysInGame() ? "The keys also work while the menu is closed now. Keys for moving and shooting stay as they are."
@@ -1227,7 +1372,7 @@ namespace camera
 			return;
 		}
 		if (page == MenuPage::KEYS) {
-			changed_key = index;
+			changed_key = place;
 			message = "Press the new key. Hold Esc to have no key, or tap it to keep the old one.";
 			Refresh();
 			return;
@@ -1243,7 +1388,7 @@ namespace camera
 			if (value < changed.min)
 				value = changed.max;
 		}
-		message = actions.Set(tab, page, index, value);
+		message = actions.Set(tab, page, place, value);
 		Refresh();
 	}
 
@@ -1258,7 +1403,7 @@ namespace camera
 		const float value = std::min(changed.min + steps * changed.step, changed.max);
 		if (value == changed.value)
 			return;
-		message = actions.Set(tab, page, dragged, value);
+		message = actions.Set(tab, page, places[dragged], value);
 		Refresh();
 	}
 
@@ -1456,14 +1601,12 @@ namespace camera
 		if (name_list.area.Has(mouse_x, mouse_y)) {
 			const int row = name_list.first + (static_cast<int>(mouse_y) - name_list.area.y) / row_height;
 			if (row < static_cast<int>(Names().size()))
-				SelectName(row);
+				ClickName(row);
 			return;
 		}
 		for (const auto& row : rows) {
 			if (!row.area.Has(mouse_x, mouse_y) || row.setting >= static_cast<int>(settings.size()))
 				continue;
-			if (settings[row.setting].heading)
-				return;
 			setting = row.setting;
 			// A little next to the slider is also right.
 			const Area slider{ row.slider.x - GAP, row.area.y, row.slider.width + 2 * GAP, row.area.height };
@@ -1494,11 +1637,15 @@ namespace camera
 			}
 		}
 		if (name_list.area.Has(mouse_x, mouse_y)) {
-			SelectName(SelectedName() - direction);
+			MoveName(-direction);
 			return;
 		}
 		for (const auto& row : rows)
 			if (row.area.Has(mouse_x, mouse_y)) {
+				if (row.setting < static_cast<int>(places.size()) && places[row.setting] < 0) {
+					setting_list.Scroll(setting_list.first - direction * ROWS);
+					return;
+				}
 				setting = row.setting;
 				Step(setting, direction);
 				return;
@@ -1564,18 +1711,18 @@ namespace camera
 		case K_UPARROW: case K_KP_UPARROW: SelectSetting(setting - 1); return;
 		case K_DOWNARROW: case K_KP_DOWNARROW: SelectSetting(setting + 1); return;
 		case K_LEFTARROW: case K_KP_LEFTARROW:
-			if (!ShowsDemos() || (!settings.empty() && settings[setting].folder == Setting::Folder::OPEN))
+			if (!settings.empty() && (settings[setting].folder == Setting::Folder::OPEN || (!ShowsDemos() && settings[setting].folder == Setting::Folder::NO)))
 				Step(setting, -1);
 			return;
 		case K_RIGHTARROW: case K_KP_RIGHTARROW:
-			if (!ShowsDemos() || (!settings.empty() && settings[setting].folder == Setting::Folder::CLOSED))
+			if (!settings.empty() && (settings[setting].folder == Setting::Folder::CLOSED || (!ShowsDemos() && settings[setting].folder == Setting::Folder::NO)))
 				Step(setting, 1);
 			return;
 		case K_ENTER: case K_KP_ENTER: Step(setting, 1); return;
 		case K_PGUP: case K_KP_PGUP: case K_PGDN: case K_KP_PGDN: {
 			const int direction = key == K_PGUP || key == K_KP_PGUP ? -1 : 1;
 			if (tab != MenuTab::DEMOS)
-				SelectName(SelectedName() + direction);
+				MoveName(direction);
 			else
 				SelectSetting(setting + direction * setting_list.rows);
 			return;
@@ -1704,7 +1851,8 @@ namespace camera
 	{
 		const auto found_settings = actions.Settings(where, from);
 		for (size_t i = 0; i < found_settings.size(); ++i) {
-			Result result{ Result::SETTING, found_settings[i].name, name };
+			const auto& part = found_settings[i].part;
+			Result result{ Result::SETTING, found_settings[i].name, part.empty() ? name : name + ", " + part };
 			result.tab = where;
 			result.page = from;
 			result.setting = static_cast<int>(i);
@@ -1734,9 +1882,7 @@ namespace camera
 		add(common, MenuTab::CAMERAS, MenuPage::MAIN, "Every tab");
 		if (cameras.empty())
 			return;
-		add({ MenuAction::MOMENT }, MenuTab::CAMERAS, MenuPage::AUTO, "Switching");
 		AddSettings(all, MenuTab::CAMERAS, MenuPage::MAIN, TabName(MenuTab::CAMERAS));
-		AddSettings(all, MenuTab::CAMERAS, MenuPage::AUTO, "Switching");
 		AddSettings(all, MenuTab::PATH, MenuPage::MAIN, TabName(MenuTab::PATH));
 	}
 
@@ -1755,10 +1901,8 @@ namespace camera
 		std::vector<KeyRow> what;
 		AddKeyRows(names, what);
 		for (size_t i = 0; i < names.size(); ++i) {
-			if (names[i].heading)
-				continue;
 			const bool has_key = what[i].what == KeyRow::ACTION || what[i].what == KeyRow::OPEN;
-			Result result{ Result::SETTING, names[i].name, "Options, Keys", has_key ? names[i].text : "" };
+			Result result{ Result::SETTING, names[i].name, "Options, Keys, " + names[i].part, has_key ? names[i].text : "" };
 			result.tab = MenuTab::OPTIONS;
 			result.page = MenuPage::KEYS;
 			result.setting = static_cast<int>(i);
@@ -1922,7 +2066,8 @@ namespace camera
 	{
 		EndSearch();
 		message.clear();
-		const bool everywhere = Has(COMMON_BUTTONS, result.action) || result.action == MenuAction::DETACH || result.action == MenuAction::DETACH_CONTROLS;
+		const bool everywhere = Has(COMMON_BUTTONS, result.action) || result.action == MenuAction::DETACH || result.action == MenuAction::DETACH_CONTROLS
+			|| result.action == MenuAction::DETACH_DEMOS;
 		if (!everywhere) {
 			ShowTab(result.tab);
 			if (page != result.page)
@@ -1937,8 +2082,7 @@ namespace camera
 			result.setting = actions.ShowDemo(result.name);
 			Refresh();
 		}
-		if (result.setting >= 0)
-			SelectSetting(result.setting);
+		ShowPlace(result.setting);
 	}
 
 	void Menu::SearchKey(int key, bool shift)
@@ -2049,7 +2193,7 @@ namespace camera
 		const auto names = Names();
 		const int selected = SelectedName();
 		// The selected one can change in many ways, and it should be visible after that.
-		if (list.count != static_cast<int>(names.size()) || shown_name != selected)
+		if ((list.count != static_cast<int>(names.size()) && tab != MenuTab::OPTIONS) || shown_name != selected)
 			list.first = Clamp(list.first, selected - list.rows + 1, selected);
 		shown_name = selected;
 		list.count = static_cast<int>(names.size());
@@ -2138,12 +2282,6 @@ namespace camera
 			const Area area{ list.area.x, list.area.y + (i - list.first) * row_height, list.area.width, row_height };
 			const bool free = dragged < 0 && !scrolled && !list.Track().Has(mouse_x, mouse_y);
 			const bool hover = free ? area.Has(mouse_x, mouse_y) : i == dragged;
-			if (shown.heading) {
-				canvas.Text(area.x + GAP, area.y + 4, shown.name, GRAY);
-				canvas.Fill({ area.x + GAP, area.y + area.height - 3, area.width - 4 * GAP, 1 }, BUTTON);
-				rows.push_back({ i, area, {} });
-				continue;
-			}
 			if (i == setting)
 				canvas.Fill(area, ShowsDemos() ? SELECTED : BUTTON);
 			else if (hover && ShowsDemos())
@@ -2153,7 +2291,15 @@ namespace camera
 				rows.push_back({ i, area, {} });
 				continue;
 			}
-			canvas.Text(area.x + GAP, area.y + 4, Fit(canvas, shown.name, name_width - 2 * GAP), i == setting ? ACCENT : WHITE);
+			if (shown.folder != Setting::Folder::NO) {
+				if (hover && i != setting)
+					canvas.Fill(area, BUTTON);
+				canvas.Text(area.x + GAP, area.y + 4, (shown.folder == Setting::Folder::OPEN ? "- " : "+ ") + shown.name, i == setting ? ACCENT : WHITE);
+				rows.push_back({ i, area, {} });
+				continue;
+			}
+			const int indent = tab != MenuTab::OPTIONS && !shown.part.empty() ? canvas.TextWidth("- ") : 0;
+			canvas.Text(area.x + GAP + indent, area.y + 4, Fit(canvas, shown.name, name_width - 2 * GAP - indent), i == setting ? ACCENT : WHITE);
 			const Area whole{ area.x + name_width, area.y + 2, area.width - name_width - 2 * GAP, area.height - 4 };
 			Area slider{ whole.x, area.y + area.height / 2 - 2, whole.width - value_width, 4 };
 			if (shown.slider) {
@@ -2184,7 +2330,7 @@ namespace camera
 			return demo->folder == Setting::Folder::OPEN ? "Close folder" : "Open folder";
 		if ((action == MenuAction::DETACH && tab_detached) || (action == MenuAction::DETACH_CONTROLS && controls_detached)
 			|| (action == MenuAction::DETACH_DEMOS && demos_detached))
-			return "Attach";
+			return "Unpin";
 		const auto text = action == MenuAction::SETTINGS ? "" : actions.Text(action);
 		if (!text.empty())
 			return text;
@@ -2199,9 +2345,6 @@ namespace camera
 
 	std::string Menu::ButtonKey(MenuAction action) const
 	{
-		// The key that opened this page also closes it.
-		if (action == MenuAction::SETTINGS && page == MenuPage::AUTO)
-			action = MenuAction::AUTO;
 		const int key = Key(TabOf(action), action);
 		// More than one tab can have the same key.
 		if (key && FindAction(key) != action)
@@ -2252,11 +2395,23 @@ namespace camera
 		drawn.push_back({ action, place });
 	}
 
-	void Menu::DrawSmallButton(Canvas& canvas, MenuAction action, const std::string& text, const Area& area)
+	void Menu::DrawPin(Canvas& canvas, MenuAction action, const std::string& text, const Area& area, bool pinned)
 	{
 		canvas.Fill(area, Hover(action, area) ? HOVER : marked == action ? SELECTED : BUTTON);
-		canvas.Text(area.x + GAP, area.y + (area.height - canvas.line) / 2, text, Typing() ? DISABLED : WHITE);
+		const auto& color = Typing() ? DISABLED : pinned ? ACCENT : WHITE;
+		const int height = canvas.line * 3 / 4;
+		DrawSymbol(canvas, Symbol::PIN, { area.x, area.y, text.empty() ? area.width : height + 2 * GAP, area.height }, height, color);
+		if (!text.empty())
+			canvas.Text(area.x + height + 2 * GAP, area.y + (area.height - canvas.line) / 2, text, color);
 		small_buttons.push_back({ action, area });
+	}
+
+	std::string Menu::PointedButton()
+	{
+		if (hovered == MenuAction::NONE)
+			return "no button";
+		const auto name = ActionName(hovered);
+		return (name.empty() ? "play" : name) + (Enabled(hovered) ? "" : ", which has nothing to do now");
 	}
 
 	void Menu::DrawSymbolButton(Canvas& canvas, MenuAction action, const Area& area, std::vector<Button>& drawn)
@@ -2353,12 +2508,17 @@ namespace camera
 			canvas.Text(done.x + GAP, y + 2, "Done", ACCENT);
 			return right - x;
 		}
+		const auto pin = [&](MenuAction action, const std::string& text) {
+			const int width = canvas.line * 3 / 4 + canvas.TextWidth(text) + 3 * GAP;
+			x -= width + 4;
+			DrawPin(canvas, action, text, { x + 4, y, width, canvas.line + 4 }, false);
+		};
 		if (tab == MenuTab::DEMOS && !demos_detached)
-			DrawSmallButton(canvas, MenuAction::DETACH_DEMOS, "Detach demo menu", next("Detach demo menu"));
+			pin(MenuAction::DETACH_DEMOS, "Demo menu");
 		if (tab != MenuTab::DEMOS && !tab_detached)
-			DrawSmallButton(canvas, MenuAction::DETACH, "Detach", next("Detach"));
+			pin(MenuAction::DETACH, "Buttons");
 		if (!controls_detached)
-			DrawSmallButton(canvas, MenuAction::DETACH_CONTROLS, "Detach controls", next("Detach controls"));
+			pin(MenuAction::DETACH_CONTROLS, "Controls");
 		return right - x;
 	}
 
@@ -2383,7 +2543,7 @@ namespace camera
 		piece.what = controls ? Piece::CONTROLS : Piece::TAB;
 		const int count = static_cast<int>(controls ? COMMON_BUTTONS.size() : MostButtons().size());
 		const int button = (ButtonsWidth(canvas) - 2 * GAP) / COLUMNS, room = canvas.width - 2 * GAP;
-		const int tools_width = canvas.TextWidth("Attach") + 2 * GAP, tabs_width = controls ? 0 : TabsWidth(canvas);
+		const int tools_width = row_height, tabs_width = controls ? 0 : TabsWidth(canvas);
 		const auto resize = [&](int new_columns) {
 			piece.columns = new_columns;
 			const int least = std::max(tools_width, tabs_width) + 2 * GAP;
@@ -2472,8 +2632,6 @@ namespace camera
 		canvas.Fill(area, SeeThrough(BACKGROUND, actions.ButtonsTransparency()));
 		canvas.Fill({ area.x, area.y, area.width, 2 }, ACCENT);
 		Area inside{ area.x + GAP, area.y + GAP, area.width - 2 * GAP, row_height };
-		const std::string attach = "Attach";
-		const int attach_width = canvas.TextWidth(attach) + 2 * GAP;
 		if (piece.what == Piece::DEMOS) {
 			canvas.Text(inside.x, inside.y + 4, TabName(MenuTab::DEMOS), ACCENT);
 		} else if (piece.what != Piece::CONTROLS) {
@@ -2488,11 +2646,11 @@ namespace camera
 				x += tab_area.width + 4;
 			}
 			// Below the tabs, if there's no room next to them.
-			if (piece.what == Piece::TAB && x + GAP - 4 + attach_width > inside.x + inside.width)
+			if (piece.what == Piece::TAB && x + GAP - 4 + row_height > inside.x + inside.width)
 				inside.y += row_height + 4;
 		}
-		DrawSmallButton(canvas, piece.what == Piece::DEMOS ? MenuAction::DETACH_DEMOS : piece.what == Piece::CONTROLS ? MenuAction::DETACH_CONTROLS : MenuAction::DETACH,
-			attach, { inside.x + inside.width - attach_width, inside.y, attach_width, row_height });
+		DrawPin(canvas, piece.what == Piece::DEMOS ? MenuAction::DETACH_DEMOS : piece.what == Piece::CONTROLS ? MenuAction::DETACH_CONTROLS : MenuAction::DETACH,
+			"", { inside.x + inside.width - row_height, inside.y, row_height, row_height }, true);
 		inside.y += row_height + GAP;
 		switch (piece.what) {
 		case Piece::BLOCK:

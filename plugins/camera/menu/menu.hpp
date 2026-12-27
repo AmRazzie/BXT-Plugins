@@ -41,7 +41,9 @@ namespace camera
 		std::vector<std::string> columns;
 		enum class Folder { NO, CLOSED, OPEN } folder = Folder::NO;
 		std::string help; // Shown below the buttons if there's no message.
-		bool heading = false; // Only the name, for the rows below it.
+		// The part of its page that it belongs to, or an empty text. For cameras these are folders in the list, and the
+		// tab for options has them at the side.
+		std::string part = {};
 		bool plays = false; // This demo plays now.
 	};
 
@@ -69,7 +71,6 @@ namespace camera
 	constexpr MenuTab LAST_TAB = static_cast<MenuTab>(TAB_COUNT);
 	enum class MenuPage { MAIN,
 		KINDS, // What kind of camera to add.
-		AUTO, // When the next camera gets selected.
 		// The tab for options only has these, with a list of them at the side.
 		CAMERA_OPTIONS, NEW_CAMERA_OPTIONS, PATH_OPTIONS, DEMO_OPTIONS, MENU_OPTIONS, KEYS };
 	enum class MenuAction { NONE, TAB, OPTIONS, CLOSE,
@@ -80,13 +81,17 @@ namespace camera
 		SEARCH,
 		SETTINGS, // Back to the main page.
 		// For cameras.
-		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT, AUTO, MOMENT,
-		AUTO_DEFAULTS, AUTO_MAKE_DEFAULT, // The same buttons as above on the page for switching.
+		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT,
+		AUTO, // Only a key, which opens the settings for switching.
+		MOMENT,
 		SCROLL, // For its key, which the player holds in the game while they turn the mouse wheel.
 		// For the path of a camera.
 		PATH_ADD, PATH_SET, PATH_REMOVE, PATH_PLAY, PATH_CLEAR,
 		// For demos.
 		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO };
+
+	// The part with the settings for when the next camera gets selected.
+	constexpr const char* SWITCHING_PART = "Switching";
 
 	// What the menu does. The functions with a text return what to tell the player.
 	struct MenuActions
@@ -215,6 +220,8 @@ namespace camera
 		// What a key does there while the menu is closed. The other keys are for GameAction().
 		MenuAction DetachedAction(int key, bool demo);
 		bool IsPointerKey(int key);
+		// The button under the pointer in the last frame, for looking into problems.
+		std::string PointedButton();
 		// If the player chose one, the menu only gets the mouse and the keys while it's held. The game has them before that.
 		bool HasPointerKey();
 		// The player holds it, or lets go of it.
@@ -321,10 +328,17 @@ namespace camera
 		void ShowPage(MenuPage page);
 		// The one with the demos doesn't have values, and clicks start or open something.
 		bool ShowsDemos() const { return open && tab == MenuTab::DEMOS; }
-		// What the list at the side has: the cameras, or the pages of the tab for options.
+		// What the list at the side has: the cameras, or the tree of the tab for options.
 		std::vector<std::string> Names() const;
 		int SelectedName() const;
-		void SelectName(int name);
+		void ClickName(int name);
+		void MoveName(int direction);
+		void ReadTree();
+		void ShowOptions(MenuPage page, const std::string& part);
+		// Opens its folder, and selects it. This is its place in the whole page.
+		void ShowPlace(int place);
+		// Opens or closes the settings for switching.
+		void ToggleSwitching();
 		struct KeyRow;
 		void AddKeyRows(std::vector<Setting>& settings, std::vector<KeyRow>& key_rows);
 		void Confirm();
@@ -372,7 +386,8 @@ namespace camera
 		int DrawGrid(Canvas& canvas, const std::vector<MenuAction>& some, const Area& area, int columns, std::vector<Button>& drawn);
 		// Remembers what is under the pointer, for its explanation. Returns whether it should look like that.
 		bool Hover(MenuAction action, const Area& area);
-		void DrawSmallButton(Canvas& canvas, MenuAction action, const std::string& text, const Area& area);
+		// The text can be empty, and then there's only the pin.
+		void DrawPin(Canvas& canvas, MenuAction action, const std::string& text, const Area& area, bool pinned);
 		void DrawSymbolButton(Canvas& canvas, MenuAction action, const Area& area, std::vector<Button>& drawn);
 		// The buttons for demos with their symbols, in one row or in two. Returns the height.
 		int DrawSymbols(Canvas& canvas, const Area& area, bool two_rows, std::vector<Button>& drawn);
@@ -411,7 +426,21 @@ namespace camera
 		MenuPage page = MenuPage::MAIN;
 		MenuPage options_page = MenuPage::CAMERA_OPTIONS; // The last one.
 		std::vector<std::string> cameras;
-		std::vector<Setting> settings;
+		std::vector<Setting> settings; // The shown ones, with the folders.
+		std::vector<int> places; // Where these are in the whole page, or -1 for a folder.
+		std::vector<std::string> parts; // Of everything on the page.
+		std::set<std::string> closed_parts = { "Stopping", SWITCHING_PART };
+		// The list at the side of the tab for options.
+		struct Branch
+		{
+			std::string text;
+			MenuPage page;
+			std::string part;
+			bool folder;
+		};
+		std::vector<Branch> tree, leaves; // What is shown, and everything that can be selected.
+		std::string options_part; // The selected one, on the page for options.
+		std::set<MenuPage> closed_pages = { MenuPage::MENU_OPTIONS, MenuPage::KEYS }; // So that all pages fit at first.
 		int camera = 0, setting = 0;
 		int shown_name = 0; // The selected one in the last frame.
 		List name_list, setting_list;
@@ -422,12 +451,12 @@ namespace camera
 		// What the rows on the page with the keys are for.
 		struct KeyRow
 		{
-			enum { HEADING, IN_GAME, OPEN, ACTION, RESET } what;
+			enum { IN_GAME, OPEN, ACTION, RESET } what;
 			MenuTab tab;
 			int action;
 		};
 		std::vector<KeyRow> key_rows;
-		int changed_key = -1; // The row of the key that gets chosen now.
+		int changed_key = -1; // The place of the key that gets chosen now.
 		double escape_since = -1; // The player holds Esc to remove that key.
 		bool searching = false; // The keys are for the text to search for.
 		std::string search;
@@ -442,7 +471,6 @@ namespace camera
 		bool moved = false; // The player chose where the menu is, as a part of the room on the screen.
 		float panel_x = 0, panel_y = 0;
 		MenuTab last_tab = MenuTab::CAMERAS; // When the menu was closed.
-		MenuPage last_page = MenuPage::MAIN;
 		ButtonLayout layout = ButtonLayout::BLOCK;
 		bool tab_detached = false, controls_detached = false, demos_detached = false; // The buttons have their own place, also as a part of the room.
 		float buttons_x = -1, buttons_y = -1, controls_x = -1, controls_y = -1, demos_x = -1, demos_y = -1; // Less than 0 if they never had one.

@@ -42,5 +42,7 @@ namespace camera
 		void Release(int key);
 		// For keys that do something while the game has the others. Returns false if the game should get it.
 		bool PressInGame(int key, const char* binding);
+		// What got the last click, for bxt_camera_status.
+		std::string LastClick();
 	}
 }

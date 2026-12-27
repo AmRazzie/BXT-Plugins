@@ -4,7 +4,7 @@ namespace camera
 {
 	std::string ActionHelp(MenuAction action, MenuPage page)
 	{
-		const bool kinds = page == MenuPage::KINDS, switching = page == MenuPage::AUTO;
+		const bool kinds = page == MenuPage::KINDS;
 		switch (action) {
 		case MenuAction::FREECAM: return "Fly around with a temporary camera. Your view comes back when you stop.";
 		case MenuAction::SWITCH: return "Switches the whole screen between your view and the view of the camera.";
@@ -26,10 +26,8 @@ namespace camera
 		case MenuAction::LOCK: return "A locked camera can't be moved or removed until you unlock it.";
 		case MenuAction::SAVE_ALL: return "Saves all cameras of this map to a file.";
 		case MenuAction::LOAD_ALL: return "Gets back all cameras that you saved for this map.";
-		case MenuAction::DEFAULTS:
-			return switching ? "Gives this camera the switching settings of new cameras." : "Gives this camera the settings that new cameras have.";
-		case MenuAction::MAKE_DEFAULT:
-			return switching ? "New cameras get the switching settings of this camera." : "New cameras get the settings of this camera.";
+		case MenuAction::DEFAULTS: return "Gives this camera the default settings for following. They are in the options.";
+		case MenuAction::MAKE_DEFAULT: return "The settings for following of this camera become the default settings for new cameras.";
 		case MenuAction::PATH_ADD: return "Adds a point to the path, where the camera is, or the freecam while you fly it.";
 		case MenuAction::PATH_SET: return "Moves the selected point to where the camera is, or the freecam while you fly it.";
 		case MenuAction::PATH_REMOVE: return "Removes the selected point from the path.";
@@ -43,9 +41,9 @@ namespace camera
 		case MenuAction::DEMO_BACK: return "Goes back in the demo. The options have the number of seconds.";
 		case MenuAction::DEMO_FORWARD: return "Goes forward in the demo. The options have the number of seconds.";
 		case MenuAction::RECORD_DEMO: return "Records what you play to a demo. Use it again to stop.";
-		case MenuAction::DETACH: return "Moves these buttons out of the menu, so that they stay on the screen, or back into it.";
-		case MenuAction::DETACH_CONTROLS: return "Moves the buttons that every tab has out of the menu, so that they stay on the screen, or back into it.";
-		case MenuAction::DETACH_DEMOS: return "A small menu with the demos stays on the screen, or goes away again.";
+		case MenuAction::DETACH: return "Pins these buttons on your screen, so that they stay there while the menu is closed. Click it again to put them back.";
+		case MenuAction::DETACH_CONTROLS: return "Pins the buttons that every tab has on your screen. Click it again to put them back.";
+		case MenuAction::DETACH_DEMOS: return "Pins a small menu with the demos on your screen. Click it again to put it back.";
 		default: return "";
 		}
 	}
