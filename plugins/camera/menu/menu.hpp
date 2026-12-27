@@ -232,4 +232,12 @@ namespace camera
 
 	// The game's own function for this can't draw dark colors.
 	void FillRectangle(const Area& area, const Color& color);
+
+	struct Line
+	{
+		float x1, y1, x2, y2;
+	};
+	// From one corner to the other. Unlike areas, these can end in the middle of a pixel.
+	void FillBox(const Line& corners, const Color& color);
+	void DrawLines(const std::vector<Line>& lines, float width, const Color& color);
 }

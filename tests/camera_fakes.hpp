@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 
+#include "menu.hpp"
+
 // What the camera does with the pictures and the videos in the tests.
 struct FakeVideo
 {
@@ -21,3 +23,16 @@ struct FakeVideo
 	bool finished = false;
 };
 extern FakeVideo fake_video;
+
+struct FakeDrawing
+{
+	struct Lines
+	{
+		float width;
+		std::vector<camera::Line> lines;
+	};
+	int rectangles = 0;
+	std::vector<Lines> lines;
+	std::vector<camera::Line> boxes;
+};
+extern FakeDrawing fake_drawing;

@@ -9,10 +9,13 @@
 #include "video.hpp"
 
 FakeVideo fake_video;
+FakeDrawing fake_drawing;
 
 namespace camera
 {
-	void FillRectangle(const Area&, const Color&) {}
+	void FillRectangle(const Area&, const Color&) { ++fake_drawing.rectangles; }
+	void FillBox(const Line& corners, const Color&) { fake_drawing.boxes.push_back(corners); }
+	void DrawLines(const std::vector<Line>& lines, float width, const Color&) { fake_drawing.lines.push_back({ width, lines }); }
 
 	Capture::~Capture() {}
 

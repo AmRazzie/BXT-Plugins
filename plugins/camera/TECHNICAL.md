@@ -74,7 +74,8 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`sound.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sound.cpp), [`sounds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sounds.cpp) | Mixes the game's sounds again, as heard from the camera, and finds out about them. |
 | [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp), `encoder_*` | See [the video encoder](ENCODER.md#for-developers). |
 | [`game.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/game.cpp) | What the other files need from the game. |
-| [`hud.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/hud.cpp) | Hides the HUD. |
+| [`hud.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/hud.cpp) | Hides the HUD, and moves the crosshair. |
+| [`bxt_cross.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/bxt_cross.cpp) | Draws `bxt_cross` where the player aims. |
 | [`keys.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/keys.cpp) | Gets the keys before the game does, for the menu and while a demo plays. |
 | [`mouse.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/mouse.cpp), [`pointer.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/pointer.cpp) | The mouse in demos, for engines that don't use it there. |
 
@@ -83,7 +84,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 A hook puts a function of the plugin in front of a function of the game. The plugin has two ways to do that, both through the [plugin API](https://github.com/AmRazzie/BXT-Plugins/blob/main/docs/dll-plugins.md#changing-the-game):
 
 - **Functions that Bunnymod XT knows** use `hook_bxt`. Bunnymod XT finds them in the memory of each version of the game, so the plugin has no addresses of its own.
-- **Other functions** use `hook`. These are exported by the client library (`HUD_TempEntUpdate`, `CL_CreateMove`, `Demo_ReadBuffer`), or are in the tables of functions that the engine gives to the game (`pfnMessageBegin`, `pfnEmitSound`, `pfnEmitAmbientSound`, `EV_PlaySound`, `EV_StopSound`).
+- **Other functions** use `hook`. These are exported by the client library (`HUD_TempEntUpdate`, `CL_CreateMove`, `Demo_ReadBuffer`), or are in the tables of functions that the engine gives to the game (`pfnMessageBegin`, `pfnEmitSound`, `pfnEmitAmbientSound`, `EV_PlaySound`, `EV_StopSound`, `pfnSetCrosshair`).
 
 | Function | What the plugin uses it for |
 | --- | --- |
@@ -96,7 +97,7 @@ A hook puts a function of the plugin in front of a function of the game. The plu
 | `HUD_AddEntity`, `HUD_TempEntUpdate` | Keeping far entities and effects for the camera |
 | `AddToFullPack` | Getting far entities from the server |
 | `HUD_Redraw`, `HUD_Frame` | Cleaning up after all views, and the copy of the picture while recording |
-| `DrawCrosshair` | Hiding the crosshair |
+| `DrawCrosshair` | Hiding and moving the crosshair |
 | `CL_CreateMove` | Moving the camera instead of the player |
 | `S_StartDynamicSound`, `pfnEmitSound`, `pfnEmitAmbientSound`, `EV_PlaySound`, `EV_StopSound` | The sound of the videos |
 | `pfnMessageBegin`, `Demo_ReadBuffer` | Far effects and sounds in demos |
@@ -166,7 +167,10 @@ Turning a camera with `bxt_camera_orbit` uses the first two steps for the angle 
 
 ### The crosshair
 
-While the camera covers the whole screen, the plugin follows a line from the player's eyes in the direction of their view. It ends at the level or at something solid, which the engine's own `PM_TraceLine` finds. The plugin calculates where that point is in the camera's picture, and gives the engine's `DrawCrosshair` that place instead of the middle. If that function isn't found, the plugin sets the number of `crosshair` to 0 without changing its text, and draws its own one.
+While the camera covers the whole screen, the plugin follows a line from the player's eyes in the direction of their view. It ends at the level or at something solid, which the engine's own `PM_TraceLine` finds. Where that point is on the screen comes from the matrices that OpenGL has while the engine draws the camera's view, so it's also right with settings such as `bxt_fix_widescreen_fov`. If these numbers don't fit the camera, the plugin calculates it from the camera's place, angles and field of view.
+
+- **The game's crosshair:** the plugin gives the engine's `DrawCrosshair` that place instead of the middle. If that function isn't found, or if the engine doesn't call it during 10 HUDs, the plugin sets the number of `crosshair` to 0 without changing its text, and draws the same sprite itself. It knows the sprite from the game's calls of `pfnSetCrosshair`.
+- **`bxt_cross`:** Bunnymod XT always draws it in the middle. So its number is 0 during `HUD_Redraw`, and [`bxt_cross.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/bxt_cross.cpp) draws the same with the player's `bxt_cross_*` settings.
 
 ### The menu
 

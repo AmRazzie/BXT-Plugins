@@ -39,6 +39,8 @@ namespace camera
 		float Trace(const Vec3& from, const Vec3& to);
 		// The same with everything that's solid for the player, as far as the engine knows.
 		float TraceSolid(const Vec3& from, const Vec3& to);
+		// The matrix from the level to the screen, column by column, of the view that the engine draws now.
+		void GetProjection(float matrix[16]);
 		void EndVideoPicture(const CameraView& view) override { recording.End(view); }
 
 		cl_enginefunc_t* Client() const;

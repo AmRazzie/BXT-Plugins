@@ -153,7 +153,8 @@ namespace camera
 				+ ", mouse: " + std::to_string(static_cast<int>(control::mouse)) + ", in the game: " + (control::in_game ? "yes" : "no")
 				+ ", keys from the game: " + (ever_got_key ? "yes" : "no")
 				+ ", ground: " + std::to_string(player_ground.value) + " of " + std::to_string(player_ground.least) + " to "
-				+ std::to_string(player_ground.most) + ", feet: " + NumberText(player_feet));
+				+ std::to_string(player_ground.most) + ", feet: " + NumberText(player_feet)
+				+ "\n" + CrosshairStatus());
 		}
 
 		std::vector<Command> Commands()
@@ -236,7 +237,7 @@ namespace camera
 				api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
 					demo::Moving() ? "Moving in the demo" : demo::AtEnd() ? "This is the end of the demo" : "The demo is paused", nullptr);
 			const auto picture = DrawView(screen);
-			DrawOwnCrosshair(screen);
+			DrawOwnCrosshairs(screen);
 			DrawMenu(screen, { picture.x, picture.y, picture.width, picture.height });
 		}
 
@@ -261,6 +262,7 @@ namespace camera
 		{
 			// For when the plugin is loaded in the middle of the game.
 			HookClient();
+			HookSetCrosshair();
 			UpdateBelongs();
 			UpdateMenu();
 			demo::UpdateRecording();

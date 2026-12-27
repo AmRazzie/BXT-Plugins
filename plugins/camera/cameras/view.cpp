@@ -131,8 +131,10 @@ namespace camera
 				return;
 			}
 			// Without what Bunnymod XT and other plugins draw.
-			if (view->DrawingCamera())
+			if (view->DrawingCamera()) {
 				CallGame("client:HUD_DrawTransparentTriangles");
+				KeepProjection();
+			}
 			view->EndTriangles();
 		}
 

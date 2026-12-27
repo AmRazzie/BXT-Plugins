@@ -344,9 +344,14 @@ static void TestCameraViews()
 }
 
 static bool gl_scissor = false;
+static float gl_projection[16], gl_view[16];
 extern "C" {
 	void APIENTRY glGetIntegerv(GLenum, GLint* v) { v[0] = v[1] = 0; v[2] = 640; v[3] = 480; }
-	void APIENTRY glGetFloatv(GLenum, GLfloat*) {}
+	void APIENTRY glGetFloatv(GLenum name, GLfloat* v)
+	{
+		if (name == GL_PROJECTION_MATRIX || name == GL_MODELVIEW_MATRIX)
+			std::copy_n(name == GL_PROJECTION_MATRIX ? gl_projection : gl_view, 16, v);
+	}
 	void APIENTRY glClearColor(GLclampf, GLclampf, GLclampf, GLclampf) {}
 	void APIENTRY glClear(GLbitfield) {}
 	void APIENTRY glEnable(GLenum) { gl_scissor = true; }
@@ -411,17 +416,28 @@ static void __cdecl GameCalcRefdef(ref_params_t* params) { params->vieworg[0] = 
 static int __cdecl GameZero() { return 0; }
 static void __cdecl GameNothing() {}
 // The variables of the engine and of Bunnymod XT that the plugin changes.
-static char number_one[] = "1", number_zero[] = "0";
+static char number_one[] = "1", number_zero[] = "0", cross_on[] = "0", cross_outline[] = "0";
 static cvar_t game_cvars[] = {
 	{ const_cast<char*>("crosshair"), number_one, 0, 1, &game_cvars[1] },
 	{ const_cast<char*>("bxt_hud"), number_one, 0, 1, &game_cvars[2] },
-	{ const_cast<char*>("bxt_disable_hud"), number_zero, 0, 0, nullptr },
+	{ const_cast<char*>("bxt_disable_hud"), number_zero, 0, 0, &game_cvars[3] },
+	{ const_cast<char*>("bxt_cross"), cross_on, 0, 0, &game_cvars[4] },
+	{ const_cast<char*>("bxt_cross_color"), const_cast<char*>("255 0 0"), 0, 0, &game_cvars[5] },
+	{ const_cast<char*>("bxt_cross_size"), const_cast<char*>("10"), 0, 10, &game_cvars[6] },
+	{ const_cast<char*>("bxt_cross_gap"), const_cast<char*>("3"), 0, 3, &game_cvars[7] },
+	{ const_cast<char*>("bxt_cross_thickness"), const_cast<char*>("2"), 0, 2, &game_cvars[8] },
+	{ const_cast<char*>("bxt_cross_top_line"), number_one, 0, 1, &game_cvars[9] },
+	{ const_cast<char*>("bxt_cross_left_line"), number_one, 0, 1, &game_cvars[10] },
+	{ const_cast<char*>("bxt_cross_outline"), cross_outline, 0, 0, &game_cvars[11] },
+	{ const_cast<char*>("bxt_cross_dot_size"), const_cast<char*>("3"), 0, 3, nullptr },
 };
 static cvar_t* first_cvar = game_cvars;
-static int huds = 0, crosshairs = 0;
+static int huds = 0, crosshairs = 0, crosses = 0;
 static int crosshair_x = 0, crosshair_y = 0;
 static void __cdecl GameCrosshair(int x, int y) { ++crosshairs; crosshair_x = x; crosshair_y = y; }
-static void __cdecl GameRedraw(float, int) { huds += (game_cvars[1].value != 0) + (game_cvars[2].value == 0); }
+static int set_crosshairs = 0;
+static void GameSetCrosshair(HSPRITE_HL, wrect_t, int, int, int) { ++set_crosshairs; }
+static void __cdecl GameRedraw(float, int) { huds += (game_cvars[1].value != 0) + (game_cvars[2].value == 0); crosses += game_cvars[3].value != 0; }
 static void __cdecl GameFrame(double) {}
 static int stopped_sounds = 0;
 static void __cdecl GameStopSounds() { ++stopped_sounds; }
@@ -1904,11 +1920,108 @@ static void TestHud()
 	crosshair();
 	CHECK(crosshair_x == -1);
 	fake.cvars["bxt_camera_follow_side"] = "0";
-	// The plugin draws its own one if it has to.
-	fake.functions["engine:DrawCrosshair"] = nullptr;
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	DrawFrame();
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
 	crosshair();
-	CHECK(game_cvars[0].value == 0);
+	const int aim_y = crosshair_y;
+	CHECK(crosshair_x == x && aim_y < y);
+
+	// The engine knows best how it draws the view, for example if something else changes the field of view.
+	const float half = std::tan(30 / 57.29578f), pitch = std::atan2(40.0f, 150.0f), yaw = 22 / 57.29578f;
+	const auto place = params.vieworg;
+	const float forward[] = { std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw), -std::sin(pitch) };
+	const float right[] = { std::sin(yaw), -std::cos(yaw), 0 };
+	const float up[] = { std::sin(pitch) * std::cos(yaw), std::sin(pitch) * std::sin(yaw), std::cos(pitch) };
+	const float eye[] = { place[0] - forward[0] * std::hypot(150.0f, 40.0f), place[1] - forward[1] * std::hypot(150.0f, 40.0f),
+		place[2] - forward[2] * std::hypot(150.0f, 40.0f) };
+	const float* const axes[] = { right, up, forward };
+	for (int row = 0; row < 3; ++row) {
+		const float sign = row == 2 ? -1.0f : 1.0f;
+		gl_view[12 + row] = 0;
+		for (int i = 0; i < 3; ++i) {
+			gl_view[i * 4 + row] = sign * axes[row][i];
+			gl_view[12 + row] -= sign * axes[row][i] * eye[i];
+		}
+	}
+	gl_view[15] = 1;
+	gl_projection[0] = 1 / half;
+	gl_projection[5] = 640 / 480.0f / half;
+	gl_projection[10] = -1;
+	gl_projection[11] = -1;
+	gl_projection[14] = -8;
+	crosshair();
+	CHECK(crosshair_x == x && std::abs((y - crosshair_y) - (y - aim_y) / half) < 3);
+	Command("bxt_camera_status");
+	CHECK(Printed("Crosshair: drawn, replaced: no, picture: unknown, bxt_cross: no, moved: ") && Printed("from the engine: yes"));
+	std::fill_n(gl_projection, 16, 0.0f);
+	crosshair();
+	CHECK(crosshair_y == aim_y);
+
+	// Bunnymod XT draws bxt_cross in the middle, so the plugin draws it instead.
+	cross_on[0] = '1';
+	game_cvars[3].value = 1;
+	crosses = 0;
+	fake_drawing = {};
+	DrawFrame();
+	CHECK(crosses == 0 && game_cvars[3].value == 1 && fake_drawing.lines.size() == 1 && fake_drawing.boxes.size() == 1);
+	if (fake_drawing.lines.size() == 1 && fake_drawing.boxes.size() == 1) {
+		const auto& lines = fake_drawing.lines[0];
+		CHECK(lines.width == 2 && lines.lines.size() == 2);
+		CHECK(lines.lines[0].x1 == x && lines.lines[0].y1 == aim_y - 3 && lines.lines[0].y2 == aim_y - 13);
+		CHECK(lines.lines[1].y1 == aim_y && lines.lines[1].x1 == x - 3 && lines.lines[1].x2 == x - 13);
+		CHECK(fake_drawing.boxes[0].x1 == x - 1.5f && fake_drawing.boxes[0].y2 == aim_y + 1.5f);
+	}
+	cross_outline[0] = '1';
+	fake_drawing = {};
+	DrawFrame();
+	CHECK(fake_drawing.lines.size() == 2 && fake_drawing.lines[0].width == 1 && fake_drawing.lines[0].lines.size() == 12);
+	// It's Bunnymod XT's own one again without the camera, and it stays hidden with the HUD.
+	Command("bxt_camera_hud");
+	crosses = 0;
+	fake_drawing = {};
+	DrawFrame();
+	CHECK(fake_drawing.lines.empty());
+	Command("bxt_camera_hud");
+	fake.cvars["bxt_camera_crosshair"] = "0";
+	crosses = 0;
+	DrawFrame();
+	CHECK(crosses == 1 && fake_drawing.lines.empty());
+	fake.cvars["bxt_camera_crosshair"] = "1";
+	cross_on[0] = '0';
+	game_cvars[3].value = 0;
+
+	// The plugin draws the game's crosshair if it has to.
+	fake.functions["engine:DrawCrosshair"] = nullptr;
+	fake_drawing = {};
+	crosshair();
+	CHECK(game_cvars[0].value == 0 && fake_drawing.rectangles >= 4);
+	fake.client.pfnSetCrosshair = GameSetCrosshair;
+	DrawFrame();
+	const auto set = reinterpret_cast<decltype(&GameSetCrosshair)>(fake.hooks[reinterpret_cast<void*>(GameSetCrosshair)]);
+	CHECK(set);
+	if (set)
+		set(5, { 10, 34, 0, 24 }, 1, 2, 3);
+	CHECK(set_crosshairs == 1);
+	static int sprite, sprite_x, sprite_y;
+	fake.client.pfnSPR_Set = [](HSPRITE_HL hud, int, int, int) { sprite = hud; };
+	fake.client.pfnSPR_DrawHoles = [](int, int left, int top, const wrect_t*) { sprite_x = left; sprite_y = top; };
+	crosshair();
+	CHECK(sprite == 5 && sprite_x == x - 12 && sprite_y == aim_y - 12);
 	fake.functions["engine:DrawCrosshair"] = function;
+	// Also if the engine has the function but doesn't use it.
+	Command("bxt_camera_switch");
+	DrawFrame();
+	Command("bxt_camera_switch");
+	sprite = 0;
+	DrawFrame();
+	CHECK(game_cvars[0].value == 1 && !sprite);
+	for (int i = 0; i < 15; ++i)
+		DrawFrame();
+	CHECK(game_cvars[0].value == 0 && sprite == 5);
+	Command("bxt_camera_status");
+	CHECK(Printed("Crosshair: not drawn, replaced: yes, picture: yes"));
+	fake.client.pfnSPR_Set = nullptr;
 	Command("bxt_camera_switch");
 	crosshair();
 	CHECK(game_cvars[0].value == 1 && crosshair_y == y);

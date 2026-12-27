@@ -215,6 +215,19 @@ namespace camera
 		glGetIntegerv(GL_VIEWPORT, viewport);
 	}
 
+	void BxtGame::GetProjection(float matrix[16])
+	{
+		float projection[16] = {}, view[16] = {};
+		glGetFloatv(GL_PROJECTION_MATRIX, projection);
+		glGetFloatv(GL_MODELVIEW_MATRIX, view);
+		for (int column = 0; column < 4; ++column)
+			for (int row = 0; row < 4; ++row) {
+				float& sum = matrix[column * 4 + row] = 0;
+				for (int i = 0; i < 4; ++i)
+					sum += projection[i * 4 + row] * view[column * 4 + i];
+			}
+	}
+
 	void BxtGame::SetScissor(const int* rectangle)
 	{
 		if (rectangle) {

@@ -217,7 +217,9 @@ You shoot from your own eyes and not from the camera, so the middle of the scree
 - Weapons don't always hit exactly there, because of their spread, and things that you throw fall down.
 - In demos, the plugin only knows about the level and roughly about monsters, but not about doors.
 - While you fly the camera, the crosshair is in the middle.
-- If the plugin can't move the game's crosshair in your version, it draws a simple white one.
+- Both crosshairs move: the game's own one, and `bxt_cross` of Bunnymod XT with your colors and sizes.
+- If the plugin can't move the game's crosshair in your version, it draws the same picture itself. It draws a simple white one until it knows the picture, which is after you change your weapon.
+- If the crosshair is in the wrong place, stand still in third person, run `bxt_camera_status` and look at the line that starts with `Crosshair`.
 
 ### Distance with the mouse wheel
 

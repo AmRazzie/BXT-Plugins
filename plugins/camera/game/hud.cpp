@@ -40,16 +40,62 @@ namespace camera
 		}
 
 		bool crosshair_hidden = false;
+		bool crosshair_drawn = false; // By the engine, since the last HUD.
+		int huds_without = 0; // How many HUDs in a row there were without the engine's crosshair.
+		constexpr int ENOUGH_HUDS = 10;
+
+		// What the game told the engine to draw.
+		struct
+		{
+			bool known = false;
+			HSPRITE_HL sprite = 0;
+			wrect_t area = {};
+			int r = 0, g = 0, b = 0;
+		} game_crosshair;
+
+		void (__cdecl* original_SetCrosshair)(HSPRITE_HL, wrect_t, int, int, int);
+
+		void __cdecl SetCrosshair(HSPRITE_HL sprite, wrect_t area, int r, int g, int b)
+		{
+			game_crosshair = { true, sprite, area, r, g, b };
+			original_SetCrosshair(sprite, area, r, g, b);
+		}
+
+		bool MovesBxtCross()
+		{
+			return MovesCrosshair() && !Enabled(cvars.hide_hud) && GameNumber("bxt_cross") != 0 && GameNumber("bxt_hud") != 0;
+		}
+
+		// Its middle is at that point, like the engine draws it.
+		void DrawGameCrosshair(int x, int y)
+		{
+			const auto client = game->Client();
+			if (game_crosshair.known && client && client->pfnSPR_Set && client->pfnSPR_DrawHoles) {
+				if (!game_crosshair.sprite)
+					return;
+				const auto& area = game_crosshair.area;
+				client->pfnSPR_Set(game_crosshair.sprite, game_crosshair.r, game_crosshair.g, game_crosshair.b);
+				client->pfnSPR_DrawHoles(0, x - (area.right - area.left) / 2, y - (area.bottom - area.top) / 2, &area);
+				return;
+			}
+			constexpr int GAP = 3, LENGTH = 6;
+			const Color color = { 1, 1, 1, 0.8f };
+			FillRectangle({ x - GAP - LENGTH, y, LENGTH, 1 }, color);
+			FillRectangle({ x + GAP + 1, y, LENGTH, 1 }, color);
+			FillRectangle({ x, y - GAP - LENGTH, 1, LENGTH }, color);
+			FillRectangle({ x, y + GAP + 1, 1, LENGTH }, color);
+		}
 
 		void __cdecl DrawCrosshair(int x, int y)
 		{
+			crosshair_drawn = true;
 			if (Enabled(cvars.hide_hud))
 				return;
 			if (MovesCrosshair()) {
 				bxt_screen screen;
 				api->screen(plugin, &screen);
 				float right, down;
-				if (!CrosshairOffset(screen.width, right, down))
+				if (!CrosshairOffset(screen.width, screen.height, right, down))
 					return;
 				x += static_cast<int>(std::lround(right));
 				y += static_cast<int>(std::lround(down));
@@ -58,29 +104,56 @@ namespace camera
 		}
 	}
 
-	HiddenHud::HiddenHud()
+	std::string GameText(const char* name)
 	{
-		if (!Enabled(cvars.hide_hud))
-			return;
-		Change("bxt_disable_hud", 1);
-		Change("bxt_hud", 0);
+		const auto cvar = Find(name);
+		return cvar && cvar->string ? cvar->string : "";
+	}
+
+	float GameNumber(const char* name)
+	{
+		return std::strtof(GameText(name).c_str(), nullptr);
+	}
+
+	HiddenHud::HiddenHud() : all(Enabled(cvars.hide_hud)), cross(MovesBxtCross())
+	{
+		if (all) {
+			Change("bxt_disable_hud", 1);
+			Change("bxt_hud", 0);
+		}
+		if (cross)
+			Change("bxt_cross", 0);
 	}
 
 	HiddenHud::~HiddenHud()
 	{
-		if (!Enabled(cvars.hide_hud))
+		if (all) {
+			Restore("bxt_disable_hud");
+			Restore("bxt_hud");
+		}
+		if (cross)
+			Restore("bxt_cross");
+	}
+
+	void HookSetCrosshair()
+	{
+		static bool tried = false;
+		const auto client = game->Client();
+		if (tried || !client || !client->pfnSetCrosshair)
 			return;
-		Restore("bxt_disable_hud");
-		Restore("bxt_hud");
+		tried = true;
+		Hook(client->pfnSetCrosshair, SetCrosshair, &original_SetCrosshair);
 	}
 
 	void UpdateCrosshair()
 	{
-		// Not every version of the game has DrawCrosshair().
-		if ((!Enabled(cvars.hide_hud) && !MovesCrosshair()) || HasFunction("engine:DrawCrosshair")) {
+		if (!Enabled(cvars.hide_hud) && !MovesCrosshair()) {
 			ShowCrosshair();
 			return;
 		}
+		// Not every version of the game has DrawCrosshair(), or draws its crosshair with it.
+		if (!crosshair_hidden && HasFunction("engine:DrawCrosshair") && huds_without < ENOUGH_HUDS)
+			return;
 		Change("crosshair", 0);
 		crosshair_hidden = true;
 	}
@@ -90,23 +163,38 @@ namespace camera
 		if (crosshair_hidden)
 			Restore("crosshair");
 		crosshair_hidden = false;
+		huds_without = 0;
 	}
 
-	void DrawOwnCrosshair(const bxt_screen& screen)
+	void DrawOwnCrosshairs(const bxt_screen& screen)
 	{
-		if (Enabled(cvars.hide_hud) || !crosshair_hidden || !MovesCrosshair())
+		huds_without = crosshair_drawn ? 0 : huds_without + 1;
+		crosshair_drawn = false;
+		if (Enabled(cvars.hide_hud) || !MovesCrosshair())
 			return;
-		const auto wanted = Find("crosshair");
+		const bool own = crosshair_hidden && GameNumber("crosshair") != 0, cross = MovesBxtCross();
 		float right, down;
-		if ((wanted && wanted->string && std::strtof(wanted->string, nullptr) == 0) || !CrosshairOffset(screen.width, right, down))
+		if ((!own && !cross) || !CrosshairOffset(screen.width, screen.height, right, down))
 			return;
-		const int x = screen.width / 2 + static_cast<int>(std::lround(right)), y = screen.height / 2 + static_cast<int>(std::lround(down));
-		constexpr int GAP = 3, LENGTH = 6;
-		const Color color = { 1, 1, 1, 0.8f };
-		FillRectangle({ x - GAP - LENGTH, y, LENGTH, 1 }, color);
-		FillRectangle({ x + GAP + 1, y, LENGTH, 1 }, color);
-		FillRectangle({ x, y - GAP - LENGTH, 1, LENGTH }, color);
-		FillRectangle({ x, y + GAP + 1, 1, LENGTH }, color);
+		const auto x = std::lround(right), y = std::lround(down);
+		if (own)
+			DrawGameCrosshair(screen.width / 2 + static_cast<int>(x), screen.height / 2 + static_cast<int>(y));
+		if (cross)
+			DrawBxtCross(screen.width / 2.0f + x, screen.height / 2.0f + y);
+	}
+
+	std::string CrosshairStatus()
+	{
+		std::string text = std::string("Crosshair: ") + (!HasFunction("engine:DrawCrosshair") ? "not found" : huds_without >= ENOUGH_HUDS ? "not drawn" : "drawn")
+			+ ", replaced: " + (crosshair_hidden ? "yes" : "no") + ", picture: "
+			+ (!game_crosshair.known ? "unknown" : game_crosshair.sprite ? "yes" : "none") + ", bxt_cross: " + (GameNumber("bxt_cross") != 0 ? "yes" : "no");
+		if (!MovesCrosshair())
+			return text + ", moved: no";
+		bxt_screen screen;
+		api->screen(plugin, &screen);
+		float right, down;
+		return text + ", moved: " + (CrosshairOffset(screen.width, screen.height, right, down) ? NumberText(right) + " " + NumberText(down) : "behind")
+			+ ", " + AimStatus();
 	}
 
 	void BXT_CALL HudCommand(bxt_plugin*, int, const char* const*, void*)

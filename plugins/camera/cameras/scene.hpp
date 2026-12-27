@@ -132,8 +132,11 @@ namespace camera
 
 	// Whether the crosshair shows where the player aims in the camera's view, and not the middle.
 	bool MovesCrosshair();
-	// How many pixels that is to the right and down from the middle of a screen with this width. Returns false if it's behind the camera.
-	bool CrosshairOffset(int width, float& x, float& y);
+	// How many pixels that is to the right and down from the middle of the screen. Returns false if it's behind the camera.
+	bool CrosshairOffset(int width, int height, float& x, float& y);
+	// While the engine draws the camera's view, to know exactly how it does that.
+	void KeepProjection();
+	std::string AimStatus();
 
 	namespace effects
 	{
