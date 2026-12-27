@@ -26,10 +26,14 @@ namespace camera
 		// For a slider without a variable.
 		float number = 0;
 		std::function<std::string(float)> set_number = {};
+		bool plays = false; // The demo that plays now.
+		std::string part = {}; // Of its page, see Setting.
 	};
 
 	// Returns what the command prints.
 	std::string RunCommand(bxt_command_fn command, std::vector<const char*> args = {});
+	// Adds rows to a page as a part of it.
+	void AddPart(std::vector<Row>& page, const std::string& name, std::vector<Row> rows);
 	Row Switch(const char* name, bxt_cvar* cvar, const char* off = "Off", const char* on = "On");
 
 	// The part of the menu in one tab. The functions are the same as in MenuActions.
@@ -40,12 +44,16 @@ namespace camera
 		virtual std::vector<Row> Options() = 0;
 		virtual std::vector<Row> Defaults() { return {}; }
 		virtual std::vector<Row> Kinds() { return {}; }
-		virtual std::vector<Row> Auto() { return {}; }
 		virtual bool Enabled(MenuAction action) = 0;
 		virtual std::string Text(MenuAction action) = 0;
+		virtual bool IsOn(MenuAction) { return false; }
 		virtual std::string Run(MenuAction action) = 0;
 	};
 	MenuPart& CameraPart();
 	MenuPart& PathPart();
 	MenuPart& DemoPart();
+	// The same as in MenuActions.
+	std::vector<DemoFile> AllDemos();
+	void ReadDemos();
+	int ShowDemo(const std::string& name);
 }

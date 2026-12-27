@@ -262,9 +262,10 @@ namespace camera
 
 	CameraView DrawView(const bxt_screen& screen)
 	{
-		const bool show = Enabled(cvars.show);
 		UpdateSettings();
-		const auto placed = show || recording->Active() ? Selected() : nullptr;
+		freecam::CheckReturn();
+		const bool show = Enabled(cvars.show) || freecam::camera;
+		const auto placed = show || recording->Active() ? ViewedCamera() : nullptr;
 		if ((!show || !placed) && !demo::Moving())
 			control::Stop();
 		if (!placed) {
@@ -276,8 +277,6 @@ namespace camera
 				api->draw_text(plugin, MARGIN, MARGIN, "Recording waits, there's no camera on this map", nullptr);
 			return {};
 		}
-
-		// Then the keys and the mouse don't do anything.
 
 		CameraView settings;
 		settings.corner = show;
@@ -319,12 +318,12 @@ namespace camera
 			y += screen.line_height;
 		};
 		if (control::enabled)
-			write("Controlling the camera");
+			write(freecam::camera ? "Freecam" : "Controlling the camera");
 		else if (control::Orbiting() && Now() - orbit_at < NAME_SECONDS)
 			write("Turning the camera with the mouse");
 		if (recording->Active())
 			write("Recording " + TimeText(recording->Seconds()));
-		if (Now() - selected_at < NAME_SECONDS && cameras[Map()].All().size() > 1)
+		if (!freecam::camera && Now() - selected_at < NAME_SECONDS && cameras[Map()].All().size() > 1)
 			write("Camera: " + placed->name);
 		return show ? settings : CameraView{};
 	}

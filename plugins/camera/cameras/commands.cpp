@@ -221,24 +221,18 @@ namespace camera
 
 		void Zoom(float direction)
 		{
-			const float step = Number(cvars.fov_step, 0.1f, MAX_FOV);
-			const float fov = Number(cvars.fov, MIN_FOV, MAX_FOV) + direction * step;
-			SetNumber(cvars.fov, std::min(std::max(fov, MIN_FOV), MAX_FOV));
-		}
-
-		void BXT_CALL ZoomInCommand(bxt_plugin*, int, const char* const*, void*)
-		{
-			Zoom(-1);
-		}
-
-		void BXT_CALL ZoomOutCommand(bxt_plugin*, int, const char* const*, void*)
-		{
-			Zoom(1);
+			const float old = freecam::Flies() ? freecam::camera->fov : Number(cvars.fov, MIN_FOV, MAX_FOV);
+			const float fov = std::min(std::max(old + direction * Number(cvars.fov_step, 0.1f, MAX_FOV), MIN_FOV), MAX_FOV);
+			if (freecam::Flies())
+				freecam::camera->fov = fov;
+			else
+				SetNumber(cvars.fov, fov);
 		}
 
 		// The view goes from what it shows now to the selected camera.
 		void ShowSelected(bool show_name = true)
 		{
+			freecam::Remove();
 			UpdateSettings();
 			if (show_name)
 				selected_at = Now();
@@ -395,8 +389,20 @@ namespace camera
 		}
 	}
 
+	void BXT_CALL ZoomInCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		Zoom(-1);
+	}
+
+	void BXT_CALL ZoomOutCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		Zoom(1);
+	}
+
 	void control::Stop()
 	{
+		if (freecam::Flies())
+			freecam::Stop();
 		if (!enabled)
 			return;
 		enabled = false;
@@ -411,14 +417,28 @@ namespace camera
 
 	void BXT_CALL PlaceCommand(bxt_plugin*, int, const char* const*, void*)
 	{
-		auto placed = player_view;
-		placed.angles.z = 0;
-		PlaceSelected(placed);
+		const auto old = Selected();
+		const int old_id = control::enabled && old ? old->id : 0;
+		const auto placed = AddHere("");
+		if (!placed)
+			return;
+		PrintPlace("Placed the camera \"" + placed->name + "\".", placed->place);
+		if (!Enabled(cvars.show))
+			Print("Its view is hidden, bxt_camera 1 shows it.");
+		TellMissing();
+		// The one that the player flies goes on, and the new one stays there.
+		if (!old_id)
+			return;
+		auto& list = cameras[Map()];
+		for (size_t i = 0; i < list.All().size(); ++i)
+			if (list.At(i).id == old_id)
+				list.SelectAt(i);
+		UpdateSettings();
 	}
 
 	void BXT_CALL ControlCommand(bxt_plugin*, int, const char* const*, void*)
 	{
-		if (control::enabled) {
+		if (control::enabled && !freecam::camera) {
 			control::Stop();
 			return;
 		}
@@ -432,6 +452,7 @@ namespace camera
 			Print("CL_CreateMove couldn't be hooked in this game, so the camera can't be controlled.");
 			return;
 		}
+		freecam::Remove();
 		control::enabled = true;
 		control::mouse = control::Mouse::UNKNOWN;
 		Print(std::string("You control the camera. Move and look around like the player, jump goes up and duck goes down. "
@@ -471,7 +492,7 @@ namespace camera
 
 	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*)
 	{
-		if (!whole_screen) {
+		if (!whole_screen && !freecam::camera) {
 			if (!FindCamera())
 				return;
 			if (!Enabled(cvars.show)) {
@@ -501,10 +522,17 @@ namespace camera
 			return nullptr;
 		}
 		// This is the camera while they control it.
-		auto place = control::enabled && list.Selected() ? list.Selected()->place : player_view;
+		const auto flown = control::enabled ? ViewedCamera() : nullptr;
+		auto place = flown ? flown->place : player_view;
 		place.angles.z = 0;
+		const float fov = freecam::Flies() ? freecam::camera->fov : 0;
 		AddCamera(list, name, place);
-		glide.Stop();
+		if (fov > 0) {
+			list.Selected()->fov = fov;
+			ShowSettings();
+		}
+		if (!freecam::camera)
+			glide.Stop();
 		selected_at = Now();
 		return list.Selected();
 	}
@@ -786,6 +814,7 @@ namespace camera
 			{ "bxt_camera_zoom_in", ZoomInCommand },
 			{ "bxt_camera_zoom_out", ZoomOutCommand },
 			{ "bxt_camera_control", ControlCommand },
+			{ "bxt_camera_freecam", freecam::Command },
 			{ "bxt_camera_orbit", OrbitCommand },
 			{ "bxt_camera_save", SaveCommand },
 			{ "bxt_camera_load", LoadCommand },

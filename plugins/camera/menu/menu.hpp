@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -40,7 +41,10 @@ namespace camera
 		std::vector<std::string> columns;
 		enum class Folder { NO, CLOSED, OPEN } folder = Folder::NO;
 		std::string help; // Shown below the buttons if there's no message.
-		bool heading = false; // Only the name, for the rows below it.
+		// The part of its page that it belongs to, or an empty text. For cameras these are folders in the list, and the
+		// tab for options has them at the side.
+		std::string part = {};
+		bool plays = false; // This demo plays now.
 	};
 
 	// How far the demo is that plays now, in seconds.
@@ -56,25 +60,38 @@ namespace camera
 		std::vector<Level> levels;
 	};
 
+	// How the detached buttons are on the screen.
+	enum class ButtonLayout { BLOCK, // All together, and the player can move them.
+		GROUPS }; // Those of the tab and those that every tab has. They snap to each other and to the screen.
+	constexpr int LAYOUT_COUNT = 2;
+
 	enum class MenuTab { CAMERAS, PATH, DEMOS, OPTIONS };
 	constexpr int TAB_COUNT = 4;
+	// For the key that opens the menu like it was the last time.
+	constexpr MenuTab LAST_TAB = static_cast<MenuTab>(TAB_COUNT);
 	enum class MenuPage { MAIN,
 		KINDS, // What kind of camera to add.
-		AUTO, // When the next camera gets selected.
 		// The tab for options only has these, with a list of them at the side.
 		CAMERA_OPTIONS, NEW_CAMERA_OPTIONS, PATH_OPTIONS, DEMO_OPTIONS, MENU_OPTIONS, KEYS };
 	enum class MenuAction { NONE, TAB, OPTIONS, CLOSE,
 		DETACH, // Moves the buttons out of the menu, or back.
+		DETACH_CONTROLS, // The same for the ones that every tab has.
+		DETACH_DEMOS, // For the small menu with the demos.
 		POINTER, // For its key, which the player holds in the game to click the detached buttons.
+		SEARCH,
 		SETTINGS, // Back to the main page.
 		// For cameras.
-		ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT, AUTO, MOMENT,
-		AUTO_DEFAULTS, AUTO_MAKE_DEFAULT, // The same buttons as above on the page for switching.
+		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT,
+		AUTO, // Only a key, which opens the settings for switching.
+		MOMENT,
 		SCROLL, // For its key, which the player holds in the game while they turn the mouse wheel.
 		// For the path of a camera.
 		PATH_ADD, PATH_SET, PATH_REMOVE, PATH_PLAY, PATH_CLEAR,
 		// For demos.
-		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO, WHOLE_LEVEL };
+		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO };
+
+	// The part with the settings for when the next camera gets selected.
+	constexpr const char* SWITCHING_PART = "Switching";
 
 	// What the menu does. The functions with a text return what to tell the player.
 	struct MenuActions
@@ -90,10 +107,18 @@ namespace camera
 		virtual std::string Set(MenuTab tab, MenuPage page, int setting, float value) = 0;
 		// Plays all demos of a folder in the list, or a demo in the list and the ones after it in its folder.
 		virtual std::string PlayFolder(int setting) = 0;
+		// The ones in closed folders too.
+		virtual std::vector<DemoFile> AllDemos() = 0;
+		// The files are read again for the next Settings().
+		virtual void ReadDemos() = 0;
+		// Opens the folders of a demo. Returns its place in the list, or -1.
+		virtual int ShowDemo(const std::string& name) = 0;
 		// These are for everything that isn't about the menu itself, and not for PLAY. PLAY_FOLDER is for stopping it.
 		virtual bool Enabled(MenuAction action) = 0;
 		// If the button has another text now, or an empty one.
 		virtual std::string Text(MenuAction action) = 0;
+		// For buttons with a symbol: the demo is paused, one gets recorded, or a whole folder plays.
+		virtual bool IsOn(MenuAction action) = 0;
 		// Not for RENAME.
 		virtual std::string Run(MenuAction action) = 0;
 		virtual DemoOrder Order() = 0;
@@ -111,7 +136,7 @@ namespace camera
 		// Whether they also work while the menu is closed.
 		virtual bool KeysInGame() = 0;
 		virtual void SetKeysInGame(bool on) = 0;
-		// The key that opens the menu with this tab, or an empty text.
+		// The key that opens the menu with this tab, or an empty text. It can be LAST_TAB.
 		virtual std::string OpenKey(MenuTab tab) = 0;
 		// An empty text removes it.
 		virtual void SetOpenKey(MenuTab tab, const std::string& key) = 0;
@@ -121,6 +146,20 @@ namespace camera
 		// The same for the detached buttons. With an empty text, they're in the menu.
 		virtual std::string ButtonsPosition() = 0;
 		virtual void SetButtonsPosition(const std::string& position) = 0;
+		// For the ones that every tab has. It only counts if they're a group of their own.
+		virtual std::string ControlsPosition() = 0;
+		virtual void SetControlsPosition(const std::string& position) = 0;
+		// The same for the small menu with the demos.
+		virtual std::string DemosPosition() = 0;
+		virtual void SetDemosPosition(const std::string& position) = 0;
+		virtual ButtonLayout Layout() = 0;
+		virtual void SetLayout(ButtonLayout layout) = 0;
+		// How many buttons a group has in a row.
+		virtual int Columns(bool controls) = 0;
+		virtual void SetColumns(bool controls, int columns) = 0;
+		// The order that the player chose, see ReadOrders().
+		virtual std::string ButtonOrder() = 0;
+		virtual void SetButtonOrder(const std::string& order) = 0;
 		// Of the background, from 0 to 1.
 		virtual float MenuTransparency() = 0;
 		virtual float ButtonsTransparency() = 0;
@@ -128,6 +167,8 @@ namespace camera
 		virtual std::vector<std::string> PlayerKeys() = 0;
 		// For a click on a detached button while the menu is closed. It can open the menu.
 		virtual void RunInGame(MenuAction action) = 0;
+		// What a click did while the menu is closed.
+		virtual void Tell(const std::string& text) = 0;
 		// In real seconds.
 		virtual double Time() = 0;
 	};
@@ -148,6 +189,8 @@ namespace camera
 		void Close();
 		MenuTab Tab() const { return tab; }
 		void ShowTab(MenuTab tab);
+		// After Open(), for the tab and the page that it had when it was closed the last time.
+		void OpenLast();
 		// For a button that needs the menu, if its key was pressed while the menu was closed. After a new camera it closes again.
 		void OpenFor(MenuAction action);
 		// What a key does while the menu is closed.
@@ -155,13 +198,30 @@ namespace camera
 		bool IsScrollKey(int key);
 		// The detached buttons stay on the screen while the menu is closed.
 		bool Detached();
-		// Returns what to tell the player.
+		// Whether these have the buttons of the tab.
+		bool TabDetached();
+		// The small menu with the demos is on the screen too.
+		bool DemosDetached();
+		// The pointer is over that one, so the mouse wheel is for its list.
+		bool PointsAtDemos() const;
+		// These return what to tell the player.
 		std::string Detach();
-		// Where the buttons were in the last frame, or an empty area if they aren't detached.
-		Area Buttons() const { return detached ? buttons_area : Area(); }
+		std::string DetachControls();
+		std::string DetachDemos();
+		// What is detached stays that way.
+		std::string ChooseLayout(ButtonLayout layout);
+		std::string ResetPositions();
+		// The player drags the buttons into another order now.
+		std::string EditOrder();
+		// For one of the buttons for demos, with the demo that's selected in the small menu.
+		std::string RunDemo(MenuAction action);
+		// Where the buttons were in the last frame, or an empty area if they aren't detached. If there's more than one part, it's the first.
+		Area Buttons() const { return pieces.empty() ? Area() : pieces.front().area; }
 		// What a key does there while the menu is closed. The other keys are for GameAction().
 		MenuAction DetachedAction(int key, bool demo);
 		bool IsPointerKey(int key);
+		// The button under the pointer in the last frame, for looking into problems.
+		std::string PointedButton();
 		// If the player chose one, the menu only gets the mouse and the keys while it's held. The game has them before that.
 		bool HasPointerKey();
 		// The player holds it, or lets go of it.
@@ -170,9 +230,10 @@ namespace camera
 		bool Uses(int key);
 		bool IsOpen() const { return open; }
 		// All keys are for a name now, or for choosing a key.
-		bool Typing() const { return typing || changed_key >= 0; }
+		bool Typing() const { return typing || searching || changed_key >= 0; }
+		bool ChoosingKey() const { return changed_key >= 0; }
 		// Also if the player holds something with the mouse.
-		bool Busy() const { return Typing() || dragged >= 0 || moving || moving_buttons || scrolled; }
+		bool Busy() const { return Typing() || ordering || dragged >= 0 || moving || moving_buttons || scrolled; }
 
 		void KeyDown(int key, bool shift);
 		void KeyUp(int key);
@@ -205,10 +266,52 @@ namespace camera
 			Area Track() const;
 		};
 
+		// Something that the search found.
+		struct Result
+		{
+			enum { HEADING, BUTTON, SETTING, DEMO, FOLDER } what;
+			std::string name, where, key;
+			MenuTab tab = MenuTab::CAMERAS;
+			MenuPage page = MenuPage::MAIN;
+			MenuAction action = MenuAction::NONE;
+			int setting = 0;
+			std::string text = {}; // How it's in the list, for demos and folders.
+		};
+
+		// A part of the detached buttons.
+		struct Piece
+		{
+			enum What { BLOCK, TAB, CONTROLS, DEMOS } what = BLOCK;
+			Area area = {};
+			int columns = 1;
+			int rows = 0; // Of the list with the demos.
+		};
+
 		bool Enabled(MenuAction action);
 		void Run(MenuAction action);
+		void Search();
+		void FindFeatures(std::vector<Result>& all);
+		void FindOptions(std::vector<Result>& all);
+		void FindKeys(std::vector<Result>& all);
+		void FindDemos(std::vector<Result>& all);
+		void AddSettings(std::vector<Result>& all, MenuTab where, MenuPage from, const std::string& name);
+		// What fits to the typed words, with the best ones first.
+		std::vector<Result> Matches(const std::vector<Result>& all) const;
+		void AddResults(const std::string& heading, const std::vector<Result>& all);
+		// Adds the demos inside a folder, whose name ends with a slash, or all of them. The ones in its folders come after its own.
+		void AddFolder(std::vector<Result>& list, const std::vector<Result>& inside, const std::string& folder, int depth) const;
+		void ToggleFolder(int result);
+		void ChooseResult(int result);
+		void EndSearch();
+		void SearchKey(int key, bool shift);
+		void SelectResult(int result);
+		// Shows where it is in the menu.
+		void GoTo(Result result);
+		void DrawSearch(Canvas& canvas, const Area& area);
+		void DrawResults(Canvas& canvas, const Area& area);
 		void Refresh();
 		void ReadButtonsPosition();
+		std::string AfterDetaching();
 		void ReadKeys();
 		int Key(MenuTab tab, MenuAction action) const;
 		int PointerKey() const { return Key(MenuTab::CAMERAS, MenuAction::POINTER); }
@@ -225,11 +328,19 @@ namespace camera
 		void ShowPage(MenuPage page);
 		// The one with the demos doesn't have values, and clicks start or open something.
 		bool ShowsDemos() const { return open && tab == MenuTab::DEMOS; }
-		// What the list at the side has: the cameras, or the pages of the tab for options.
+		// What the list at the side has: the cameras, or the tree of the tab for options.
 		std::vector<std::string> Names() const;
 		int SelectedName() const;
-		void SelectName(int name);
-		void AddKeyRows();
+		void ClickName(int name);
+		void MoveName(int direction);
+		void ReadTree();
+		void ShowOptions(MenuPage page, const std::string& part);
+		// Opens its folder, and selects it. This is its place in the whole page.
+		void ShowPlace(int place);
+		// Opens or closes the settings for switching.
+		void ToggleSwitching();
+		struct KeyRow;
+		void AddKeyRows(std::vector<Setting>& settings, std::vector<KeyRow>& key_rows);
 		void Confirm();
 		void SelectCamera(int camera);
 		void SelectSetting(int setting);
@@ -238,10 +349,19 @@ namespace camera
 		void Drag();
 		void MovePanel();
 		void MoveButtons();
+		void SaveButtons();
 		void MoveBar();
 		void Click();
 		// Returns false if the pointer isn't there.
 		bool ClickDetached();
+		bool ClickDemos();
+		// For changing the order. Returns false if the pointer isn't on one of these.
+		bool HoldButton(const std::vector<Button>& list);
+		void HoldBar(List& list);
+		// From a button on the screen, also while the menu is closed.
+		void RunDetached(MenuAction action);
+		// The one under the pointer, or nullptr.
+		const Piece* PointedPiece() const;
 		void Wheel(int direction);
 		void DrawTabs(Canvas& canvas, const Area& area);
 		void DrawBar(Canvas& canvas, List& list);
@@ -251,16 +371,44 @@ namespace camera
 		// A click on one sorts the list.
 		void DrawHeadings(Canvas& canvas, const Area& area);
 		void DrawSettings(Canvas& canvas);
-		// The tab for options has no buttons of its own, so the detached ones are still those of the tab before it.
-		MenuTab ButtonTab() const { return tab == MenuTab::OPTIONS ? tab_before_options : tab; }
+		// Only two tabs have normal buttons, so the detached ones are still those of the last one of these.
+		MenuTab ButtonTab() const { return button_tab; }
 		std::vector<MenuAction> ShownButtons() const;
-		void DrawButton(Canvas& canvas, MenuAction action, const Area& place);
+		std::vector<MenuAction> TabButtons(MenuTab where, MenuPage from) const;
+		std::vector<MenuAction> CommonButtons() const;
+		// A tab that has this action, and the shown ones come first.
+		MenuTab TabOf(MenuAction action) const;
+		// For the buttons for demos, or nullptr.
+		const Setting* SelectedDemo() const;
+		void RefreshDemos(bool now);
+		void DrawButton(Canvas& canvas, MenuAction action, const Area& place, std::vector<Button>& drawn);
+		// Returns the height.
+		int DrawGrid(Canvas& canvas, const std::vector<MenuAction>& some, const Area& area, int columns, std::vector<Button>& drawn);
+		// Remembers what is under the pointer, for its explanation. Returns whether it should look like that.
+		bool Hover(MenuAction action, const Area& area);
+		// The text can be empty, and then there's only the pin.
+		void DrawPin(Canvas& canvas, MenuAction action, const std::string& text, const Area& area, bool pinned);
+		void DrawSymbolButton(Canvas& canvas, MenuAction action, const Area& area, std::vector<Button>& drawn);
+		// The buttons for demos with their symbols, in one row or in two. Returns the height.
+		int DrawSymbols(Canvas& canvas, const Area& area, bool two_rows, std::vector<Button>& drawn);
+		int SymbolsWidth() const;
+		int SymbolsHeight() const { return row_height + 8; }
+		void DrawDemos(Canvas& canvas, const Piece& piece, Area inside);
+		void DrawHelp(Canvas& canvas);
+		void MoveInOrder();
+		// The ones in the menu.
 		void DrawButtons(Canvas& canvas, const Area& area);
-		// For moving the buttons out of the menu or back.
-		void DrawDetach(Canvas& canvas, const Area& place);
+		// For moving the buttons out of the menu. Returns the width.
+		int DrawDetach(Canvas& canvas, int right, int y);
 		int ButtonsWidth(Canvas& canvas) const;
+		// Its size, with this many columns or what fits.
+		Piece Group(Canvas& canvas, bool controls, int columns) const;
+		int TabsWidth(Canvas& canvas) const;
 		void PlaceDetached(Canvas& canvas);
 		void DrawDetached(Canvas& canvas);
+		void DrawPiece(Canvas& canvas, const Piece& piece);
+		// Away from the detached buttons and the camera's picture, as far as there's room.
+		void FindRoom(const Canvas& canvas, const Area* picture);
 		std::string ButtonText(MenuAction action);
 		std::string ButtonKey(MenuAction action) const;
 		// The time in the demo where the pointer is.
@@ -274,10 +422,25 @@ namespace camera
 		bool opened_for_adding = false;
 		MenuTab tab = MenuTab::CAMERAS;
 		MenuTab tab_before_options = MenuTab::CAMERAS;
+		MenuTab button_tab = MenuTab::CAMERAS;
 		MenuPage page = MenuPage::MAIN;
 		MenuPage options_page = MenuPage::CAMERA_OPTIONS; // The last one.
 		std::vector<std::string> cameras;
-		std::vector<Setting> settings;
+		std::vector<Setting> settings; // The shown ones, with the folders.
+		std::vector<int> places; // Where these are in the whole page, or -1 for a folder.
+		std::vector<std::string> parts; // Of everything on the page.
+		std::set<std::string> closed_parts = { "Stopping", SWITCHING_PART };
+		// The list at the side of the tab for options.
+		struct Branch
+		{
+			std::string text;
+			MenuPage page;
+			std::string part;
+			bool folder;
+		};
+		std::vector<Branch> tree, leaves; // What is shown, and everything that can be selected.
+		std::string options_part; // The selected one, on the page for options.
+		std::set<MenuPage> closed_pages = { MenuPage::MENU_OPTIONS, MenuPage::KEYS }; // So that all pages fit at first.
 		int camera = 0, setting = 0;
 		int shown_name = 0; // The selected one in the last frame.
 		List name_list, setting_list;
@@ -288,32 +451,58 @@ namespace camera
 		// What the rows on the page with the keys are for.
 		struct KeyRow
 		{
-			enum { HEADING, IN_GAME, OPEN, ACTION, RESET } what;
+			enum { IN_GAME, OPEN, ACTION, RESET } what;
 			MenuTab tab;
 			int action;
 		};
 		std::vector<KeyRow> key_rows;
-		int changed_key = -1; // The row of the key that gets chosen now.
+		int changed_key = -1; // The place of the key that gets chosen now.
 		double escape_since = -1; // The player holds Esc to remove that key.
+		bool searching = false; // The keys are for the text to search for.
+		std::string search;
+		std::vector<Result> results;
+		int found = 0; // The selected one of these.
+		std::vector<Result> found_demos;
+		std::set<std::string> closed_folders; // Only in the results.
+		List result_list;
+		MenuAction marked = MenuAction::NONE; // The button that the player searched for.
 		int dragged = -1; // The setting whose slider moves with the pointer.
 		std::string typed, message;
 		bool moved = false; // The player chose where the menu is, as a part of the room on the screen.
 		float panel_x = 0, panel_y = 0;
-		bool detached = false; // The buttons have their own place, also as a part of the room.
-		float buttons_x = -1, buttons_y = -1; // Less than 0 if they never had one.
+		MenuTab last_tab = MenuTab::CAMERAS; // When the menu was closed.
+		ButtonLayout layout = ButtonLayout::BLOCK;
+		bool tab_detached = false, controls_detached = false, demos_detached = false; // The buttons have their own place, also as a part of the room.
+		float buttons_x = -1, buttons_y = -1, controls_x = -1, controls_y = -1, demos_x = -1, demos_y = -1; // Less than 0 if they never had one.
+		Piece::What held_piece = Piece::BLOCK; // The one that moves.
+		std::vector<Setting> demo_rows; // In the small menu.
+		int demo_setting = 0; // The selected one of these.
+		List demo_list;
+		double demos_read = -100;
+		std::string playing_demo; // Its name in the list, which gets selected when it starts.
+		bool ordering = false; // The player drags the buttons into another order.
+		MenuAction held_button = MenuAction::NONE; // The one that they hold then.
+		MenuAction hovered = MenuAction::NONE, last_hovered = MenuAction::NONE;
+		double hovered_since = 0;
+		int line_x = -1, line_y = -1; // What it snapped to.
 		bool moving = false, moving_buttons = false; // They do that now, and this is where the pointer holds it.
 		float hold_x = 0, hold_y = 0;
+		bool on_field = false; // It started on the search field, so without moving it's a click there.
+		float field_x = 0, field_y = 0;
 		bool seeking = false; // The mouse button is down on the timeline. The demo moves when it's up.
 		List* scrolled = nullptr; // The one whose bar moves with the pointer.
 
 		// Where things were in the last frame.
-		std::vector<Button> buttons;
+		std::vector<Button> buttons, detached_buttons;
+		std::vector<Piece> pieces;
+		std::vector<Button> small_buttons; // For moving parts in and out of the menu.
+		Area done; // Ends changing the order.
 		std::vector<Row> rows;
 		std::vector<Area> headings;
 		Timeline timeline;
 		Area timeline_area, timeline_track;
-		Area panel, title, close, tabs[TAB_COUNT];
-		Area buttons_area, detach, button_tabs[TAB_COUNT];
+		Area panel, title, close, search_area, tabs[TAB_COUNT];
+		Area button_tabs[TAB_COUNT];
 		std::vector<std::string> player_keys;
 		bool pointing = false; // The player holds the key for that.
 		int row_height = 1;

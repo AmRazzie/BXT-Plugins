@@ -232,7 +232,7 @@ namespace camera
 
 		PlacedCamera* Orbiting()
 		{
-			if (enabled || !Enabled(cvars.show))
+			if (enabled || freecam::camera || !Enabled(cvars.show))
 				return nullptr;
 			const auto placed = Selected();
 			return placed && placed->orbit.on && placed->orbit.ready ? placed : nullptr;
@@ -240,6 +240,7 @@ namespace camera
 
 		void Reset()
 		{
+			freecam::Remove();
 			enabled = false;
 			mouse = Mouse::UNKNOWN;
 			held.clear();
@@ -260,7 +261,7 @@ namespace camera
 				Place pointer = {};
 				TurnInDemo(*client, pointer, now);
 				MoveMenuPointer(*client, pointer.angles);
-				if (const auto placed = enabled && MenuSharesKeys() ? Selected() : nullptr)
+				if (const auto placed = enabled && MenuSharesKeys() ? ViewedCamera() : nullptr)
 					Move(placed->place, Keys(), frame_time);
 				return;
 			}
@@ -268,7 +269,7 @@ namespace camera
 				TurnOrbit(camera->orbit, [&](Place& place) { TurnInDemo(*client, place, now); });
 				return;
 			}
-			const auto placed = enabled ? Selected() : nullptr;
+			const auto placed = enabled ? ViewedCamera() : nullptr;
 			if (!placed)
 				return;
 			// The demo also has the keys of the player who recorded it, so the game's own movement isn't used.
@@ -279,7 +280,7 @@ namespace camera
 		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active)
 		{
 			const auto client = game->Client();
-			const auto placed = enabled && active && client ? Selected() : nullptr;
+			const auto placed = enabled && active && client ? ViewedCamera() : nullptr;
 			const bool demo = game->PlayingDemo();
 			engine_asks = demo && active;
 			if (active && client && MenuHasMouse()) {

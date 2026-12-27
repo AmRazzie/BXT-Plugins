@@ -99,6 +99,7 @@ namespace camera
 				if (!MenuSharesKeys())
 					CloseMenu();
 				// A new map or a loaded save, where the player has to be able to move.
+				freecam::Remove();
 				control::enabled = false;
 			}
 			next_HUD_VidInit();
@@ -156,7 +157,8 @@ namespace camera
 				+ ", keys from the game: " + (ever_got_key ? "yes" : "no")
 				+ ", ground: " + std::to_string(player_ground.value) + " of " + std::to_string(player_ground.least) + " to "
 				+ std::to_string(player_ground.most) + ", feet: " + NumberText(player_feet)
-				+ "\n" + CrosshairStatus() + "\nSwitching: " + auto_switch::Status() + "\nLast switches: " + auto_switch::LastSwitches());
+				+ "\n" + CrosshairStatus() + "\nSwitching: " + auto_switch::Status() + "\nLast switches: " + auto_switch::LastSwitches()
+				+ "\nLast click: " + menu_keys::LastClick());
 		}
 
 		std::vector<Command> Commands()
@@ -166,6 +168,7 @@ namespace camera
 				{ "bxt_camera_path_menu", PathMenuCommand },
 				{ "bxt_camera_demo_menu", DemoMenuCommand },
 				{ "bxt_camera_options_menu", OptionsMenuCommand },
+				{ "bxt_camera_last_menu", LastMenuCommand },
 				{ "bxt_camera_hud", HudCommand },
 				{ "bxt_camera_record", RecordCommand },
 				{ "bxt_camera_status", StatusCommand },
@@ -243,6 +246,12 @@ namespace camera
 				&& cvar(cvars.menu_transparency, "bxt_camera_menu_transparency", "10")
 				&& cvar(cvars.buttons_position, "bxt_camera_buttons_position", "")
 				&& cvar(cvars.buttons_transparency, "bxt_camera_buttons_transparency", "40")
+				&& cvar(cvars.buttons_layout, "bxt_camera_buttons_layout", "0")
+				&& cvar(cvars.buttons_columns, "bxt_camera_buttons_columns", "4")
+				&& cvar(cvars.buttons_order, "bxt_camera_buttons_order", "")
+				&& cvar(cvars.controls_position, "bxt_camera_controls_position", "")
+				&& cvar(cvars.controls_columns, "bxt_camera_controls_columns", "4")
+				&& cvar(cvars.demos_position, "bxt_camera_demos_position", "")
 				&& cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 				&& cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 				&& cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
