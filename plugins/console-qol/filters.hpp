@@ -10,8 +10,8 @@ namespace console
 	struct Filter
 	{
 		std::string text;
-		// Lines hidden since the plugin was loaded.
-		unsigned hidden = 0;
+		// Lines that had it since the plugin was loaded.
+		unsigned count = 0;
 	};
 
 	// Whether the filter's text is somewhere in the line. Upper and lower case are the same, and * is any text.
@@ -38,8 +38,8 @@ namespace console
 		Result Clear();
 
 		const std::vector<Filter>& All() const { return filters; }
-		// Also counts the line for the first filter that matches.
-		bool Hides(const std::string& line);
+		// Whether the line has the text of a filter. Also counts it for the first one that matches.
+		bool Match(const std::string& line);
 
 	private:
 		std::vector<Filter>::iterator Find(const std::string& text);

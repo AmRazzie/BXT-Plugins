@@ -95,11 +95,11 @@ namespace console
 		return Save();
 	}
 
-	bool Filters::Hides(const std::string& line)
+	bool Filters::Match(const std::string& line)
 	{
 		for (auto& filter : filters) {
 			if (Matches(line, filter.text)) {
-				++filter.hidden;
+				++filter.count;
 				return true;
 			}
 		}

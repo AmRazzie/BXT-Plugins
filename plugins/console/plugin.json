@@ -1,6 +1,0 @@
-{
-	"version": "1.1",
-	"author": "BunnymodXT-Plugin",
-	"description": "Hides the lines you don't want to see in the console, and stops the overflow messages in demos.",
-	"api": 3
-}
