@@ -29,6 +29,8 @@ namespace camera
 			format.bitrate = static_cast<int>(Number(cvars.record_bitrate, 1, 200) * 1000000);
 			format.quality = static_cast<int>(Number(cvars.record_quality, 0, 100));
 
+			format.ffmpeg = Enabled(cvars.record_ffmpeg);
+
 			const auto encoder = LowerText(cvars.record_encoder);
 			if (encoder == "auto")
 				format.encoder = VideoFormat::Encoder::AUTO;

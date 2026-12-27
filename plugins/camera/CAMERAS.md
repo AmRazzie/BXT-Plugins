@@ -172,13 +172,14 @@ New cameras always start straight behind, so the side and the tilt have no defau
 
 ### Videos
 
-These are read when a recording starts. [The video encoder](ENCODER.md) explains the last five in detail.
+These are read when a recording starts. [The video encoder](ENCODER.md) explains the last six in detail.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera_record_sound` | `1` | `0` records videos without sound. |
 | `bxt_camera_record_fps` | `60` | Frames in a second of the video, from `10` to `240`. |
 | `bxt_camera_record_height` | `0` | Makes the video smaller than the game's window, such as `1080` or `720`. `0` is the size of the window, and the video never gets bigger than that. |
+| `bxt_camera_record_ffmpeg` | `1` | Uses `ffmpeg.exe` for videos if you [put it in the plugin's folder](ENCODER.md#using-ffmpeg-instead). With `0`, it's always `video-encoder.exe`. |
 | `bxt_camera_record_encoder` | `auto` | What makes the video: `auto`, `nvenc`, `gpu` or `cpu`. `auto` tries an NVIDIA graphics card, then another one, and then the processor. |
 | `bxt_camera_record_codec` | `h264` | `h264` plays everywhere. `h265` looks better at the same size, but doesn't play in every program. |
 | `bxt_camera_record_bitrate` | `20` | Size of the video in megabits in a second, from `1` to `200`. More looks better. |

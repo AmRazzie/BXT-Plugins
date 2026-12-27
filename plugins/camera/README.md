@@ -9,7 +9,7 @@ Place cameras anywhere in the level and see what happens there in a corner of yo
 
 Each part has its own page with its commands and settings. There are two more pages:
 
-- [The video encoder](ENCODER.md) is about `video-encoder.exe` and how the videos are made.
+- [The video encoder](ENCODER.md) is about `video-encoder.exe`, how the videos are made, and how to use ffmpeg for them.
 - [How the camera works](TECHNICAL.md) explains the inside of the plugin, for developers.
 
 This page is about everything else:
@@ -31,11 +31,11 @@ The plugin is made for versions 3248, 4554 and 6153 of the game, and works with 
 | File | What it is |
 | --- | --- |
 | `plugin.dll` | The camera. |
-| `video-encoder.exe` | Makes the videos. It only runs while you record. |
+| `video-encoder.exe` | Makes the videos. It only runs while you record. You don't need it if you [use ffmpeg](ENCODER.md#using-ffmpeg-instead). |
 | `plugin.json` | The name and version of the plugin. |
 | `README.md`, `CAMERAS.md`, `DEMOS.md`, `ENCODER.md`, `TECHNICAL.md` | These pages. |
 
-To update, run `bxt_plugin_unload camera`, copy the new files over the old ones, and run `bxt_plugin_load camera`. Keep `cameras.txt`, `kinds.txt` and `videos`, which are yours. If you have the very old camera with a `main.lua`, delete that file, because a plugin can't have both.
+To update, run `bxt_plugin_unload camera`, copy the new files over the old ones, and run `bxt_plugin_load camera`. Keep `cameras.txt`, `kinds.txt`, `videos` and `ffmpeg.exe`, which are yours. If you have the very old camera with a `main.lua`, delete that file, because a plugin can't have both.
 
 ## Getting started
 
@@ -121,5 +121,5 @@ The page about demos has [its own list](DEMOS.md#problems).
 
 - It changes how the game draws, plays sounds and records demos, but only in memory. It doesn't change the game's files.
 - In its own folder, it only makes these files: `cameras.txt` when you save a camera, `kinds.txt` when you save a [kind of camera](CAMERAS.md#kinds-of-cameras), and the videos in `videos`. The game itself makes the demos that you record, in its folder `demos`, and the plugin makes that folder if it's missing.
-- It starts one program, `video-encoder.exe`, and only when you record. [Its page](ENCODER.md) tells everything it does.
+- It starts one program, `video-encoder.exe`, or `ffmpeg.exe` if you put it in the folder, and only when you record. [Its page](ENCODER.md) tells everything it does.
 - It doesn't use the internet, and it sends nothing to anyone.

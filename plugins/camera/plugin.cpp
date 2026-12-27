@@ -236,6 +236,7 @@ namespace camera
 				&& cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 				&& cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 				&& cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
+				&& cvar(cvars.record_ffmpeg, "bxt_camera_record_ffmpeg", "1")
 				&& cvar(cvars.record_encoder, "bxt_camera_record_encoder", "auto")
 				&& cvar(cvars.record_codec, "bxt_camera_record_codec", "h264")
 				&& cvar(cvars.record_quality, "bxt_camera_record_quality", "0")
@@ -341,6 +342,10 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	}
 
 	recording = std::make_unique<Recording>([](const std::filesystem::path& path, const VideoFormat& format, std::string& error) {
+		const auto ffmpeg = plugin_folder / "ffmpeg.exe";
+		std::error_code ignored;
+		if (format.ffmpeg && std::filesystem::exists(ffmpeg, ignored))
+			return MakeFfmpegEncoder(ffmpeg, path, format, error);
 		return MakeProcessEncoder(plugin_folder / "video-encoder.exe", path, format, error);
 	});
 	game = std::make_unique<BxtGame>(api, plugin, *recording);

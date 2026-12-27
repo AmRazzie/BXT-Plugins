@@ -22,6 +22,7 @@
 #include "game.hpp"
 #include "menu.hpp"
 #include "camera_fakes.hpp"
+#include "ffmpeg.hpp"
 #include "mouse.hpp"
 #include "playback.hpp"
 #include "times.hpp"
@@ -4048,6 +4049,7 @@ static void TestRecording(const std::filesystem::path& folder)
 	short_video();
 	CHECK(Printed("bxt_camera_record_encoder can be auto, gpu, nvenc or cpu.") && !Printed("Recording"));
 	fake.cvars["bxt_camera_record_encoder"] = "auto";
+	CHECK(fake_video.ffmpeg);
 	fake.cvars["bxt_camera_record_codec"] = "mpeg";
 	short_video();
 	CHECK(Printed("bxt_camera_record_codec can be h264 or h265.") && !Printed("Recording"));
@@ -4648,8 +4650,45 @@ static void TestKinds(const std::filesystem::path& file)
 	std::filesystem::remove(file);
 }
 
+// How the plugin starts ffmpeg. camera_video.cpp makes videos with it.
+static void TestFfmpeg()
+{
+	using Kind = VideoFormat::Encoder;
+	CHECK(FfmpegEncoders(Kind::AUTO).size() == 4 && FfmpegEncoders(Kind::GPU).size() == 3);
+	CHECK(FfmpegEncoders(Kind::NVENC).size() == 1 && FfmpegEncoders(Kind::CPU).size() == 1);
+
+	VideoFormat format;
+	format.width = 640;
+	format.height = 360;
+	const auto text = [&](Kind kind) {
+		std::string all;
+		for (const auto& one : FfmpegArguments(format, FfmpegEncoders(kind)[0], "a b.mp4"))
+			all += one + "|";
+		return all;
+	};
+	const auto has = [&](Kind kind, const char* part) { return text(kind).find(part) != std::string::npos; };
+	CHECK(has(Kind::AUTO, "|-c:v|h264_nvenc|") && has(Kind::AUTO, "|-b:v|20000000|") && !has(Kind::AUTO, "aac") && has(Kind::AUTO, "|-y|a b.mp4|"));
+	format.sound_rate = 44100;
+	format.h265 = true;
+	format.quality = 100;
+	CHECK(has(Kind::NVENC, "|-c:v|hevc_nvenc|") && has(Kind::NVENC, "|-cq|12|") && has(Kind::NVENC, "|aac|") && has(Kind::NVENC, "|hvc1|"));
+	CHECK(has(Kind::CPU, "|-c:v|libx265|") && has(Kind::CPU, "|-crf|12|"));
+
+	// The size of everything after its number and size, which is only unknown for the whole video.
+	const auto start = VideoStart(format);
+	CHECK(start.size() > 100 && start[0] == 0x1A && start[1] == 0x45);
+	const auto part = VideoPart(VideoTrack::SOUND, 1.5, 1000);
+	const auto size = [&](size_t at) { return part[at + 6] << 8 | part[at + 7]; };
+	CHECK(part[4] == 1 && size(4) == static_cast<int>(part.size() - 12 + 1000));
+	CHECK(part[12] == 0xE7 && part[29] == 0xA3 && size(30) == 1004 && part[38] == 0x82);
+
+	CHECK(FfmpegError("[h264_nvenc @ 000001] [x @ 2] Too old.\r\n\r\n[a @ 3] Too old\nUpdate it.\nMore\n") == "Too old, Update it");
+	CHECK(FfmpegError("") == "" && FfmpegError("[") == "[");
+}
+
 int main(int, char** argv)
 {
+	TestFfmpeg();
 	TestCameraViews();
 	TestDemoEverything();
 	TestPlugin();

@@ -15,6 +15,7 @@ struct FakeVideo
 	int width = 0, height = 0, fps = 0;
 	int bitrate = 0, quality = 0, encoder = 0;
 	bool h265 = false;
+	bool ffmpeg = false;
 	int frames = 0;
 	int sound_rate = 0;
 	size_t sound = 0;

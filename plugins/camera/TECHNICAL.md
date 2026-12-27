@@ -73,7 +73,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`recording.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/recording.cpp) | Puts pictures, sound and time together for a video. |
 | [`video.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/video.cpp) | The thread that converts the pictures and gives them to the encoder. |
 | [`sound.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sound.cpp), [`sounds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sounds.cpp) | Mixes the game's sounds again, as heard from the camera, and finds out about them. |
-| [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp), `encoder_*` | See [the video encoder](ENCODER.md#for-developers). |
+| [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp), `encoder_*`, `ffmpeg.cpp`, `process.cpp` | See [the video encoder](ENCODER.md#for-developers). |
 | [`game.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/game.cpp) | What the other files need from the game. |
 | [`hud.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/hud.cpp) | Hides the HUD, and moves the crosshair. |
 | [`bxt_cross.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/bxt_cross.cpp) | Draws `bxt_cross` where the player aims. |
@@ -210,7 +210,7 @@ All of that happens before the frame is shown, so you never see it.
 
 **Time:** The video has a fixed number of frames in a second, but the game doesn't. A clock counts the time in the game. If the game is faster than the video, the camera's view is only drawn when the video needs a new picture. If it's slower, a picture stays for more than one frame of the video. So the video always has the right length.
 
-**After that:** Another thread changes the colors from BGRA to NV12, which is what video encoders use, and sends the pictures to `video-encoder.exe`. If that is too slow, the game waits, because pictures shouldn't get lost.
+**After that:** Another thread changes the colors from BGRA to NV12, which is what video encoders use, and sends the pictures to `video-encoder.exe` or `ffmpeg.exe`. If that is too slow, the game waits, because pictures shouldn't get lost.
 
 ```
 game's thread:     draw > copy > read from the graphics card > queue
