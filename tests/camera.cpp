@@ -2676,12 +2676,26 @@ static void TestAuto()
 	wait(10);
 	CHECK(name() == "b");
 	Command("bxt_camera_control");
+	const auto press = [](int key) {
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+	};
+	press('z'); // The last key before it would close it.
 	Command("bxt_camera_menu");
-	wait(10);
+	for (int i = 0; i < 10; ++i) {
+		press(K_DOWNARROW);
+		wait(1);
+	}
 	CHECK(name() == "b");
-	Command("bxt_camera_menu");
-	wait(3.5);
+	// But while it's only open, it doesn't stop them for long.
+	wait(1.5);
+	CHECK(name() == "b");
+	wait(1);
 	CHECK(name() == "a");
+	fake.console.clear();
+	Command("bxt_camera_status");
+	CHECK(Printed("Last switches: ") && Printed("\"b\" to \"a\" (after its seconds)"));
+	Command("bxt_camera_menu");
 
 	// The time starts when it sees the player, which only a and c do.
 	Command("bxt_camera_select", { "b" });
@@ -2712,6 +2726,20 @@ static void TestAuto()
 	CHECK(name() == "b");
 	wait(1);
 	CHECK(name() == "a");
+
+	// What happens while the player uses the menu isn't missed.
+	Command("bxt_camera_select", { "b" });
+	wait(1);
+	press('z');
+	Command("bxt_camera_menu");
+	Command("bxt_camera_set", { "-300", "0", "0", "0", "0" });
+	wait(1);
+	Command("bxt_camera_set", { "-300", "0", "0", "0", "180" });
+	wait(1.5);
+	CHECK(name() == "b");
+	wait(1);
+	CHECK(name() == "a");
+	Command("bxt_camera_menu");
 
 	// Only when the player is out of its view, and then the nearest one that sees them.
 	cvars["bxt_camera_auto_lost"] = "1";
@@ -4020,6 +4048,27 @@ static void TestRecording(const std::filesystem::path& folder)
 	Command("bxt_camera_record");
 	CHECK(Printed("Saved the video, 0:00: ") && std::abs(fake_video.frames - frames_until) <= 3);
 	fake.cvars["bxt_camera_select_time"] = "0";
+	// The menu doesn't keep the cameras from switching in a video.
+	fake.cvars["bxt_camera_auto_when"] = "1";
+	fake.cvars["bxt_camera_auto_seconds"] = "1";
+	const auto selected = [](const char* camera) {
+		fake.console.clear();
+		Command("bxt_camera_status");
+		return Printed(camera);
+	};
+	for (const bool records : { false, true }) {
+		if (records)
+			Command("bxt_camera_record");
+		Command("bxt_camera_menu");
+		for (int i = 0; i < 90; ++i)
+			DrawFrame();
+		CHECK(selected("\"second\" of 2") == records);
+		Command("bxt_camera_menu");
+	}
+	Command("bxt_camera_record");
+	Command("bxt_camera_select", { "1" });
+	fake.cvars["bxt_camera_auto_when"] = "0";
+	DrawFrame();
 	Command("bxt_camera_select", { "second" });
 	Command("bxt_camera_remove");
 
