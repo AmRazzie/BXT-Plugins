@@ -252,6 +252,8 @@ namespace camera
 				&& cvar(cvars.controls_position, "bxt_camera_controls_position", "")
 				&& cvar(cvars.controls_columns, "bxt_camera_controls_columns", "4")
 				&& cvar(cvars.demos_position, "bxt_camera_demos_position", "")
+				&& cvar(cvars.menu_sizes, "bxt_camera_menu_sizes", "")
+				&& cvar(cvars.own_menus, "bxt_camera_own_menus", "")
 				&& cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 				&& cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 				&& cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
@@ -379,6 +381,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	plugin_folder = Folder();
 	saved = std::make_unique<SavedCameras>(plugin_folder / "cameras.txt");
 	OpenKinds();
+	OpenPresets();
 
 	if (!MakeCvars())
 		return 0;

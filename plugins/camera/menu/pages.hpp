@@ -28,6 +28,7 @@ namespace camera
 		std::function<std::string(float)> set_number = {};
 		bool plays = false; // The demo that plays now.
 		std::string part = {}; // Of its page, see Setting.
+		std::string path = {}; // Of a demo, see Setting.
 	};
 
 	// Returns what the command prints.
@@ -56,4 +57,7 @@ namespace camera
 	std::vector<DemoFile> AllDemos();
 	void ReadDemos();
 	int ShowDemo(const std::string& name);
+	bool DemoAsked();
+	std::string RenameDemo(const std::string& path, const std::string& name);
+	std::string DeleteDemo(const std::string& path);
 }

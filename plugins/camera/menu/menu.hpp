@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -45,6 +46,7 @@ namespace camera
 		// tab for options has them at the side.
 		std::string part = {};
 		bool plays = false; // This demo plays now.
+		std::string path = {}; // Of this demo, with its folders. Empty for everything else.
 	};
 
 	// How far the demo is that plays now, in seconds.
@@ -64,6 +66,16 @@ namespace camera
 	enum class ButtonLayout { BLOCK, // All together, and the player can move them.
 		GROUPS }; // Those of the tab and those that every tab has. They snap to each other and to the screen.
 	constexpr int LAYOUT_COUNT = 2;
+
+	// Buttons that the player put together. It's always pinned, unless it's hidden.
+	struct OwnMenu
+	{
+		std::string name;
+		bool shown = true;
+		float x = 0.5f, y = 0.3f; // A part of the room on the screen.
+		int columns = 1;
+		std::vector<std::string> buttons; // The names of their actions.
+	};
 
 	enum class MenuTab { CAMERAS, PATH, DEMOS, OPTIONS };
 	constexpr int TAB_COUNT = 4;
@@ -88,7 +100,9 @@ namespace camera
 		// For the path of a camera.
 		PATH_ADD, PATH_SET, PATH_REMOVE, PATH_PLAY, PATH_CLEAR,
 		// For demos.
-		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO };
+		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO,
+		RENAME_DEMO, DELETE_DEMO, // Only in the dropdown menu.
+		HIDE_OWN }; // For the pin of a menu that the player made.
 
 	// The part with the settings for when the next camera gets selected.
 	constexpr const char* SWITCHING_PART = "Switching";
@@ -121,6 +135,11 @@ namespace camera
 		virtual bool IsOn(MenuAction action) = 0;
 		// Not for RENAME.
 		virtual std::string Run(MenuAction action) = 0;
+		// Whether the last thing only asked for another click to be sure. After that, it's false.
+		virtual bool Asked() = 0;
+		// Both get the path of a demo. The first one returns what's wrong, like Rename().
+		virtual std::string RenameDemo(const std::string& path, const std::string& name) = 0;
+		virtual std::string DeleteDemo(const std::string& path) = 0;
 		virtual DemoOrder Order() = 0;
 		virtual void SetOrder(const DemoOrder& order) = 0;
 		virtual Timeline DemoTimeline() = 0;
@@ -160,6 +179,17 @@ namespace camera
 		// The order that the player chose, see ReadOrders().
 		virtual std::string ButtonOrder() = 0;
 		virtual void SetButtonOrder(const std::string& order) = 0;
+		// The sizes that the player chose, see ReadSizes().
+		virtual std::string Sizes() = 0;
+		virtual void SetSizes(const std::string& sizes) = 0;
+		// See ReadOwnMenus().
+		virtual std::string OwnMenus() = 0;
+		virtual void SetOwnMenus(const std::string& menus) = 0;
+		// What is pinned, with all places and sizes. The functions return what's wrong, or an empty text.
+		virtual std::vector<std::string> Presets() = 0;
+		virtual std::string SavePreset(const std::string& name) = 0;
+		virtual std::string LoadPreset(const std::string& name) = 0;
+		virtual std::string RemovePreset(const std::string& name) = 0;
 		// Of the background, from 0 to 1.
 		virtual float MenuTransparency() = 0;
 		virtual float ButtonsTransparency() = 0;
@@ -213,6 +243,8 @@ namespace camera
 		std::string ResetPositions();
 		// The player drags the buttons into another order now.
 		std::string EditOrder();
+		// For the right mouse button. Returns false if there's nothing for it under the pointer.
+		bool RightClick();
 		// For one of the buttons for demos, with the demo that's selected in the small menu.
 		std::string RunDemo(MenuAction action);
 		// Where the buttons were in the last frame, or an empty area if they aren't detached. If there's more than one part, it's the first.
@@ -233,7 +265,7 @@ namespace camera
 		bool Typing() const { return typing || searching || changed_key >= 0; }
 		bool ChoosingKey() const { return changed_key >= 0; }
 		// Also if the player holds something with the mouse.
-		bool Busy() const { return Typing() || ordering || dragged >= 0 || moving || moving_buttons || scrolled; }
+		bool Busy() const { return Typing() || ordering || dragged >= 0 || moving || moving_buttons || scrolled || resized.edges || !drop.choices.empty(); }
 
 		void KeyDown(int key, bool shift);
 		void KeyUp(int key);
@@ -247,6 +279,7 @@ namespace camera
 		{
 			MenuAction action;
 			Area area;
+			int own = -1; // In this menu of the player.
 		};
 
 		struct Row
@@ -281,12 +314,74 @@ namespace camera
 		// A part of the detached buttons.
 		struct Piece
 		{
-			enum What { BLOCK, TAB, CONTROLS, DEMOS } what = BLOCK;
+			enum What { BLOCK, TAB, CONTROLS, DEMOS, OWN } what = BLOCK;
 			Area area = {};
 			int columns = 1;
 			int rows = 0; // Of the list with the demos.
+			int own = -1; // For OWN.
 		};
 
+		// A line of the dropdown menu.
+		struct Choice
+		{
+			std::string text;
+			std::function<std::string()> run; // Returns what to tell the player.
+			MenuAction action = MenuAction::NONE;
+			bool enabled = true;
+		};
+
+		// What the player types a name for.
+		enum class Naming { CAMERA, KIND, DEMO, NEW_MENU, OWN_MENU, PRESET };
+
+		// The rows for the player's menus, on the page for the menu.
+		struct OwnRow
+		{
+			enum { NEW, CHOOSE, RENAME, SHOWN, COLUMNS, ADD, BUTTON, REMOVE, SAVE_PRESET, PRESET } what;
+			int which = 0; // The button or the preset.
+		};
+
+		// In dropdown.cpp.
+		void OpenDrop(const std::string& title, std::vector<Choice> choices);
+		// For the buttons that do the same. They can be for what is pinned.
+		std::vector<Choice> Choices(const std::vector<MenuAction>& some, bool pinned);
+		void DropForCamera();
+		void DropForList();
+		void DropForDemo(bool pinned);
+		void ClickDrop();
+		void DrawDrop(Canvas& canvas);
+		bool RightClickPiece(const Piece& piece);
+		bool RightClickRow();
+
+		// In resize.cpp.
+		// Starts if the pointer is on an edge.
+		bool HoldEdge();
+		// The edges under the pointer, or 0. The piece is nullptr for the menu itself.
+		int PointedEdges(const Piece*& piece) const;
+		void Resize(Canvas& canvas);
+		bool Resizes(const Piece& piece) const { return resized.edges && !resized.menu && resized.what == piece.what && resized.own == piece.own; }
+		// The edges that the player doesn't hold stay where they are.
+		void PutResized(Area& area, float& x, float& y) const;
+		void StopResizing();
+		void DrawEdges(Canvas& canvas);
+
+		// In own.cpp.
+		void SaveOwn();
+		void AddOwnRows(std::vector<Setting>& rows, std::vector<OwnRow>& what);
+		std::string SetOwnRow(const OwnRow& row, float value);
+		void DropForOwn(int menu, MenuAction button);
+		void DropForAdding(int menu);
+		void DropForPreset(const std::string& name);
+		std::string RemoveOwnButton(int menu, MenuAction button);
+		std::vector<MenuAction> ButtonsOfOwn(int menu) const;
+		Piece OwnPiece(Canvas& canvas, int menu) const;
+		std::string UniqueName(const std::string& name, int except) const;
+
+		// Everything on a page, with the rows that the menu has itself.
+		std::vector<Setting> PageSettings(MenuTab where, MenuPage from);
+		std::string SetPlace(int place, float value);
+		void StartNaming(Naming what, const std::string& name);
+		std::string ConfirmName();
+		std::string SelectedPath() const;
 		bool Enabled(MenuAction action);
 		void Run(MenuAction action);
 		void Search();
@@ -383,7 +478,7 @@ namespace camera
 		void RefreshDemos(bool now);
 		void DrawButton(Canvas& canvas, MenuAction action, const Area& place, std::vector<Button>& drawn);
 		// Returns the height.
-		int DrawGrid(Canvas& canvas, const std::vector<MenuAction>& some, const Area& area, int columns, std::vector<Button>& drawn);
+		int DrawGrid(Canvas& canvas, const std::vector<MenuAction>& some, const Area& area, int columns, std::vector<Button>& drawn, int own_menu = -1);
 		// Remembers what is under the pointer, for its explanation. Returns whether it should look like that.
 		bool Hover(MenuAction action, const Area& area);
 		// The text can be empty, and then there's only the pin.
@@ -418,8 +513,33 @@ namespace camera
 
 		MenuActions& actions;
 		bool open = false, typing = false;
-		bool naming_kind = false; // The typed name is for a kind of camera, and not for the selected one.
-		bool opened_for_adding = false;
+		Naming naming = Naming::CAMERA;
+		std::string named_demo; // Its path.
+		bool opened_for_adding = false, opened_for_naming = false;
+		struct
+		{
+			std::string title;
+			std::vector<Choice> choices;
+			int asked = -1; // This one needs another click.
+			float x = 0, y = 0;
+			std::string camera; // The selected one. If that's another one, the choices aren't right anymore.
+		} drop;
+		std::vector<Area> drop_places; // In the last frame.
+		Area drop_area;
+		struct
+		{
+			int edges = 0; // The held ones.
+			bool menu = false;
+			Piece::What what = Piece::BLOCK;
+			int own = -1;
+			Area start;
+			float from_x = 0, from_y = 0;
+		} resized;
+		int panel_others = 0, least_width = 0; // The height of everything but the lists, in the last frame.
+		std::vector<OwnMenu> own;
+		int chosen_own = 0; // The one in the options.
+		std::vector<OwnRow> own_rows;
+		int own_start = 0; // Where these start on their page.
 		MenuTab tab = MenuTab::CAMERAS;
 		MenuTab tab_before_options = MenuTab::CAMERAS;
 		MenuTab button_tab = MenuTab::CAMERAS;
@@ -475,6 +595,7 @@ namespace camera
 		bool tab_detached = false, controls_detached = false, demos_detached = false; // The buttons have their own place, also as a part of the room.
 		float buttons_x = -1, buttons_y = -1, controls_x = -1, controls_y = -1, demos_x = -1, demos_y = -1; // Less than 0 if they never had one.
 		Piece::What held_piece = Piece::BLOCK; // The one that moves.
+		int held_own = -1;
 		std::vector<Setting> demo_rows; // In the small menu.
 		int demo_setting = 0; // The selected one of these.
 		List demo_list;

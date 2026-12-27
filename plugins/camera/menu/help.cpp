@@ -44,6 +44,9 @@ namespace camera
 		case MenuAction::DETACH: return "Pins these buttons on your screen, so that they stay there while the menu is closed. Click it again to put them back.";
 		case MenuAction::DETACH_CONTROLS: return "Pins the buttons that every tab has on your screen. Click it again to put them back.";
 		case MenuAction::DETACH_DEMOS: return "Pins a small menu with the demos on your screen. Click it again to put it back.";
+		case MenuAction::RENAME_DEMO: return "Gives this demo another name. Cameras that belong to it stay with it.";
+		case MenuAction::DELETE_DEMO: return "Moves this demo to the recycle bin of Windows. It asks for a second click.";
+		case MenuAction::HIDE_OWN: return "Hides this menu. The options for the menu show it again, under \"Your menus\".";
 		default: return "";
 		}
 	}

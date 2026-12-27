@@ -61,7 +61,7 @@ namespace camera
 		return room > 0 ? std::min(std::max(place / room, 0.0f), 1.0f) : 0;
 	}
 
-	int Place(float part, int room)
+	int PlaceAt(float part, int room)
 	{
 		return static_cast<int>(std::lround(std::min(std::max(part, 0.0f), 1.0f) * room));
 	}
@@ -89,6 +89,75 @@ namespace camera
 			text += (text.empty() ? "" : " ") + order.first + "=";
 			for (size_t i = 0; i < order.second.size(); ++i)
 				text += (i ? "," : "") + order.second[i];
+		}
+		return text;
+	}
+
+	std::map<std::string, Size> ReadSizes(const std::string& text)
+	{
+		std::map<std::string, Size> sizes;
+		for (const auto& word : ReadOrders(text)) {
+			Size size;
+			const auto value = word.second.empty() ? "" : word.second.front();
+			const auto split = value.find('x');
+			if (split == std::string::npos)
+				continue;
+			// Apart from each other, because "0x7" can also be read as one number.
+			std::istringstream width(value.substr(0, split)), rows(value.substr(split + 1));
+			if (width >> size.width && rows >> size.rows && size.width >= 0 && size.rows >= 0)
+				sizes[word.first] = size;
+		}
+		return sizes;
+	}
+
+	std::string SizesText(const std::map<std::string, Size>& sizes)
+	{
+		std::ostringstream text;
+		text << std::fixed << std::setprecision(1);
+		for (const auto& size : sizes)
+			if (size.second.width > 0 || size.second.rows > 0)
+				text << (text.tellp() > 0 ? " " : "") << size.first << '=' << size.second.width << 'x' << size.second.rows;
+		return text.str();
+	}
+
+	std::vector<OwnMenu> ReadOwnMenus(const std::string& text)
+	{
+		constexpr int MOST_COLUMNS = 12;
+		std::vector<OwnMenu> menus;
+		std::istringstream stream(text);
+		for (std::string word; stream >> word;) {
+			const auto split = word.find('=');
+			if (split == std::string::npos || split == 0)
+				continue;
+			OwnMenu menu;
+			menu.name = word.substr(0, split);
+			std::replace(menu.name.begin(), menu.name.end(), '_', ' ');
+			std::istringstream rest(word.substr(split + 1));
+			char separator;
+			if (!(rest >> menu.shown >> separator >> menu.x >> separator >> menu.y >> separator >> menu.columns))
+				continue;
+			menu.columns = std::min(std::max(menu.columns, 1), MOST_COLUMNS);
+			rest >> separator;
+			for (std::string button; std::getline(rest, button, ',');)
+				menu.buttons.push_back(button);
+			menus.push_back(menu);
+		}
+		return menus;
+	}
+
+	std::string OwnMenusText(const std::vector<OwnMenu>& menus)
+	{
+		std::string text;
+		for (const auto& menu : menus) {
+			auto name = menu.name;
+			for (auto& letter : name)
+				if (letter == ' ' || letter == '=')
+					letter = '_';
+			auto place = PositionText(menu.x, menu.y, 4);
+			std::replace(place.begin(), place.end(), ' ', ',');
+			text += (text.empty() ? "" : " ") + name + "=" + (menu.shown ? "1," : "0,") + place + "," + std::to_string(menu.columns);
+			for (const auto& button : menu.buttons)
+				text += "," + button;
 		}
 		return text;
 	}

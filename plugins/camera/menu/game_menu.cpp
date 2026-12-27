@@ -5,13 +5,16 @@
 #include <cmath>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <set>
 #include <utility>
 
 #include "HLSDK/public/keydefs.h"
 
 #include "demo.hpp"
+#include "layout.hpp"
 #include "pages.hpp"
+#include "presets.hpp"
 #include "scene.hpp"
 
 namespace camera
@@ -27,6 +30,7 @@ namespace camera
 		std::string ChooseLayout(ButtonLayout layout);
 		std::string ResetPositions();
 		std::string EditOrder();
+		std::string ResetSize(bool reset);
 		void Tell(const std::string& text);
 
 		const char* const DEMO_UNUSED[] = { "+forward", "+back", "+moveleft", "+moveright", "+left", "+right", "+jump", "+duck", "+speed",
@@ -48,6 +52,26 @@ namespace camera
 			const char* const walking[] = { "+forward", "+back", "+moveleft", "+moveright", "+moveup", "+movedown", "+left", "+right", "+jump", "+duck",
 				"+speed", "+strafe" };
 			return IsForPlayer(binding) && std::find(std::begin(walking), std::end(walking), binding) != std::end(walking);
+		}
+
+		std::unique_ptr<PinPresets> presets;
+
+		// What a preset has.
+		std::vector<bxt_cvar*> PresetVariables()
+		{
+			return { cvars.buttons_position, cvars.buttons_layout, cvars.buttons_columns, cvars.buttons_order, cvars.controls_position,
+				cvars.controls_columns, cvars.demos_position, cvars.menu_sizes, cvars.own_menus };
+		}
+
+		std::string PresetName(size_t variable)
+		{
+			const char* const names[] = { "buttons", "layout", "buttons_columns", "order", "controls", "controls_columns", "demos", "sizes", "own_menus" };
+			return names[variable];
+		}
+
+		std::string PresetsNotWritten()
+		{
+			return "This file couldn't be written: " + presets->Path().u8string();
 		}
 
 		// What the menu shows and does. Most of it are the commands, whose answers it also shows.
@@ -84,6 +108,7 @@ namespace camera
 					setting.folder = row.folder;
 					setting.help = row.help;
 					setting.plays = row.plays;
+					setting.path = row.path;
 					setting.part = row.part;
 					if (setting.slider) {
 						setting.value = row.cvar ? api->cvar_float(plugin, row.cvar) : row.number;
@@ -259,6 +284,88 @@ namespace camera
 				api->cvar_set(plugin, cvars.demos_position, position.c_str());
 			}
 
+			std::string Sizes() override
+			{
+				return camera::Text(cvars.menu_sizes);
+			}
+
+			void SetSizes(const std::string& sizes) override
+			{
+				api->cvar_set(plugin, cvars.menu_sizes, sizes.c_str());
+			}
+
+			std::string OwnMenus() override
+			{
+				return camera::Text(cvars.own_menus);
+			}
+
+			void SetOwnMenus(const std::string& menus) override
+			{
+				api->cvar_set(plugin, cvars.own_menus, menus.c_str());
+			}
+
+			std::vector<std::string> Presets() override
+			{
+				// The menu asks in every frame.
+				constexpr double SECONDS = 1;
+				if (std::abs(Now() - presets_read) >= SECONDS) {
+					presets_read = Now();
+					preset_names.clear();
+					for (const auto& preset : presets->All())
+						preset_names.push_back(preset.first);
+				}
+				return preset_names;
+			}
+
+			std::string SavePreset(const std::string& name) override
+			{
+				if (!SavedCameras::ValidName(name) || name.find_first_of("[]") != std::string::npos)
+					return "This name can't be used.";
+				PinPresets::Values values;
+				const auto variables = PresetVariables();
+				for (size_t i = 0; i < variables.size(); ++i)
+					values[PresetName(i)] = camera::Text(variables[i]);
+				presets_read = -100;
+				return presets->Save(name, values) ? "" : PresetsNotWritten();
+			}
+
+			std::string LoadPreset(const std::string& name) override
+			{
+				for (const auto& preset : presets->All()) {
+					if (preset.first != name)
+						continue;
+					const auto variables = PresetVariables();
+					for (size_t i = 0; i < variables.size(); ++i) {
+						const auto value = preset.second.find(PresetName(i));
+						if (value != preset.second.end())
+							api->cvar_set(plugin, variables[i], value->second.c_str());
+					}
+					return "";
+				}
+				return "This preset isn't in the file anymore.";
+			}
+
+			std::string RemovePreset(const std::string& name) override
+			{
+				presets_read = -100;
+				return presets->Remove(name) ? "" : PresetsNotWritten();
+			}
+
+			bool Asked() override
+			{
+				return DemoAsked();
+			}
+
+			std::string RenameDemo(const std::string& path, const std::string& name) override
+			{
+				return camera::RenameDemo(path, name);
+			}
+
+			std::string DeleteDemo(const std::string& path) override
+			{
+				return camera::DeleteDemo(path);
+			}
+
 			void Tell(const std::string& text) override
 			{
 				camera::Tell(text);
@@ -355,6 +462,9 @@ namespace camera
 			}
 
 		private:
+			std::vector<std::string> preset_names;
+			double presets_read = -100;
+
 			static MenuPart& Part(MenuTab tab)
 			{
 				return tab == MenuTab::DEMOS ? DemoPart() : tab == MenuTab::PATH ? PathPart() : CameraPart();
@@ -387,6 +497,9 @@ namespace camera
 					return std::string(value ? "Drag the top of the menu to move it." : "");
 				} };
 				position.help = "Automatic is next to the camera's picture. Drag the top of the menu to move it.";
+				const bool sized = camera::Text(cvars.menu_sizes).find("menu=") != std::string::npos;
+				Row size{ "Size", nullptr, 0, 0, 1, { "Automatic", "Yours" }, sized, [](int value) { return ResetSize(value == 0); } };
+				size.help = "Drag an edge or a corner of the menu to change its size. That also works for pinned menus.";
 				Row speed{ "Pointer speed", cvars.menu_speed, 0.1f, 5, 0.1f };
 				speed.help = "How fast the mouse moves the pointer in the menu.";
 				Row menu{ "Transparency", cvars.menu_transparency, 0, 100, 5 };
@@ -416,7 +529,7 @@ namespace camera
 				rows.push_back(reset);
 				rows.push_back(buttons);
 				std::vector<Row> page;
-				AddPart(page, "Look", { position, speed, menu });
+				AddPart(page, "Look", { position, size, speed, menu });
 				AddPart(page, "Pinned buttons", rows);
 				return page;
 			}
@@ -440,6 +553,17 @@ namespace camera
 		std::string EditOrder()
 		{
 			return menu.EditOrder();
+		}
+
+		// For the whole menu, and not for what is pinned.
+		std::string ResetSize(bool reset)
+		{
+			if (!reset)
+				return "Drag an edge or a corner of the menu to change its size.";
+			auto sizes = ReadSizes(menu_actions.Sizes());
+			sizes.erase("menu");
+			menu_actions.SetSizes(SizesText(sizes));
+			return "";
 		}
 
 		int pointer_key = 0; // The player holds it to use the menu, or a right click kept the pointer after that.
@@ -556,6 +680,11 @@ namespace camera
 		return menu.IsOpen() && (menu.Tab() == MenuTab::CAMERAS || menu.Tab() == MenuTab::PATH);
 	}
 
+	bool MenuShowsDemos()
+	{
+		return menu.IsOpen() || (menu.DemosDetached() && !Enabled(cvars.hide_hud));
+	}
+
 	bool MenuBusy()
 	{
 		return menu.IsOpen() && menu.Busy();
@@ -576,6 +705,11 @@ namespace camera
 	int MenuUses()
 	{
 		return menu_uses;
+	}
+
+	void OpenPresets()
+	{
+		presets = std::make_unique<PinPresets>(plugin_folder / "menus.txt");
 	}
 
 	void CloseMenu()
@@ -770,11 +904,13 @@ namespace camera
 			if ((open || detached || all) && PressPointer(key))
 				return true;
 			if (key == K_MOUSE1 + 1 && pointer_key && MenuHasMouse()) {
-				pointer_stays = true;
+				// Where there's nothing for it, it keeps the pointer.
+				if (!menu.RightClick())
+					pointer_stays = true;
 				return true;
 			}
 			const bool wheel = key == K_MWHEELUP || key == K_MWHEELDOWN;
-			if ((key == K_MOUSE1 || (wheel && menu.PointsAtDemos())) && !open && MenuHasMouse()) {
+			if ((key == K_MOUSE1 || (wheel && (menu.PointsAtDemos() || menu.Busy()))) && !open && MenuHasMouse()) {
 				if (key == K_MOUSE1)
 					last_click = "the pinned buttons, " + menu.PointedButton();
 				menu.KeyDown(key, false);
@@ -815,6 +951,10 @@ namespace camera
 				text = menu.DetachControls();
 			} else if (action == MenuAction::DETACH_DEMOS) {
 				text = menu.DetachDemos();
+			} else if (action == MenuAction::RENAME_DEMO) {
+				if (OpenMenu())
+					menu.OpenFor(action);
+				opened_with = 0;
 			} else if (action >= MenuAction::PLAY && menu.DemosDetached()) {
 				text = menu.RunDemo(action);
 			} else if (action == MenuAction::OPTIONS || action == MenuAction::SEARCH || action == MenuAction::AUTO || action == MenuAction::PLAY || (action == MenuAction::PLAY_FOLDER && !stops)
