@@ -69,6 +69,11 @@ namespace camera
 					ParseFollow(stream, camera);
 					continue;
 				}
+				if (name == "demo" || name == "folder") {
+					camera.belongs.to = name == "demo" ? Belongs::To::DEMO : Belongs::To::FOLDER;
+					stream >> std::quoted(camera.belongs.owner);
+					continue;
+				}
 				double value;
 				if (stream >> value)
 					camera.settings[name] = value;
@@ -116,7 +121,7 @@ namespace camera
 		return cameras;
 	}
 
-	bool SavedCameras::Save(const std::vector<SavedCamera>& cameras) const
+	bool SavedCameras::Save(const std::vector<SavedCamera>& cameras, const std::vector<CameraKey>& removed) const
 	{
 		std::error_code error;
 		const bool exists = std::filesystem::exists(path, error);
@@ -127,6 +132,11 @@ namespace camera
 		auto lines = Lines();
 		if (!exists)
 			lines.push_back(HEADER);
+
+		lines.erase(std::remove_if(lines.begin(), lines.end(), [&](const std::string& line) {
+			SavedCamera camera;
+			return Parse(line, camera) && std::find(removed.begin(), removed.end(), camera.Key()) != removed.end();
+		}), lines.end());
 
 		for (const auto& camera : cameras) {
 			std::ostringstream text;
@@ -139,10 +149,12 @@ namespace camera
 				text << ' ' << setting.first << ' ' << setting.second;
 			if (camera.follow)
 				WriteFollow(text, *camera.follow);
+			if (camera.belongs.to != Belongs::To::MAP)
+				text << (camera.belongs.to == Belongs::To::DEMO ? " demo " : " folder ") << std::quoted(camera.belongs.owner);
 
 			const auto same = std::find_if(lines.begin(), lines.end(), [&](const std::string& line) {
 				SavedCamera other;
-				return Parse(line, other) && SameName(other.map, camera.map) && SameName(other.name, camera.name);
+				return Parse(line, other) && other.Key() == camera.Key();
 			});
 			if (same != lines.end())
 				*same = text.str();

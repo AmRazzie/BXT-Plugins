@@ -3,15 +3,64 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 #include "saved.hpp"
 
 namespace camera
 {
+	namespace
+	{
+		bool Same(const Belongs& a, const Belongs& b)
+		{
+			return a.to == b.to && SameName(a.owner, b.owner);
+		}
+	}
+
+	bool Belongs::Fits(const std::string& demo) const
+	{
+		switch (to) {
+		case To::DEMO: return !demo.empty() && SameName(owner, demo);
+		case To::FOLDER: return !demo.empty() && (owner.empty() || SameName(owner + '/', demo.substr(0, owner.size() + 1)));
+		default: return true;
+		}
+	}
+
+	bool CameraKey::operator==(const CameraKey& other) const
+	{
+		return Same(belongs, other.belongs) && SameName(map, other.map) && SameName(name, other.name);
+	}
+
+	bool PlacedCamera::Travels() const
+	{
+		// Other entities are only on one map.
+		return belongs.to != Belongs::To::MAP && follow.mode == Follow::Mode::BEHIND && follow.entity == 0;
+	}
+
+	void PlacedCamera::SetFollow(const Follow& new_follow)
+	{
+		// It waits where it is now.
+		state = State::NEW;
+		follow = new_follow;
+		behind = place;
+	}
+
+	void PlacedCamera::Land()
+	{
+		if (!flown)
+			return;
+		flown = false;
+		if (follow.mode == Follow::Mode::BEHIND)
+			place = behind;
+		else
+			start = place;
+	}
+
 	void PlacedCamera::Put(const Place& new_place)
 	{
 		place = new_place;
 		state = State::NEW;
+		flown = false;
 		if (follow.mode == Follow::Mode::BEHIND)
 			follow = {};
 	}
@@ -26,6 +75,9 @@ namespace camera
 	{
 		if (KeepsStart())
 			place = start;
+		else
+			Land();
+		flown = false;
 		state = State::NEW;
 	}
 
@@ -55,13 +107,16 @@ namespace camera
 	{
 		if (locked)
 			return home;
-		return KeepsStart() ? start : place;
+		if (flown && follow.mode == Follow::Mode::LOOK)
+			return place;
+		return KeepsStart() ? start : flown && follow.mode == Follow::Mode::BEHIND ? behind : place;
 	}
 
 	void PlacedCamera::StopFollowing()
 	{
 		follow = {};
 		state = State::NEW;
+		flown = false;
 		if (locked)
 			place = home;
 	}
@@ -80,25 +135,56 @@ namespace camera
 		return std::any_of(all.begin(), all.end(), [&](const PlacedCamera& camera) { return SameName(camera.name, name); });
 	}
 
-	PlacedCamera& CameraList::Add(const std::string& name, const Place& place, float fov, const FollowSettings& settings)
+	int NewCameraId()
 	{
 		static int last_id = 0;
-		all.push_back({ ++last_id, name, place, fov, settings });
+		return ++last_id;
+	}
+
+	PlacedCamera* CameraList::Find(const std::string& name, const Belongs& belongs)
+	{
+		const auto same = std::find_if(all.begin(), all.end(), [&](const PlacedCamera& camera) {
+			return SameName(camera.name, name) && Same(camera.belongs, belongs);
+		});
+		return same == all.end() ? nullptr : &*same;
+	}
+
+	std::vector<PlacedCamera> CameraList::Take(const std::function<bool(const PlacedCamera&)>& which)
+	{
+		std::vector<PlacedCamera> taken, rest;
+		size_t new_selected = 0;
+		for (size_t i = 0; i < all.size(); ++i) {
+			if (i == selected)
+				new_selected = rest.size();
+			(which(all[i]) ? taken : rest).push_back(all[i]);
+		}
+		all = std::move(rest);
+		selected = new_selected < all.size() ? new_selected : 0;
+		return taken;
+	}
+
+	void CameraList::Insert(const PlacedCamera& camera)
+	{
+		all.push_back(camera);
+	}
+
+	PlacedCamera& CameraList::Add(const std::string& name, const Place& place, float fov, const FollowSettings& settings)
+	{
+		all.push_back({ NewCameraId(), name, place, fov, settings });
 		selected = all.size() - 1;
 		return all.back();
 	}
 
-	PlacedCamera& CameraList::Set(const std::string& name, const Place& place, float fov, const FollowSettings& settings)
+	PlacedCamera& CameraList::Set(const std::string& name, const Place& place, float fov, const FollowSettings& settings, const Belongs& belongs)
 	{
-		const auto same = std::find_if(all.begin(), all.end(), [&](const PlacedCamera& camera) { return SameName(camera.name, name); });
-		if (same != all.end()) {
+		if (const auto same = Find(name, belongs)) {
 			same->Put(place);
 			same->fov = fov;
 			return *same;
 		}
 		const auto old = selected;
 		const bool empty = all.empty();
-		Add(name, place, fov, settings);
+		Add(name, place, fov, settings).belongs = belongs;
 		selected = empty ? 0 : old;
 		return all.back();
 	}
@@ -115,11 +201,14 @@ namespace camera
 
 	bool CameraList::Select(const std::string& name)
 	{
-		for (size_t i = 0; i < all.size(); ++i)
-			if (SameName(all[i].name, name)) {
-				selected = i;
+		const size_t first = !all.empty() && SameName(all[selected].name, name) ? selected + 1 : 0;
+		for (size_t i = 0; i < all.size(); ++i) {
+			const auto at = (first + i) % all.size();
+			if (SameName(all[at].name, name)) {
+				selected = at;
 				return true;
 			}
+		}
 		char* end;
 		const auto number = std::strtoul(name.c_str(), &end, 10);
 		if (name.empty() || *end || number < 1 || number > all.size())

@@ -32,6 +32,7 @@ bind KP_MINUS "bxt_camera_zoom_out"
 - **On the left** are the cameras of the map. Click one to select it, or use Page Up and Page Down.
 - **On the right** are the settings of the selected camera. Drag the sliders, turn the mouse wheel over them, or use the arrow keys. The camera's picture shows the change right away.
 - **Position** locks the camera, so that it can't be moved by accident.
+- **Belongs to** chooses if the camera is for the map, or for [a demo or a folder](#cameras-for-demos-and-folders). You can change it while a demo plays.
 - **Switch view** shows the camera on the whole screen, and your own view again after that. **Hide picture** hides the camera's picture.
 - **Follows** goes from nothing to you, and then to the monster or object in the middle of your screen, if there is one. So look at it before you open the menu.
 - **Out of view** is what the camera does when it can't see its target anymore: it keeps following, stays where it is, or goes back to where it started. **Seconds until then** is how long it waits before that.
@@ -55,7 +56,7 @@ While you fly a camera, opening the menu stops it until you close the menu. The 
 | `bxt_camera_zoom_in`, `bxt_camera_zoom_out` | Zooms in and out by one step. |
 | `bxt_camera_save <name>` | Saves the selected camera's position, angles, zoom, and how it follows. Saving with the same name again replaces it. |
 | `bxt_camera_load <name>` | Gives the selected camera everything that was saved with this name. Without a name, it lists the saved cameras of the map. |
-| `bxt_camera_save_all` | Saves all cameras of the map, with the names they have in the list. |
+| `bxt_camera_save_all` | Saves all cameras of the map, with the names they have in the list, and the cameras of demos and folders. |
 | `bxt_camera_load_all` | Brings back all saved cameras of the map. Cameras with the same name are changed, and the others are added. |
 | `bxt_camera_record [name]` | [Records the camera's view](#recording-videos) to a video. Use it again to stop. |
 | `bxt_camera_status` | Prints what the camera did in the last frame. It helps to find out why something doesn't work. |
@@ -70,6 +71,7 @@ While you fly a camera, opening the menu stops it until you close the menu. The 
 | `bxt_camera_lock` | Locks the selected camera in its place. Use it again to unlock it. |
 | `bxt_camera_rename <name>` | Gives the selected camera another name. |
 | `bxt_camera_list` | Lists the cameras of the map. |
+| `bxt_camera_belongs_to <map \| demo \| folder>` | Chooses what the selected camera [belongs to](#cameras-for-demos-and-folders). |
 
 ### Following something
 
@@ -97,6 +99,7 @@ While you fly a camera, opening the menu stops it until you close the menu. The 
 | `bxt_camera_player` | `1` | Whether the camera shows you. |
 | `bxt_camera_far_entities` | `1` | Whether the camera shows entities, such as monsters and doors, outside the area you could see from your position. |
 | `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
+| `bxt_camera_default_belongs_to` | `map` | What new cameras belong to: `map`, `demo` or `folder`. Without a demo it's always the map. |
 
 ### Settings for following
 
@@ -156,8 +159,8 @@ A locked camera can't be placed somewhere else, flown, moved behind something, r
 
 Every camera can follow something else. `bxt_camera_list` shows what each one does.
 
-- **`look`** is the default. You can still fly the camera with `bxt_camera_control`, and it keeps looking at the target.
-- **`behind`** goes where the target goes. You can't control the camera then. It moves closer if there's a wall in between, but doors and other moving parts don't count as walls. Placing the camera somewhere stops it.
+- **`look`** is the default. The camera stays in its place and turns to the target.
+- **`behind`** goes where the target goes. It moves closer if there's a wall in between, but doors and other moving parts don't count as walls. Placing the camera somewhere stops it.
 - With `aim`, stand in front of a monster, look at it, and run `bxt_camera_follow aim`. While you control the camera, it's what the camera looks at.
 - If the target is gone, for example because a monster was removed, the camera stays where it was.
 - The server also sends the target when it's far away from you and the camera. In a demo, the camera can only follow what's in the demo.
@@ -173,9 +176,26 @@ With `bxt_camera_control`, you use your normal keys and mouse: the movement keys
 
 The player stands still in the meantime, and keeps ducking if they were ducking before, but monsters can still attack them. You control the player again when you load a save, change the map, or hide or remove the camera.
 
+You can also fly a camera that follows something. It doesn't follow while you fly it, so you can look around freely.
+
+- With `behind`, it goes back behind the target when you stop.
+- With `look`, it stays where you flew it, and looks at the target again.
+
+## Cameras for demos and folders
+
+A camera normally belongs to the map, and is there whenever you play that map. While a demo plays, you can also give it to the demo, or to the folder that the demo is in:
+
+- A camera of a **demo** is only there while that demo plays.
+- A camera of a **folder** is there for every demo in that folder, and in the folders inside it. For demos that aren't in a folder, it's there for all demos.
+
+Choose it with **Belongs to** in the menu or with `bxt_camera_belongs_to`, and then save it with **Save all** or `bxt_camera_save_all`. After that, the camera appears when the demo starts, and goes away when it ends. The cameras of the map stay in the list next to it. When the demo starts, a camera of the demo is selected, or one of the folder if there's none.
+
+- A camera that stands somewhere only appears on the map where you placed it. One that moves behind you is there on every map of the demo.
+- Demos are remembered by their folder and name. If you rename or move a demo, its cameras don't appear anymore, until you change the name in `cameras.txt`.
+
 ## Saved cameras
 
-The saved cameras are in `cameras.txt` in the plugin's folder, one on each line, so you can also edit, delete and share them. Lines from older versions still work. The plugin makes the file when you save the first one. `bxt_camera_save_all` and `bxt_camera_load_all` are for all cameras of a map at once. Every map has its own names, so you can use the same name on many maps.
+The saved cameras are in `cameras.txt` in the plugin's folder, one on each line, so you can also edit, delete and share them. Lines from older versions still work. The plugin makes the file when you save the first one. `bxt_camera_save_all` and `bxt_camera_load_all` are for all cameras of a map at once. Every map has its own names, so you can use the same name on many maps. Demos and folders have their own names too, and their cameras end with `demo "folder/name"` or `folder "folder"` in the file.
 
 ## Recording videos
 

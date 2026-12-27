@@ -97,7 +97,10 @@ namespace camera
 		void AddCamera(CameraList& list, const std::string& name, const Place& place)
 		{
 			UpdateSettings();
-			list.Add(name, place, Number(cvars.fov, MIN_FOV, MAX_FOV), DefaultSettings());
+			auto& camera = list.Add(name, place, Number(cvars.fov, MIN_FOV, MAX_FOV), DefaultSettings());
+			const auto to = LowerText(cvars.default_belongs);
+			camera.belongs = BelongsNow(to == "demo" ? Belongs::To::DEMO : to == "folder" ? Belongs::To::FOLDER : Belongs::To::MAP);
+			camera.map = Map();
 			UpdateSettings();
 		}
 
@@ -193,6 +196,8 @@ namespace camera
 				text += "\n" + std::to_string(++number) + ". " + camera.name + place + (&camera == list.Selected() ? " (selected)" : "");
 				const auto follow = FollowText(camera.follow);
 				text += (follow.empty() ? "" : ", " + follow) + (camera.locked ? ", locked" : "");
+				if (camera.belongs.to != Belongs::To::MAP)
+					text += ", belongs to " + BelongsText(camera.belongs);
 			}
 			Print(text);
 		}
@@ -244,15 +249,17 @@ namespace camera
 			ChangeSpeed(-1);
 		}
 
-		SavedCamera ToSaved(const std::string& name, const PlacedCamera& camera)
+		SavedCamera ToSaved(const std::string& name, const PlacedCamera& camera, bool used = true)
 		{
-			const auto& place = camera.OwnPlace();
-			SavedCamera result{ Map(), name, { place.origin.x, place.origin.y, place.origin.z, place.angles.x, place.angles.y, camera.fov } };
+			const bool here = used && !(camera.away && camera.Travels());
+			const auto& place = here ? camera.OwnPlace() : camera.own;
+			SavedCamera result{ here ? Map() : camera.map, name, { place.origin.x, place.origin.y, place.origin.z, place.angles.x, place.angles.y, camera.fov } };
 			for (const auto& setting : follow_settings)
 				result.settings[setting.name] = camera.settings.*setting.value;
 			if (camera.locked)
 				result.settings["locked"] = 1;
 			result.follow = camera.follow;
+			result.belongs = camera.belongs;
 			return result;
 		}
 
@@ -285,7 +292,8 @@ namespace camera
 		{
 			std::string names;
 			for (const auto& camera : all)
-				names += (names.empty() ? "" : ", ") + camera.name;
+				names += (names.empty() ? "" : ", ") + camera.name
+					+ (camera.belongs.to == Belongs::To::MAP ? "" : " (" + BelongsText(camera.belongs) + ")");
 			return names;
 		}
 
@@ -304,8 +312,20 @@ namespace camera
 			const auto placed = FindCamera();
 			if (!placed)
 				return;
-			const bool ok = saved->Save({ ToSaved(name, *placed) });
-			Print(ok ? "Saved the camera \"" + name + "\" for " + Map() + "." : NotSaved());
+			const auto camera = ToSaved(name, *placed);
+			const bool ok = saved->Save({ camera });
+			if (ok && SameName(name, placed->name) && camera.belongs.to != Belongs::To::MAP && !placed->saved_as)
+				placed->saved_as = camera.Key();
+			Print(ok ? "Saved the camera \"" + name + "\" for " + (camera.belongs.to == Belongs::To::MAP ? Map() : BelongsText(camera.belongs)) + "."
+				: NotSaved());
+		}
+
+		// Whether a camera from the file can be used here.
+		bool IsForHere(const SavedCamera& camera)
+		{
+			const auto& follow = camera.follow;
+			const bool travels = camera.belongs.to != Belongs::To::MAP && follow && follow->mode == Follow::Mode::BEHIND && follow->entity == 0;
+			return camera.belongs.Fits(CurrentDemo()) && (travels || SameName(camera.map, Map()));
 		}
 
 		void BXT_CALL LoadCommand(bxt_plugin*, int argc, const char* const* argv, void*)
@@ -318,8 +338,8 @@ namespace camera
 			std::string names, other_maps;
 			for (const auto& camera : saved->All()) {
 				const bool same_name = SameName(camera.name, name);
-				if (!SameName(camera.map, map)) {
-					if (same_name)
+				if (!IsForHere(camera)) {
+					if (same_name && camera.belongs.to == Belongs::To::MAP)
 						other_maps += (other_maps.empty() ? "" : ", ") + camera.map;
 					continue;
 				}
@@ -351,7 +371,10 @@ namespace camera
 		if (!enabled)
 			return;
 		enabled = false;
-		if (const auto placed = Selected())
+		const auto placed = Selected();
+		if (placed && placed->follow.mode == Follow::Mode::BEHIND)
+			Print("You control the player again, and the camera " + FollowText(placed->follow) + " again.");
+		else if (placed)
 			PrintPlace("You control the player again.", placed->place);
 		else
 			Print("You control the player again.");
@@ -372,10 +395,6 @@ namespace camera
 		}
 		if (!FindCamera() || IsLocked(Selected()))
 			return;
-		if (Selected()->follow.mode == Follow::Mode::BEHIND) {
-			Print("This camera " + FollowText(Selected()->follow) + ", so you can't control it. bxt_camera_follow off stops that.");
-			return;
-		}
 		if (!Enabled(cvars.show)) {
 			Print("The camera's view is hidden, bxt_camera 1 shows it.");
 			return;
@@ -386,8 +405,8 @@ namespace camera
 		}
 		control::enabled = true;
 		control::mouse = control::Mouse::UNKNOWN;
-		Print("You control the camera. Move and look around like the player, jump goes up and duck goes down. "
-			"Run bxt_camera_control again to stop.");
+		Print(std::string("You control the camera. Move and look around like the player, jump goes up and duck goes down. "
+			"Run bxt_camera_control again to stop.") + (Selected()->follow.mode == Follow::Mode::OFF ? "" : " Then the camera follows again."));
 	}
 
 	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*)
@@ -489,7 +508,13 @@ namespace camera
 		if (!FindCamera() || IsLocked(Selected()))
 			return;
 		control::Stop();
+		const auto old = *Selected();
 		cameras[Map()].RemoveSelected();
+		if (old.saved_as) {
+			removed_cameras.push_back(*old.saved_as);
+			Print("Removed the camera \"" + old.name + "\". It's still in the file for " + BelongsText(old.saved_as->belongs)
+				+ ", and bxt_camera_save_all removes it there too.");
+		}
 		glide.Stop();
 		UpdateSettings();
 		selected_at = Now();
@@ -497,12 +522,35 @@ namespace camera
 
 	void BXT_CALL SaveAllCommand(bxt_plugin*, int, const char* const*, void*)
 	{
-		if (!FindCamera())
+		// Also what demos had before, so that nothing gets lost.
+		if (unused_cameras.empty() && removed_cameras.empty() && !FindCamera())
 			return;
+		UpdateSettings();
 		std::vector<SavedCamera> all;
-		for (const auto& camera : cameras[Map()].All())
-			all.push_back(ToSaved(camera.name, camera));
-		Print(saved->Save(all) ? "Saved all cameras of " + Map() + ": " + Names(all) : NotSaved());
+		auto removed = removed_cameras;
+		auto& list = cameras[Map()];
+		const auto each = [&](const auto& what) {
+			for (size_t i = 0; i < list.All().size(); ++i)
+				what(list.At(i), true);
+			for (auto& camera : unused_cameras)
+				what(camera, false);
+		};
+		each([&](PlacedCamera& camera, bool used) {
+			all.push_back(ToSaved(camera.name, camera, used));
+			if (camera.saved_as && !(*camera.saved_as == all.back().Key()))
+				removed.push_back(*camera.saved_as);
+		});
+		if (!saved->Save(all, removed)) {
+			Print(NotSaved());
+			return;
+		}
+		removed_cameras.clear();
+		size_t number = 0;
+		each([&](PlacedCamera& camera, bool) {
+			const auto key = all[number++].Key();
+			camera.saved_as = camera.belongs.to == Belongs::To::MAP ? std::nullopt : std::make_optional(key);
+		});
+		Print(all.empty() ? "The removed cameras aren't in the file anymore." : "Saved all cameras of " + Map() + ": " + Names(all));
 	}
 
 	void BXT_CALL LoadAllCommand(bxt_plugin*, int, const char* const*, void*)
@@ -511,7 +559,7 @@ namespace camera
 		if (map.empty())
 			return;
 		auto all = saved->All();
-		all.erase(std::remove_if(all.begin(), all.end(), [&](const SavedCamera& camera) { return !SameName(camera.map, map); }), all.end());
+		all.erase(std::remove_if(all.begin(), all.end(), [&](const SavedCamera& camera) { return !IsForHere(camera); }), all.end());
 		if (all.empty()) {
 			Print("There are no saved cameras for " + map + ".");
 			return;
@@ -522,14 +570,21 @@ namespace camera
 		bool any_locked = false;
 		for (const auto& camera : all) {
 			const auto loaded = FromSaved(camera);
-			const auto same = std::find_if(list.All().begin(), list.All().end(), [&](const PlacedCamera& old) {
-				return old.locked && SameName(old.name, camera.name);
-			});
-			if (same != list.All().end()) {
+			const auto same = list.Find(camera.name, camera.belongs);
+			if (same && same->locked) {
 				any_locked = true;
 				continue;
 			}
-			ApplySettings(camera, list.Set(camera.name, loaded.place, loaded.fov, DefaultSettings()));
+			auto& placed = list.Set(camera.name, loaded.place, loaded.fov, DefaultSettings(), camera.belongs);
+			ApplySettings(camera, placed);
+			if (camera.belongs.to == Belongs::To::MAP)
+				continue;
+			const auto key = camera.Key();
+			placed.map = camera.map;
+			placed.own = loaded.place;
+			placed.away = !SameName(camera.map, map);
+			placed.saved_as = key;
+			removed_cameras.erase(std::remove(removed_cameras.begin(), removed_cameras.end(), key), removed_cameras.end());
 		}
 		ShowSettings();
 		glide.Stop();
@@ -583,13 +638,57 @@ namespace camera
 			}
 			follow.model = target.model;
 		}
-		// It waits where it is now.
-		placed->state = PlacedCamera::State::NEW;
-		placed->follow = follow;
+		placed->SetFollow(follow);
 		follower.Reset();
 		if (shown)
 			glide.Start(*shown, Number(cvars.select_time, 0, 60));
 		Print("The camera " + FollowText(follow) + ".");
+	}
+
+	PlacedCamera FromFile(const SavedCamera& camera)
+	{
+		const auto loaded = FromSaved(camera);
+		PlacedCamera placed{ NewCameraId(), camera.name, loaded.place, loaded.fov, DefaultSettings() };
+		ApplySettings(camera, placed);
+		placed.belongs = camera.belongs;
+		placed.map = camera.map;
+		placed.own = loaded.place;
+		placed.saved_as = camera.Key();
+		return placed;
+	}
+
+	void SelectCamera(int number)
+	{
+		const auto old = Selected();
+		if (!old)
+			return;
+		const int old_id = old->id;
+		cameras[Map()].SelectAt(number);
+		if (Selected()->id != old_id)
+			ShowSelected();
+	}
+
+	void BXT_CALL BelongsCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+	{
+		const auto placed = FindCamera();
+		if (!placed)
+			return;
+		const std::string to = argc == 1 ? argv[0] : "";
+		if (to != "map" && to != "demo" && to != "folder") {
+			Print("Usage: bxt_camera_belongs_to <map | demo | folder>\nThis camera belongs to " + BelongsText(placed->belongs) + ".");
+			return;
+		}
+		if (to != "map" && CurrentDemo().empty()) {
+			Print("This only works while a demo plays.");
+			return;
+		}
+		placed->belongs = BelongsNow(to == "demo" ? Belongs::To::DEMO : to == "folder" ? Belongs::To::FOLDER : Belongs::To::MAP);
+		if (!placed->away || to == "map")
+			placed->map = Map();
+		if (to == "map")
+			placed->away = false;
+		Print("The camera \"" + placed->name + "\" belongs to " + BelongsText(placed->belongs) + " now."
+			+ (to == "map" ? "" : " Save all cameras to have it there the next time."));
 	}
 
 	std::vector<Command> CameraCommands()
@@ -606,6 +705,7 @@ namespace camera
 			{ "bxt_camera_rename", RenameCommand },
 			{ "bxt_camera_list", ListCommand },
 			{ "bxt_camera_follow", FollowCommand },
+			{ "bxt_camera_belongs_to", BelongsCommand },
 			{ "bxt_camera_speed_up", SpeedUpCommand },
 			{ "bxt_camera_speed_down", SpeedDownCommand },
 			{ "bxt_camera_switch", SwitchCommand },

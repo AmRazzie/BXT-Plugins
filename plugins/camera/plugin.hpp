@@ -57,6 +57,7 @@ namespace camera
 		bxt_cvar* follow_wait;
 		bxt_cvar* follow_stop;
 		bxt_cvar* follow_stop_time;
+		bxt_cvar* default_belongs;
 		bxt_cvar* default_distance;
 		bxt_cvar* default_height;
 		bxt_cvar* default_smooth;

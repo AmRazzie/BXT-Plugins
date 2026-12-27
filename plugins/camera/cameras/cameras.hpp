@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +44,25 @@ namespace camera
 		float stop_time = 1; // In seconds.
 	};
 
+	// Where a camera is used. The ones of a demo or a folder of demos are only there while such a demo plays.
+	struct Belongs
+	{
+		enum class To { MAP, DEMO, FOLDER } to = To::MAP;
+		std::string owner; // The name of the demo or the folder, which is empty for the one with all demos.
+
+		// The name of the demo is empty if none plays.
+		bool Fits(const std::string& demo) const;
+	};
+
+	// Which one a camera is in the file.
+	struct CameraKey
+	{
+		Belongs belongs;
+		std::string map, name;
+
+		bool operator==(const CameraKey& other) const;
+	};
+
 	struct PlacedCamera
 	{
 		int id; // Not used by any other camera, also on other maps.
@@ -58,6 +79,25 @@ namespace camera
 		bool locked = false;
 		Place home = {}; // Where it was locked.
 
+		// The player flies it now, or did that until the last frame. A camera that moves behind something goes back after
+		// that, and this is where it was before.
+		bool flown = false;
+		Place behind = {};
+
+		Belongs belongs = {};
+		// For the ones of demos and folders: their map, where they are on that map while they aren't used or are on another
+		// one, and which one they are in the file.
+		std::string map;
+		Place own = {};
+		bool away = false; // On another map than its own.
+		std::optional<CameraKey> saved_as = {};
+
+		// Whether it's used on all maps of a demo.
+		bool Travels() const;
+		// Follows this from now on.
+		void SetFollow(const Follow& new_follow);
+		// The player doesn't fly it anymore.
+		void Land();
 		// It stays there.
 		void Put(const Place& new_place);
 		void Lock();
@@ -73,10 +113,13 @@ namespace camera
 	};
 
 	// The cameras of a map. If there are any, one of them is always selected.
+	int NewCameraId();
+
 	class CameraList
 	{
 	public:
 		const std::vector<PlacedCamera>& All() const { return all; }
+		PlacedCamera& At(size_t number) { return all[number]; }
 		PlacedCamera* Selected() { return all.empty() ? nullptr : &all[selected]; }
 
 		// The first number that isn't the name of a camera.
@@ -85,10 +128,18 @@ namespace camera
 		// Also selects it. Another one can't have the same name.
 		PlacedCamera& Add(const std::string& name, const Place& place, float fov, const FollowSettings& settings = {});
 		// Moves the camera with this name, or adds one with these settings to the end. The selected one stays the same.
-		PlacedCamera& Set(const std::string& name, const Place& place, float fov, const FollowSettings& settings = {});
+		PlacedCamera& Set(const std::string& name, const Place& place, float fov, const FollowSettings& settings = {}, const Belongs& belongs = {});
+		// The ones of a demo can have the same names as the ones of the map.
+		PlacedCamera* Find(const std::string& name, const Belongs& belongs);
+		// Takes cameras out of the list. The selected one stays the same if it's still there.
+		std::vector<PlacedCamera> Take(const std::function<bool(const PlacedCamera&)>& which);
+		// To the end, without selecting it.
+		void Insert(const PlacedCamera& camera);
+		void SelectAt(size_t number) { selected = number < all.size() ? number : selected; }
 		// The selected one. Returns false if another camera has this name.
 		bool Rename(const std::string& name);
 		// By the name, or otherwise by the number in the list, which starts with 1. Returns false if there's no such camera.
+		// If the selected one already has this name, it's the next one with it.
 		bool Select(const std::string& name);
 		// Selects the next one or the one before, and continues at the other end.
 		void Step(int direction);

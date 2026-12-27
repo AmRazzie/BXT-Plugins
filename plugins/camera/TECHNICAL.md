@@ -42,6 +42,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`follow.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/follow.cpp) | Turns and moves a camera with a target. |
 | [`view.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/view.cpp) | Draws the camera's view in the game. |
 | [`moving.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/moving.cpp) | Moves the cameras that follow something. |
+| [`belongs.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/belongs.cpp) | Brings the cameras of a demo or a folder when it plays, and puts them away after. |
 | [`control.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/control.cpp) | Flying the camera with the player's keys and mouse. |
 | [`commands.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/commands.cpp), [`camera_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/camera_page.cpp) | The commands for cameras, and their tab in the menu. |
 | [`saved.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/saved.cpp) | Reads and writes `cameras.txt`. |

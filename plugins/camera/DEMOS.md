@@ -1,6 +1,6 @@
 # Demos
 
-This page is about playing and recording demos with the [camera plugin](README.md). You don't need a camera for this. If you placed [some](CAMERAS.md), they work while a demo plays, and you can place, control and record them.
+This page is about playing and recording demos with the [camera plugin](README.md). You don't need a camera for this. If you placed [some](CAMERAS.md), they work while a demo plays, and you can place, control and record them. A camera can also [belong to a demo or a folder](CAMERAS.md#cameras-for-demos-and-folders), and then appears when you play it.
 
 - [The tab for demos](#the-tab-for-demos)
 - [Commands](#commands)

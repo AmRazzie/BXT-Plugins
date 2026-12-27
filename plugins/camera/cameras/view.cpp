@@ -274,8 +274,6 @@ namespace camera
 		}
 
 		// Then the keys and the mouse don't do anything.
-		if (placed->follow.mode == Follow::Mode::BEHIND)
-			control::Stop();
 
 		CameraView settings;
 		settings.corner = show;

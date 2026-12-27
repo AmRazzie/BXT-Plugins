@@ -18,6 +18,9 @@ namespace camera
 		// These came later, so they can be missing.
 		std::map<std::string, double> settings;
 		std::optional<Follow> follow;
+		Belongs belongs;
+
+		CameraKey Key() const { return { belongs, map, name }; }
 	};
 
 	// The cameras are lines in a text file, which can also be edited. It's read again every time, so changes to it work
@@ -31,8 +34,8 @@ namespace camera
 		static bool ValidName(const std::string& name);
 
 		std::vector<SavedCamera> All() const;
-		// Replaces cameras with the same map and name. Returns false if the file couldn't be written.
-		bool Save(const std::vector<SavedCamera>& cameras) const;
+		// Replaces the ones with the same key, after removing others. Returns false if the file couldn't be written.
+		bool Save(const std::vector<SavedCamera>& cameras, const std::vector<CameraKey>& removed = {}) const;
 
 	private:
 		std::vector<std::string> Lines() const;

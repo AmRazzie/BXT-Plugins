@@ -45,14 +45,17 @@ namespace camera
 		bool StartsFollowing(PlacedCamera& camera, const Target& target)
 		{
 			using State = PlacedCamera::State;
-			if (camera.state == State::FOLLOWS) {
-				if (control::enabled)
-					camera.start.origin = camera.place.origin;
+			if (camera.state == State::FOLLOWS)
 				return true;
+			// Its place is on another map, so it starts where it would be, and can't wait there.
+			if (camera.state == State::NEW && camera.away) {
+				camera.place.origin = target.center;
+				camera.place.origin.z += camera.settings.height;
+				camera.place.angles = { std::atan2(camera.settings.height, std::max(camera.settings.distance, 1.0f)) * 57.29578f, target.yaw, 0 };
 			}
-			if (camera.state == State::NEW || control::enabled)
+			if (camera.state == State::NEW)
 				camera.start = camera.place;
-			if (camera.settings.wait == 0 && (camera.state == State::NEW || camera.settings.stop == FollowSettings::KEEP)) {
+			if ((camera.settings.wait == 0 || (camera.away && camera.state == State::NEW)) && (camera.state == State::NEW || camera.settings.stop == FollowSettings::KEEP)) {
 				camera.state = State::FOLLOWS;
 			} else if (Sees(camera, target)) {
 				camera.state = State::FOLLOWS;
@@ -76,9 +79,25 @@ namespace camera
 		if (!placed)
 			return;
 		UpdateSettings();
+		if (placed->away && !placed->Travels()) {
+			placed->away = false;
+			placed->map = Map();
+		}
 
 		auto& follow = placed->follow;
-		if (follow.mode != Follow::Mode::OFF) {
+		static int last_camera = 0;
+		const bool same_camera = std::exchange(last_camera, placed->id) == placed->id;
+		const bool follows = follow.mode != Follow::Mode::OFF;
+		if (follows && placed->flown && !control::enabled) {
+			placed->Land();
+			follower.Reset();
+			if (shown && same_camera)
+				glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
+		}
+		if (follows && control::enabled) {
+			placed->flown = true;
+			follower_camera = 0;
+		} else if (follow.mode != Follow::Mode::OFF) {
 			if (follow.entity == 0 || last_visible.count(follow.entity))
 				follow.found = true;
 			if (std::exchange(follower_camera, placed->id) != placed->id)
@@ -93,6 +112,7 @@ namespace camera
 			const bool turns_back = placed->settings.stop == FollowSettings::RETURN;
 			if (placed->Watch(found && Sees(*placed, target), passed) && turns_back && shown)
 				glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
+			placed->behind = placed->place;
 		} else {
 			follower_camera = 0;
 		}

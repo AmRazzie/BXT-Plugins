@@ -86,6 +86,7 @@ namespace camera
 			view->ForgetEntities();
 			shown.reset();
 			follower.Reset();
+			UpdateBelongs();
 			for (auto& map : cameras)
 				map.second.RestartAll();
 			visible.clear();
@@ -198,6 +199,7 @@ namespace camera
 				&& cvar(cvars.follow_wait, "bxt_camera_follow_wait", "0")
 				&& cvar(cvars.follow_stop, "bxt_camera_follow_stop", "0")
 				&& cvar(cvars.follow_stop_time, "bxt_camera_follow_stop_time", "1")
+				&& cvar(cvars.default_belongs, "bxt_camera_default_belongs_to", "map")
 				&& cvar(cvars.default_distance, "bxt_camera_default_distance", "150")
 				&& cvar(cvars.default_height, "bxt_camera_default_height", "40")
 				&& cvar(cvars.default_smooth, "bxt_camera_default_smooth", "0.2")
@@ -251,6 +253,7 @@ namespace camera
 		{
 			// For when the plugin is loaded in the middle of the game.
 			HookClient();
+			UpdateBelongs();
 			UpdateMenu();
 			demo::UpdateRecording();
 			if (Enabled(cvars.record_sound)) {

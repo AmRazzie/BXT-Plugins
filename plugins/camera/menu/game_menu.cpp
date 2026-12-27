@@ -42,8 +42,7 @@ namespace camera
 
 			void Select(int camera) override
 			{
-				const auto name = cameras[Map()].All()[camera].name;
-				RunCommand(SelectCommand, { name.c_str() });
+				SelectCamera(camera);
 			}
 
 			std::vector<Setting> Settings(MenuTab tab, MenuPage page) override

@@ -2,6 +2,7 @@
 
 #include "pages.hpp"
 
+#include <cctype>
 #include <utility>
 
 #include "game_menu.hpp"
@@ -35,7 +36,9 @@ namespace camera
 			follow_mode = value ? Follow::Mode::BEHIND : Follow::Mode::LOOK;
 			if (placed && placed->follow.mode != Follow::Mode::OFF) {
 				placed->Restart();
-				placed->follow.mode = follow_mode;
+				auto follow = placed->follow;
+				follow.mode = follow_mode;
+				placed->SetFollow(follow);
 				follower.Reset();
 			}
 			return "";
@@ -46,6 +49,16 @@ namespace camera
 		{
 			const auto start = model.rfind('/') + 1, end = model.rfind(".mdl");
 			return end == std::string::npos ? model : model.substr(start, end - start);
+		}
+
+		const std::vector<std::string> BELONGS = { "map", "demo", "folder" };
+
+		Row BelongsRow(const Belongs& belongs)
+		{
+			const auto folder = belongs.to == Belongs::To::FOLDER ? belongs : BelongsNow(Belongs::To::FOLDER);
+			const auto text = folder.to == Belongs::To::FOLDER ? BelongsText(folder) : "the folder";
+			return { "Belongs to", nullptr, 0, 0, 1, { "The map", "The demo", char(std::toupper(text[0])) + text.substr(1) },
+				static_cast<int>(belongs.to), [](int value) { return RunCommand(BelongsCommand, { BELONGS[value].c_str() }); } };
 		}
 
 		Row StopRow(const char* name, bxt_cvar* cvar)
@@ -83,6 +96,7 @@ namespace camera
 				return {
 					{ "Field of view", cvars.fov, MIN_FOV, MAX_FOV, 1 },
 					{ "Position", nullptr, 0, 0, 1, { "Free", "Locked" }, placed->locked, [](int) { return RunCommand(LockCommand); } },
+					BelongsRow(placed->belongs),
 					{ "Follows", nullptr, 0, 0, 1, targets, !follows ? 0 : follow.entity ? 2 : 1, SetFollow },
 					{ "How", nullptr, 0, 0, 1, { "Looks at it", "Moves behind it" }, follow_mode == Follow::Mode::BEHIND, SetFollowMode },
 					{ "Distance", cvars.follow_distance, 0, 1000, 5 },
@@ -111,6 +125,11 @@ namespace camera
 					Switch("Show yourself", cvars.player),
 					{ "Flying speed", cvars.speed, MIN_SPEED, 10, 0.1f },
 					{ "Glide seconds", cvars.select_time, 0, 10, 0.25f },
+					{ "New cameras are for", cvars.default_belongs, 0, 0, 1, { "The map", "The demo", "The folder" },
+						static_cast<int>(std::find(BELONGS.begin(), BELONGS.end(), LowerText(cvars.default_belongs)) - BELONGS.begin()) % 3, [](int value) {
+							api->cvar_set(plugin, cvars.default_belongs, BELONGS[value].c_str());
+							return std::string();
+						} },
 					{ "Default distance", cvars.default_distance, 0, 1000, 5 },
 					{ "Default height", cvars.default_height, -200, 400, 5 },
 					{ "Default smoothness", cvars.default_smooth, 0, 2, 0.05f },
@@ -134,6 +153,8 @@ namespace camera
 					return true;
 				case MenuAction::RECORD:
 					return Selected() || recording->Active();
+				case MenuAction::SAVE_ALL:
+					return Selected() || !unused_cameras.empty() || !removed_cameras.empty();
 				default:
 					return Selected() != nullptr;
 				}

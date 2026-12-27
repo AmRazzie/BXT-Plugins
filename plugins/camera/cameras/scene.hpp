@@ -20,6 +20,20 @@ namespace camera
 	// The same, but it tells the player if there's none.
 	PlacedCamera* FindCamera();
 
+	// The demo that plays now, or an empty text.
+	std::string CurrentDemo();
+	std::string BelongsText(const Belongs& belongs); // Such as "the demo runs/run_1".
+	// What this means for the demo that plays now. Without one, everything belongs to the map.
+	Belongs BelongsNow(Belongs::To to);
+	// Gives the lists the cameras of the demo and its folders, and takes the ones of others away. Called in every frame.
+	void UpdateBelongs();
+	// These aren't in a list now, because their demo doesn't play or is on another map.
+	extern std::vector<PlacedCamera> unused_cameras;
+	// The player removed these, but they are still in the file.
+	extern std::vector<CameraKey> removed_cameras;
+	PlacedCamera FromFile(const SavedCamera& camera);
+	void SelectCamera(int number); // In the list of this map, from 0.
+
 	extern bool whole_screen; // The camera's picture covers the player's view.
 	extern double selected_at; // For showing the name of the camera.
 
@@ -137,6 +151,7 @@ namespace camera
 	void BXT_CALL ControlCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL FollowCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	void BXT_CALL BelongsCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL SaveAllCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL LoadAllCommand(bxt_plugin*, int, const char* const*, void*);
 
