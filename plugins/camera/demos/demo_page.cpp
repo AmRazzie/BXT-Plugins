@@ -129,7 +129,6 @@ namespace camera
 					Switch("Sounds in new levels", cvars.demo_reset_sounds, "Continue", "Start again"),
 					Switch("Record the whole level", cvars.demo_everything),
 					{ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 },
-					MenuPositionRow(),
 				};
 			}
 

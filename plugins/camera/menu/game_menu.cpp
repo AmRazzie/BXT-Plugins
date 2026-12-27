@@ -18,7 +18,7 @@ namespace camera
 	namespace
 	{
 		// For each tab.
-		const char* const OPEN_COMMANDS[TAB_COUNT] = { "bxt_camera_menu", "bxt_camera_path_menu", "bxt_camera_demo_menu" };
+		const char* const OPEN_COMMANDS[TAB_COUNT] = { "bxt_camera_menu", "bxt_camera_path_menu", "bxt_camera_demo_menu", "bxt_camera_options_menu" };
 		int opened_with = 0; // The key that opened the menu.
 		std::string new_open_keys[TAB_COUNT]; // Chosen in the menu for that.
 
@@ -218,8 +218,30 @@ namespace camera
 
 			static std::vector<Row> Rows(MenuTab tab, MenuPage page)
 			{
-				return page == MenuPage::OPTIONS ? Part(tab).Options() : page == MenuPage::KINDS ? Part(tab).Kinds()
-					: page == MenuPage::AUTO ? Part(tab).Auto() : Part(tab).Main();
+				switch (page) {
+				case MenuPage::MAIN: return Part(tab).Main();
+				case MenuPage::KINDS: return CameraPart().Kinds();
+				case MenuPage::AUTO: return CameraPart().Auto();
+				case MenuPage::CAMERA_OPTIONS: return CameraPart().Options();
+				case MenuPage::NEW_CAMERA_OPTIONS: return CameraPart().Defaults();
+				case MenuPage::PATH_OPTIONS: return PathPart().Options();
+				case MenuPage::DEMO_OPTIONS: return DemoPart().Options();
+				case MenuPage::MENU_OPTIONS: return MenuOptions();
+				default: return {};
+				}
+			}
+
+			static std::vector<Row> MenuOptions()
+			{
+				const bool moved = !camera::Text(cvars.menu_position).empty();
+				Row position{ "Position", nullptr, 0, 0, 1, { "Automatic", "Yours" }, moved, [](int value) {
+					api->cvar_set(plugin, cvars.menu_position, "");
+					return std::string(value ? "Drag the top of the menu to move it." : "");
+				} };
+				position.help = "Automatic is next to the camera's picture. Drag the top of the menu to move it.";
+				Row speed{ "Pointer speed", cvars.menu_speed, 0.1f, 5, 0.1f };
+				speed.help = "How fast the mouse moves the pointer in the menu.";
+				return { position, speed };
 			}
 		};
 
@@ -290,15 +312,6 @@ namespace camera
 		} };
 	}
 
-	Row MenuPositionRow()
-	{
-		const bool moved = !Text(cvars.menu_position).empty();
-		return { "Menu position", nullptr, 0, 0, 1, { "Automatic", "Yours" }, moved, [](int value) {
-			api->cvar_set(plugin, cvars.menu_position, "");
-			return std::string(value ? "Drag the top of the menu to move it." : "");
-		} };
-	}
-
 	bool MenuOpen()
 	{
 		return menu.IsOpen();
@@ -306,7 +319,7 @@ namespace camera
 
 	bool MenuShowsCameras()
 	{
-		return menu.IsOpen() && menu.Tab() != MenuTab::DEMOS;
+		return menu.IsOpen() && (menu.Tab() == MenuTab::CAMERAS || menu.Tab() == MenuTab::PATH);
 	}
 
 	bool MenuBusy()
@@ -407,7 +420,7 @@ namespace camera
 				return !name.empty() && (name == new_open_keys[static_cast<int>(tab)] || SameName(name, menu_actions.OpenKey(tab)));
 			};
 			// The key for another tab shows it first.
-			const bool other = opens(MenuTab::PATH) || opens(MenuTab::DEMOS);
+			const bool other = opens(MenuTab::PATH) || opens(MenuTab::DEMOS) || opens(MenuTab::OPTIONS);
 			Give(key, opens(MenuTab::CAMERAS) || (other ? opens(menu.Tab()) : key == opened_with));
 			return true;
 		}
@@ -473,9 +486,9 @@ namespace camera
 
 			void RunInGame(MenuAction action)
 			{
-				const bool needs_menu = action == MenuAction::ADD || action == MenuAction::AUTO || action == MenuAction::RENAME || action == MenuAction::PAGE;
+				const bool needs_menu = action == MenuAction::ADD || action == MenuAction::AUTO || action == MenuAction::RENAME || action == MenuAction::OPTIONS;
 				std::string text;
-				if (action != MenuAction::PAGE && action != MenuAction::AUTO && !menu_actions.Enabled(action)) {
+				if (action != MenuAction::OPTIONS && action != MenuAction::AUTO && !menu_actions.Enabled(action)) {
 					text = Selected() ? "The path of this camera needs more points for that." : "There's no camera on this map.";
 				} else if (needs_menu) {
 					if (OpenMenu())
@@ -542,6 +555,11 @@ namespace camera
 	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*)
 	{
 		OpenTab(MenuTab::DEMOS);
+	}
+
+	void BXT_CALL OptionsMenuCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		OpenTab(MenuTab::OPTIONS);
 	}
 
 	void DrawMenu(const bxt_screen& screen, const Area& picture)

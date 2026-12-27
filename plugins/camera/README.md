@@ -50,20 +50,26 @@ bind F8 "bxt_camera_menu"
 
 ## The menu
 
-The menu has the tabs **Cameras**, **Path** and **Demos**. Click a tab or press Tab to change it. Each tab has its own buttons, options and keys, and what they do is on the pages for [cameras](CAMERAS.md#the-tab-for-cameras), [paths](CAMERAS.md#the-tab-for-paths) and [demos](DEMOS.md#the-tab-for-demos).
+The menu has the tabs **Cameras**, **Path**, **Demos** and **Options**. Click a tab or press Tab to change it. What the first three do is on the pages for [cameras](CAMERAS.md#the-tab-for-cameras), [paths](CAMERAS.md#the-tab-for-paths) and [demos](DEMOS.md#the-tab-for-demos).
 
 | Command | What it does |
 | --- | --- |
 | `bxt_camera_menu` | Opens and closes the menu, on the tab that was open the last time. |
-| `bxt_camera_path_menu`, `bxt_camera_demo_menu` | Opens and closes the menu on the tab for paths or for demos. If another tab is open, it changes the tab. |
+| `bxt_camera_path_menu`, `bxt_camera_demo_menu`, `bxt_camera_options_menu` | Opens and closes the menu on the tab for paths, demos or options. If another tab is open, it changes the tab. |
 
 These need a key, because the menu doesn't work while the console is open.
 
 - Use the mouse, or the keys that are written on the buttons. The same key or Esc closes the menu. The game goes on behind it.
 - Drag the bar at the side of a list to go through it quickly, or use the mouse wheel.
-- Drag the top of the menu to move it, and it stays there. **Menu position** in the options puts it back next to the camera's picture.
-- **Options** has the settings of the tab. Click it again for the keys.
-- To change a key, click its row and press the new key. If another button has that key, the two are swapped. A button that's on more than one tab has the same key everywhere. The last rows are for the key that opens the menu, and for bringing back the normal keys.
+- Drag the top of the menu to move it, and it stays there. **Position** on the page **Menu** of the options puts it back next to the camera's picture.
+- The upper buttons are for the open tab. The ones below the line are the same on every tab:
+  - **Fly it** lets you fly the selected camera, **Next camera** selects the next one, and **Record video** [records what it sees](CAMERAS.md#recording-videos).
+  - **Switch view** shows the camera on the whole screen, and your own view again after that.
+  - **Pause**, **Back** and **Forward** are for the demo that plays.
+  - **Hide HUD** hides [the HUD](#hiding-the-hud).
+- **Options** has a list of pages on the left. The key O opens it from every tab, and goes back again.
+- The page **Keys** in the options has the keys of all buttons.
+- To change a key, click its row and press the new key. If another button has that key, the two are swapped. A button that's on more than one tab has the same key everywhere. The first rows are for the keys that open the menu, and the last one brings back the normal keys.
 - To remove a key, click its row and hold Esc for a moment. A short press on Esc keeps the key.
 - **These keys work**, in the first row, chooses if the keys also work [while the menu is closed](#the-keys-in-the-game).
 

@@ -164,6 +164,7 @@ namespace camera
 				{ "bxt_camera_menu", MenuCommand },
 				{ "bxt_camera_path_menu", PathMenuCommand },
 				{ "bxt_camera_demo_menu", DemoMenuCommand },
+				{ "bxt_camera_options_menu", OptionsMenuCommand },
 				{ "bxt_camera_hud", HudCommand },
 				{ "bxt_camera_record", RecordCommand },
 				{ "bxt_camera_status", StatusCommand },
