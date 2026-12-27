@@ -55,6 +55,7 @@ namespace camera
 			// These have no button.
 			{ MenuAction::OPTIONS, "Options", "options", 'o' },
 			{ MenuAction::TAB, "Next tab", "tab", K_TAB },
+			{ MenuAction::SEARCH, "Search", "search", 'i' },
 			{ MenuAction::DETACH, "Detach buttons", "detach", 0 },
 			{ MenuAction::POINTER, "Hold for pointer", "pointer", 0 },
 			{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
@@ -191,6 +192,24 @@ namespace camera
 			{ K_F1, 12, "F" }, { K_MOUSE1, 5, "MOUSE" }, { K_JOY1, 4, "JOY" }, { K_AUX1, 32, "AUX" },
 		};
 
+		std::string Lower(std::string text)
+		{
+			for (auto& letter : text)
+				letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+			return text;
+		}
+
+		// What a key adds to a typed text, or 0.
+		char Letter(int key, bool shift)
+		{
+			if (key < ' ' || key >= K_BACKSPACE || key == '"' || key == '\\')
+				return 0;
+			const auto letter = static_cast<char>(key);
+			if (shift && letter >= 'a' && letter <= 'z')
+				return static_cast<char>(letter - 'a' + 'A');
+			return shift && letter == '-' ? '_' : letter;
+		}
+
 		// Cuts what doesn't fit.
 		std::string Fit(Canvas& canvas, std::string text, int width)
 		{
@@ -321,10 +340,12 @@ namespace camera
 			left_at[static_cast<int>(tab)] = { setting, setting_list.first };
 		open = false;
 		typing = opened_for_adding = false;
+		EndSearch();
+		marked = MenuAction::NONE;
 		changed_key = -1;
 		escape_since = -1;
 		dragged = -1;
-		moving = moving_buttons = seeking = false;
+		moving = moving_buttons = seeking = on_field = false;
 		scrolled = nullptr;
 		// The detached buttons are the normal ones again.
 		if (tab != MenuTab::OPTIONS)
@@ -359,6 +380,8 @@ namespace camera
 		tab = new_tab;
 		page = MenuPage::KEYS;
 		typing = false;
+		EndSearch();
+		marked = MenuAction::NONE;
 		changed_key = -1;
 		escape_since = -1;
 		message.clear();
@@ -392,7 +415,8 @@ namespace camera
 
 	void Menu::OpenFor(MenuAction action)
 	{
-		ShowTab(action >= MenuAction::PLAY ? MenuTab::DEMOS : MenuTab::CAMERAS);
+		if (action != MenuAction::SEARCH)
+			ShowTab(action >= MenuAction::PLAY ? MenuTab::DEMOS : MenuTab::CAMERAS);
 		opened_for_adding = action == MenuAction::ADD;
 		// The player has to choose a demo first.
 		if (action != MenuAction::PLAY && action != MenuAction::PLAY_FOLDER)
@@ -523,6 +547,8 @@ namespace camera
 		auto shown = OwnButtons(ButtonTab(), MenuPage::MAIN);
 		shown.insert(shown.end(), COMMON_BUTTONS.begin(), COMMON_BUTTONS.end());
 		shown.push_back(MenuAction::DETACH);
+		if (PointerKey())
+			shown.push_back(MenuAction::SEARCH);
 		for (const auto action : shown)
 			if (Key(ButtonTab(), action) == key && (demo ? action != MenuAction::RECORD_DEMO : !OnlyInDemo(action)))
 				return action;
@@ -691,7 +717,7 @@ namespace camera
 		return "";
 	}
 
-	void Menu::AddKeyRows()
+	void Menu::AddKeyRows(std::vector<Setting>& settings, std::vector<KeyRow>& key_rows)
 	{
 		settings.clear();
 		key_rows.clear();
@@ -740,7 +766,7 @@ namespace camera
 		ReadButtonsPosition();
 		ReadKeys();
 		if (page == MenuPage::KEYS) {
-			AddKeyRows();
+			AddKeyRows(settings, key_rows);
 		} else {
 			settings = actions.Settings(tab, page);
 			if (page == MenuPage::KINDS && !cameras.empty()) {
@@ -769,6 +795,7 @@ namespace camera
 		case MenuAction::SCROLL:
 		case MenuAction::DETACH:
 		case MenuAction::POINTER:
+		case MenuAction::SEARCH:
 			return true;
 		case MenuAction::REMOVE:
 			return page == MenuPage::KINDS || actions.Enabled(action);
@@ -816,6 +843,9 @@ namespace camera
 			break;
 		case MenuAction::DETACH:
 			message = Detach();
+			break;
+		case MenuAction::SEARCH:
+			searching = true;
 			break;
 		case MenuAction::CLOSE:
 			Close();
@@ -1028,6 +1058,9 @@ namespace camera
 			}
 		}
 		if (title.Has(mouse_x, mouse_y)) {
+			on_field = search_area.Has(mouse_x, mouse_y);
+			field_x = mouse_x;
+			field_y = mouse_y;
 			moving = true;
 			hold_x = mouse_x - panel.x;
 			hold_y = mouse_y - panel.y;
@@ -1135,17 +1168,18 @@ namespace camera
 				Confirm();
 			} else if (key == K_BACKSPACE && !typed.empty()) {
 				typed.pop_back();
-			} else if (key >= ' ' && key < K_BACKSPACE && key != '"' && key != '\\' && typed.size() < actions.LongestName()) {
-				auto letter = static_cast<char>(key);
-				if (shift && letter >= 'a' && letter <= 'z')
-					letter = static_cast<char>(letter - 'a' + 'A');
-				else if (shift && letter == '-')
-					letter = '_';
+			} else if (const char letter = typed.size() < actions.LongestName() ? Letter(key, shift) : 0) {
 				if (letter != ' ' || !typed.empty())
 					typed += letter;
 			}
 			return;
 		}
+
+		if (searching) {
+			SearchKey(key, shift);
+			return;
+		}
+		marked = MenuAction::NONE;
 
 		if (page == MenuPage::KINDS && key >= '1' && key <= '9' && key - '1' < static_cast<int>(settings.size())) {
 			setting = key - '1';
@@ -1199,6 +1233,10 @@ namespace camera
 		scrolled = nullptr;
 		if (std::exchange(seeking, false) && timeline.length > 0)
 			message = actions.MoveDemo(PointedTime());
+		if (std::exchange(on_field, false)) {
+			moving = false;
+			Run(MenuAction::SEARCH);
+		}
 		if (std::exchange(moving, false) && moved)
 			actions.SetPosition(PositionText(panel_x, panel_y));
 		if (std::exchange(moving_buttons, false))
@@ -1214,7 +1252,10 @@ namespace camera
 		mouse_y = std::min(std::max(mouse_y + y, 0.0f), static_cast<float>(screen_height - 1));
 		if (dragged >= 0)
 			Drag();
-		if (moving)
+		constexpr float CLICK = 4;
+		if (std::abs(mouse_x - field_x) > CLICK || std::abs(mouse_y - field_y) > CLICK)
+			on_field = false;
+		if (moving && !on_field)
 			MovePanel();
 		if (moving_buttons)
 			MoveButtons();
@@ -1245,12 +1286,299 @@ namespace camera
 		canvas.Fill(close, hover ? HOVER : BUTTON);
 		canvas.Text(close.x + (close.width - canvas.TextWidth("X")) / 2, area.y + 4, "X", WHITE);
 
-		const int start = x + 4 + canvas.TextWidth(key) + 2 * GAP, end = close.x - GAP;
-		const auto text = Fit(canvas, page == MenuPage::KINDS ? "Kind of the new camera"
-			: tab == MenuTab::DEMOS ? "Demos in the folder of the game"
-			: tab == MenuTab::OPTIONS || cameras.empty() ? ""
-			: (page == MenuPage::AUTO ? "Switching from \"" : tab == MenuTab::PATH ? "Path of \"" : "Settings of \"") + cameras[camera] + "\"", end - start);
-		canvas.Text(end - canvas.TextWidth(text), area.y + 4, text, GRAY);
+		const int start = x + 4 + canvas.TextWidth(key) + GAP;
+		DrawSearch(canvas, { start, area.y, close.x - 4 - start, area.height });
+	}
+
+	void Menu::DrawSearch(Canvas& canvas, const Area& area)
+	{
+		search_area = area;
+		canvas.Fill(area, SeeThrough(DARK, actions.MenuTransparency()));
+		const bool hover = area.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving;
+		canvas.Fill(area, hover ? HOVER : BUTTON);
+		if (searching) {
+			canvas.Fill({ area.x, area.y + area.height - 2, area.width, 2 }, ACCENT);
+			// The end is more important than the start.
+			auto text = search + "_";
+			while (text.size() > 1 && canvas.TextWidth(text) > area.width - 2 * GAP)
+				text.erase(0, 1);
+			canvas.Text(area.x + GAP, area.y + 4, text, ACCENT);
+			return;
+		}
+		const auto key = ButtonKey(MenuAction::SEARCH);
+		canvas.Text(area.x + GAP, area.y + 4, "Search", GRAY);
+		canvas.Text(area.x + area.width - GAP - canvas.TextWidth(key), area.y + 4, key, Active() ? GRAY : DISABLED);
+	}
+
+	void Menu::EndSearch()
+	{
+		searching = false;
+		search.clear();
+		results.clear();
+		result_list = {};
+	}
+
+	void Menu::AddSettings(std::vector<Result>& all, MenuTab where, MenuPage from, const std::string& name)
+	{
+		const auto found_settings = actions.Settings(where, from);
+		for (size_t i = 0; i < found_settings.size(); ++i) {
+			Result result{ Result::SETTING, found_settings[i].name, name };
+			result.tab = where;
+			result.page = from;
+			result.setting = static_cast<int>(i);
+			all.push_back(result);
+		}
+	}
+
+	void Menu::FindFeatures(std::vector<Result>& all)
+	{
+		const auto add = [&](const std::vector<MenuAction>& some, MenuTab where, MenuPage from, const std::string& name) {
+			for (const auto action : some) {
+				const auto& infos = ACTIONS[static_cast<int>(where)];
+				const auto info = std::find_if(infos.begin(), infos.end(), [&](const ActionInfo& info) { return info.action == action; });
+				Result result{ Result::BUTTON, info->text, name, KeyName(Key(where, action)) };
+				result.tab = where;
+				result.page = from;
+				result.action = action;
+				all.push_back(result);
+			}
+		};
+		for (const auto where : { MenuTab::CAMERAS, MenuTab::PATH, MenuTab::DEMOS })
+			add(OwnButtons(where, MenuPage::MAIN), where, MenuPage::MAIN, TabName(where));
+		auto common = COMMON_BUTTONS;
+		common.push_back(MenuAction::DETACH);
+		add(common, MenuTab::CAMERAS, MenuPage::MAIN, "Every tab");
+		if (cameras.empty())
+			return;
+		add({ MenuAction::MOMENT }, MenuTab::CAMERAS, MenuPage::AUTO, "Switching");
+		AddSettings(all, MenuTab::CAMERAS, MenuPage::MAIN, TabName(MenuTab::CAMERAS));
+		AddSettings(all, MenuTab::CAMERAS, MenuPage::AUTO, "Switching");
+		AddSettings(all, MenuTab::PATH, MenuPage::MAIN, TabName(MenuTab::PATH));
+	}
+
+	void Menu::FindOptions(std::vector<Result>& all)
+	{
+		for (int i = 0; i < OPTION_PAGE_COUNT; ++i) {
+			const auto from = static_cast<MenuPage>(static_cast<int>(MenuPage::CAMERA_OPTIONS) + i);
+			if (from != MenuPage::KEYS)
+				AddSettings(all, MenuTab::OPTIONS, from, std::string("Options, ") + OPTION_PAGES[i]);
+		}
+	}
+
+	void Menu::FindKeys(std::vector<Result>& all)
+	{
+		std::vector<Setting> names;
+		std::vector<KeyRow> what;
+		AddKeyRows(names, what);
+		for (size_t i = 0; i < names.size(); ++i) {
+			if (names[i].heading)
+				continue;
+			const bool has_key = what[i].what == KeyRow::ACTION || what[i].what == KeyRow::OPEN;
+			Result result{ Result::SETTING, names[i].name, "Options, Keys", has_key ? names[i].text : "" };
+			result.tab = MenuTab::OPTIONS;
+			result.page = MenuPage::KEYS;
+			result.setting = static_cast<int>(i);
+			all.push_back(result);
+		}
+	}
+
+	void Menu::FindDemos(std::vector<Result>& all)
+	{
+		for (const auto& demo : actions.AllDemos()) {
+			Result result{ Result::DEMO, demo.name, demo.map };
+			result.tab = MenuTab::DEMOS;
+			all.push_back(result);
+		}
+	}
+
+	void Menu::AddResults(const std::string& heading, const std::vector<Result>& all)
+	{
+		std::vector<std::string> words;
+		std::istringstream stream(Lower(search));
+		for (std::string word; stream >> word;)
+			words.push_back(word);
+		std::string whole;
+		for (const auto& word : words)
+			whole += (whole.empty() ? "" : " ") + word;
+		const auto has_words = [&](const std::string& text) {
+			return std::all_of(words.begin(), words.end(), [&](const std::string& word) { return text.find(word) != std::string::npos; });
+		};
+		enum { BEST, START, NAME, REST, COUNT };
+		std::vector<Result> groups[COUNT];
+		for (const auto& one : all) {
+			const auto name = Lower(one.name), key = Lower(one.key);
+			// One letter is in too many names of keys.
+			const bool for_key = one.page == MenuPage::KEYS && words.size() == 1;
+			if (name == whole || (for_key && words[0] == key))
+				groups[BEST].push_back(one);
+			else if (name.rfind(whole, 0) == 0 || name.find(" " + whole) != std::string::npos || name.find("/" + whole) != std::string::npos)
+				groups[START].push_back(one);
+			else if (has_words(name) || (for_key && words[0].size() > 1 && key.rfind(words[0], 0) == 0))
+				groups[NAME].push_back(one);
+			else if (has_words(name + " " + Lower(one.where)))
+				groups[REST].push_back(one);
+		}
+		bool first = true;
+		for (const auto& group : groups) {
+			if (first && !group.empty()) {
+				results.push_back({ Result::HEADING, heading });
+				first = false;
+			}
+			results.insert(results.end(), group.begin(), group.end());
+		}
+	}
+
+	void Menu::Search()
+	{
+		results.clear();
+		result_list.first = 0;
+		found = 0;
+		if (search.find_first_not_of(' ') == std::string::npos)
+			return;
+		std::vector<Result> features, options, all_keys;
+		FindFeatures(features);
+		FindOptions(options);
+		FindKeys(all_keys);
+		// What fits to the open page comes first.
+		if (page == MenuPage::KEYS)
+			AddResults("Keys", all_keys);
+		if (tab == MenuTab::OPTIONS)
+			AddResults("Options", options);
+		AddResults("Features", features);
+		if (tab == MenuTab::DEMOS) {
+			std::vector<Result> demos;
+			FindDemos(demos);
+			AddResults("Demos", demos);
+		}
+		if (tab != MenuTab::OPTIONS)
+			AddResults("Options", options);
+		if (page != MenuPage::KEYS)
+			AddResults("Keys", all_keys);
+		found = results.empty() ? 0 : 1;
+	}
+
+	void Menu::SelectResult(int result)
+	{
+		if (results.empty())
+			return;
+		const int last = static_cast<int>(results.size()) - 1, direction = result < found ? -1 : 1;
+		result = Clamp(result, 1, last);
+		// There's always something after a heading, and before all but the first one.
+		if (results[result].what == Result::HEADING)
+			result += direction;
+		found = result;
+		// With the heading, if there's one above it.
+		const int top = results[found - 1].what == Result::HEADING ? found - 1 : found;
+		result_list.first = Clamp(result_list.first, found - result_list.rows + 1, top);
+	}
+
+	void Menu::GoTo(Result result)
+	{
+		EndSearch();
+		message.clear();
+		const bool everywhere = std::find(COMMON_BUTTONS.begin(), COMMON_BUTTONS.end(), result.action) != COMMON_BUTTONS.end()
+			|| result.action == MenuAction::DETACH;
+		if (!everywhere) {
+			ShowTab(result.tab);
+			if (page != result.page)
+				ShowPage(result.page);
+		}
+		if (result.what == Result::BUTTON) {
+			marked = result.action;
+			message = "\"" + result.name + "\" is marked now. " + (result.key.empty() ? "Click it to use it." : "Press " + result.key + " or click it to use it.");
+			return;
+		}
+		if (result.what == Result::DEMO) {
+			result.setting = actions.ShowDemo(result.name);
+			Refresh();
+		}
+		if (result.setting >= 0)
+			SelectSetting(result.setting);
+	}
+
+	void Menu::SearchKey(int key, bool shift)
+	{
+		constexpr size_t LONGEST = 40;
+		constexpr int WHEEL_ROWS = 3;
+		switch (key) {
+		case K_ESCAPE: EndSearch(); return;
+		case K_ENTER: case K_KP_ENTER:
+			if (!results.empty())
+				GoTo(results[found]);
+			return;
+		case K_UPARROW: case K_KP_UPARROW: SelectResult(found - 1); return;
+		case K_DOWNARROW: case K_KP_DOWNARROW: SelectResult(found + 1); return;
+		case K_PGUP: case K_KP_PGUP: SelectResult(found - result_list.rows); return;
+		case K_PGDN: case K_KP_PGDN: SelectResult(found + result_list.rows); return;
+		case K_MWHEELUP: result_list.Scroll(result_list.first - WHEEL_ROWS); return;
+		case K_MWHEELDOWN: result_list.Scroll(result_list.first + WHEEL_ROWS); return;
+		case K_MOUSE1: {
+			if (!Active() || search_area.Has(mouse_x, mouse_y))
+				return;
+			const auto& list = result_list;
+			const bool on_buttons = detached && buttons_area.Has(mouse_x, mouse_y);
+			if (results.empty() || on_buttons || !list.area.Has(mouse_x, mouse_y)) {
+				EndSearch();
+				Click();
+				return;
+			}
+			if (list.bar.height > 0 && list.Track().Has(mouse_x, mouse_y)) {
+				scrolled = &result_list;
+				hold_y = mouse_y >= list.bar.y && mouse_y < list.bar.y + list.bar.height ? mouse_y - list.bar.y : list.bar.height / 2.0f;
+				MoveBar();
+				return;
+			}
+			const int row = list.first + (static_cast<int>(mouse_y) - list.area.y) / row_height;
+			if (row < static_cast<int>(results.size()) && results[row].what != Result::HEADING)
+				GoTo(results[row]);
+			return;
+		}
+		case K_BACKSPACE:
+			if (search.empty())
+				return;
+			search.pop_back();
+			break;
+		default: {
+			const char letter = search.size() < LONGEST ? Letter(key, shift) : 0;
+			if (!letter || (letter == ' ' && search.empty()))
+				return;
+			search += letter;
+		}
+		}
+		Search();
+	}
+
+	void Menu::DrawResults(Canvas& canvas, const Area& area)
+	{
+		auto& list = result_list;
+		list.rows = area.height / row_height;
+		list.area = { area.x, area.y, area.width, list.rows * row_height };
+		list.count = static_cast<int>(results.size());
+		list.Scroll(list.first);
+		canvas.Fill(list.area, SeeThrough(DARK, actions.MenuTransparency()));
+		if (results.empty()) {
+			list.bar = {};
+			canvas.Text(area.x + GAP, area.y + 4, "Nothing has this name.", GRAY);
+			return;
+		}
+		const int key_width = canvas.TextWidth("BACKSPACE") + 3 * GAP, where = area.width / 2;
+		for (int i = list.first; i < list.count && i < list.first + list.rows; ++i) {
+			const auto& shown = results[i];
+			const Area row{ area.x, area.y + (i - list.first) * row_height, area.width, row_height };
+			if (shown.what == Result::HEADING) {
+				canvas.Text(row.x + GAP, row.y + 4, shown.name, GRAY);
+				canvas.Fill({ row.x + GAP, row.y + row.height - 3, row.width - 4 * GAP, 1 }, BUTTON);
+				continue;
+			}
+			if (i == found)
+				canvas.Fill(row, SELECTED);
+			else if (row.Has(mouse_x, mouse_y) && !scrolled && !list.Track().Has(mouse_x, mouse_y))
+				canvas.Fill(row, BUTTON);
+			canvas.Text(row.x + 2 * GAP, row.y + 4, Fit(canvas, shown.name, where - 3 * GAP), i == found ? ACCENT : WHITE);
+			canvas.Text(row.x + where, row.y + 4, Fit(canvas, shown.where, row.width - where - key_width), GRAY);
+			canvas.Text(row.x + row.width - 2 * GAP - canvas.TextWidth(shown.key), row.y + 4, shown.key, WHITE);
+		}
+		DrawBar(canvas, list);
 	}
 
 	void Menu::DrawBar(Canvas& canvas, List& list)
@@ -1438,6 +1766,10 @@ namespace camera
 		const auto key = ButtonKey(action);
 		const bool enabled = Enabled(action) && !Typing();
 		canvas.Fill(place, enabled && Active() && place.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving && !moving_buttons ? HOVER : BUTTON);
+		if (action == marked) {
+			canvas.Fill(place, SELECTED);
+			canvas.Fill({ place.x, place.y + place.height - 2, place.width, 2 }, ACCENT);
+		}
 		const int y = place.y + (place.height - canvas.line) / 2;
 		canvas.Text(place.x + GAP, y, Fit(canvas, ButtonText(action), place.width - 3 * GAP - canvas.TextWidth(key)), enabled ? WHITE : DISABLED);
 		canvas.Text(place.x + place.width - GAP - canvas.TextWidth(key), y, key, enabled && Active() ? GRAY : DISABLED);
@@ -1469,7 +1801,7 @@ namespace camera
 	{
 		detach = place;
 		const bool hover = Active() && detach.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving && !moving_buttons;
-		canvas.Fill(detach, hover ? HOVER : BUTTON);
+		canvas.Fill(detach, hover ? HOVER : marked == MenuAction::DETACH ? SELECTED : BUTTON);
 		canvas.Text(detach.x + GAP, detach.y + 4, detached ? "Attach" : "Detach", Typing() ? DISABLED : WHITE);
 	}
 
@@ -1644,7 +1976,8 @@ namespace camera
 		DrawTabs(canvas, { left, panel.y + GAP, inside, row_height });
 
 		Area list{ left, panel.y + header, inside, list_end - panel.y - header };
-		if (tab != MenuTab::DEMOS) {
+		const bool shows_results = searching && !search.empty();
+		if (tab != MenuTab::DEMOS && !shows_results) {
 			const int list_width = inside * 3 / 10;
 			name_list.rows = list.height / row_height;
 			name_list.area = { left, list.y, list_width, name_list.rows * row_height };
@@ -1654,7 +1987,7 @@ namespace camera
 		} else {
 			name_list.area = name_list.bar = {};
 		}
-		if (ShowsDemos()) {
+		if (ShowsDemos() && !shows_results) {
 			DrawHeadings(canvas, { list.x, list.y, list.width, row_height });
 			list.y += row_height;
 			// The timeline is below the list.
@@ -1663,10 +1996,16 @@ namespace camera
 			timeline = {};
 			headings.clear();
 		}
-		setting_list.rows = list.height / row_height;
-		setting_list.area = { list.x, list.y, list.width, setting_list.rows * row_height };
-		DrawSettings(canvas);
-		if (ShowsDemos())
+		if (shows_results) {
+			setting_list.area = setting_list.bar = {};
+			rows.clear();
+			DrawResults(canvas, list);
+		} else {
+			setting_list.rows = list.height / row_height;
+			setting_list.area = { list.x, list.y, list.width, setting_list.rows * row_height };
+			DrawSettings(canvas);
+		}
+		if (ShowsDemos() && !shows_results)
 			DrawTimeline(canvas, { left, list_end - row_height, inside, row_height });
 		const int detach_width = canvas.TextWidth("Detach") + 2 * GAP;
 		if (!detached) {
@@ -1686,9 +2025,11 @@ namespace camera
 			const auto over = std::find_if(rows.begin(), rows.end(), [&](const Row& row) { return points && row.area.Has(mouse_x, mouse_y); });
 			const int shown = dragged >= 0 ? dragged : over != rows.end() ? over->setting : setting;
 			const bool help = message.empty() && shown < static_cast<int>(settings.size());
-			const auto text = !Active() && message.empty() ? "Hold " + KeyName(PointerKey()) + " to use the menu. You can play while it's open."
+			const auto text = shows_results ? "Enter or a click shows where it is, and Esc ends the search."
+				: searching ? "Type the name of a feature, an option or a key" + std::string(ShowsDemos() ? ", or of a demo." : ".")
+				: !Active() && message.empty() ? "Hold " + KeyName(PointerKey()) + " to use the menu. A right click then keeps the pointer."
 				: help ? settings[shown].help : message;
-			DrawWrapped(canvas, left, bottom, detached ? inside : inside - detach_width - GAP, text, message.empty() ? GRAY : WHITE);
+			DrawWrapped(canvas, left, bottom, detached ? inside : inside - detach_width - GAP, text, message.empty() || searching ? GRAY : WHITE);
 		}
 		mouse_x = real_x;
 		mouse_y = real_y;

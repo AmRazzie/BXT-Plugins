@@ -66,6 +66,7 @@ namespace camera
 	enum class MenuAction { NONE, TAB, OPTIONS, CLOSE,
 		DETACH, // Moves the buttons out of the menu, or back.
 		POINTER, // For its key, which the player holds in the game to click the detached buttons.
+		SEARCH,
 		SETTINGS, // Back to the main page.
 		// For cameras.
 		ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT, AUTO, MOMENT,
@@ -90,6 +91,10 @@ namespace camera
 		virtual std::string Set(MenuTab tab, MenuPage page, int setting, float value) = 0;
 		// Plays all demos of a folder in the list, or a demo in the list and the ones after it in its folder.
 		virtual std::string PlayFolder(int setting) = 0;
+		// The ones in closed folders too.
+		virtual std::vector<DemoFile> AllDemos() = 0;
+		// Opens the folders of a demo. Returns its place in the list, or -1.
+		virtual int ShowDemo(const std::string& name) = 0;
 		// These are for everything that isn't about the menu itself, and not for PLAY. PLAY_FOLDER is for stopping it.
 		virtual bool Enabled(MenuAction action) = 0;
 		// If the button has another text now, or an empty one.
@@ -170,7 +175,8 @@ namespace camera
 		bool Uses(int key);
 		bool IsOpen() const { return open; }
 		// All keys are for a name now, or for choosing a key.
-		bool Typing() const { return typing || changed_key >= 0; }
+		bool Typing() const { return typing || searching || changed_key >= 0; }
+		bool ChoosingKey() const { return changed_key >= 0; }
 		// Also if the player holds something with the mouse.
 		bool Busy() const { return Typing() || dragged >= 0 || moving || moving_buttons || scrolled; }
 
@@ -205,8 +211,34 @@ namespace camera
 			Area Track() const;
 		};
 
+		// Something that the search found.
+		struct Result
+		{
+			enum { HEADING, BUTTON, SETTING, DEMO } what;
+			std::string name, where, key;
+			MenuTab tab = MenuTab::CAMERAS;
+			MenuPage page = MenuPage::MAIN;
+			MenuAction action = MenuAction::NONE;
+			int setting = 0;
+		};
+
 		bool Enabled(MenuAction action);
 		void Run(MenuAction action);
+		void Search();
+		void FindFeatures(std::vector<Result>& all);
+		void FindOptions(std::vector<Result>& all);
+		void FindKeys(std::vector<Result>& all);
+		void FindDemos(std::vector<Result>& all);
+		void AddSettings(std::vector<Result>& all, MenuTab where, MenuPage from, const std::string& name);
+		// Adds what fits to the typed words, with the best ones first.
+		void AddResults(const std::string& heading, const std::vector<Result>& all);
+		void EndSearch();
+		void SearchKey(int key, bool shift);
+		void SelectResult(int result);
+		// Shows where it is in the menu.
+		void GoTo(Result result);
+		void DrawSearch(Canvas& canvas, const Area& area);
+		void DrawResults(Canvas& canvas, const Area& area);
 		void Refresh();
 		void ReadButtonsPosition();
 		void ReadKeys();
@@ -229,7 +261,8 @@ namespace camera
 		std::vector<std::string> Names() const;
 		int SelectedName() const;
 		void SelectName(int name);
-		void AddKeyRows();
+		struct KeyRow;
+		void AddKeyRows(std::vector<Setting>& settings, std::vector<KeyRow>& key_rows);
 		void Confirm();
 		void SelectCamera(int camera);
 		void SelectSetting(int setting);
@@ -295,6 +328,12 @@ namespace camera
 		std::vector<KeyRow> key_rows;
 		int changed_key = -1; // The row of the key that gets chosen now.
 		double escape_since = -1; // The player holds Esc to remove that key.
+		bool searching = false; // The keys are for the text to search for.
+		std::string search;
+		std::vector<Result> results;
+		int found = 0; // The selected one of these.
+		List result_list;
+		MenuAction marked = MenuAction::NONE; // The button that the player searched for.
 		int dragged = -1; // The setting whose slider moves with the pointer.
 		std::string typed, message;
 		bool moved = false; // The player chose where the menu is, as a part of the room on the screen.
@@ -303,6 +342,8 @@ namespace camera
 		float buttons_x = -1, buttons_y = -1; // Less than 0 if they never had one.
 		bool moving = false, moving_buttons = false; // They do that now, and this is where the pointer holds it.
 		float hold_x = 0, hold_y = 0;
+		bool on_field = false; // It started on the search field, so without moving it's a click there.
+		float field_x = 0, field_y = 0;
 		bool seeking = false; // The mouse button is down on the timeline. The demo moves when it's up.
 		List* scrolled = nullptr; // The one whose bar moves with the pointer.
 
@@ -312,7 +353,7 @@ namespace camera
 		std::vector<Area> headings;
 		Timeline timeline;
 		Area timeline_area, timeline_track;
-		Area panel, title, close, tabs[TAB_COUNT];
+		Area panel, title, close, search_area, tabs[TAB_COUNT];
 		Area buttons_area, detach, button_tabs[TAB_COUNT];
 		std::vector<std::string> player_keys;
 		bool pointing = false; // The player holds the key for that.

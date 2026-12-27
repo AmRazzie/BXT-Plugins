@@ -116,6 +116,16 @@ namespace camera
 				return setting < static_cast<int>(rows.size()) ? rows[setting].play_folder() : "";
 			}
 
+			std::vector<DemoFile> AllDemos() override
+			{
+				return camera::AllDemos();
+			}
+
+			int ShowDemo(const std::string& name) override
+			{
+				return camera::ShowDemo(name);
+			}
+
 			bool Enabled(MenuAction action) override
 			{
 				return Part(action).Enabled(action);
@@ -321,7 +331,33 @@ namespace camera
 		Menu menu(menu_actions);
 		int menu_frames = 0; // Since the menu was drawn.
 		int menu_uses = 0;
-		int pointer_key = 0; // The player holds it to click the detached buttons.
+		int pointer_key = 0; // The player holds it to use the menu, or a right click kept the pointer after that.
+		bool pointer_down = false, pointer_stays = false;
+
+		void StopPointer()
+		{
+			pointer_key = 0;
+			pointer_stays = false;
+			menu.Point(false);
+		}
+
+		// Returns false if the key isn't for that.
+		bool PressPointer(int key)
+		{
+			if (!menu.IsPointerKey(key))
+				return false;
+			// The system repeats keys that are held down.
+			if (std::exchange(pointer_down, true))
+				return true;
+			if (pointer_stays) {
+				StopPointer();
+				return true;
+			}
+			pointer_key = key;
+			control::mouse_started = false;
+			menu.Point(true);
+			return true;
+		}
 		// What a key did while the menu was closed.
 		std::string notice;
 		double notice_time = -100;
@@ -481,10 +517,11 @@ namespace camera
 		{
 			menu.KeyUp(key);
 			pressed.erase(key);
-			if (key != pointer_key)
+			if (!menu.IsPointerKey(key) && key != pointer_key)
 				return;
-			pointer_key = 0;
-			menu.Point(false);
+			pointer_down = false;
+			if (!pointer_stays)
+				StopPointer();
 		}
 
 		bool ForMenu(int key)
@@ -501,6 +538,11 @@ namespace camera
 				Release(key);
 				return taken.erase(key) != 0;
 			}
+			if (key == K_ESCAPE && pointer_stays && !menu.Typing() && !ConsoleOpen()) {
+				StopPointer();
+				taken.insert(key);
+				return true;
+			}
 			if (!ForMenu(key) || ConsoleOpen()) {
 				last = key;
 				last_time = Now();
@@ -514,6 +556,9 @@ namespace camera
 			taken.insert(key);
 			// There's no console now, so the mouse is for the menu.
 			control::in_game = true;
+			// The pointer is also useful while the player types, but not with a key that is a letter.
+			if (menu.Typing() && !menu.ChoosingKey() && (key < ' ' || key >= K_BACKSPACE) && PressPointer(key))
+				return true;
 			if (Repeated(key))
 				return true;
 			const auto opens = [name = KeyName(key)](MenuTab tab) {
@@ -580,10 +625,10 @@ namespace camera
 				return false;
 			const bool open = MenuOpen(), detached = menu.Detached(), all = Enabled(cvars.game_keys);
 			const bool shares = menu.HasPointerKey();
-			if ((open || detached || all) && menu.IsPointerKey(key)) {
-				pointer_key = key;
-				control::mouse_started = false;
-				menu.Point(true);
+			if ((open || detached || all) && PressPointer(key))
+				return true;
+			if (key == K_MOUSE1 + 1 && pointer_key && MenuHasMouse()) {
+				pointer_stays = true;
 				return true;
 			}
 			if (key == K_MOUSE1 && !open && MenuHasMouse()) {
@@ -621,7 +666,7 @@ namespace camera
 			const bool stops = action == MenuAction::PLAY_FOLDER && menu_actions.Enabled(action);
 			if (action == MenuAction::DETACH) {
 				text = menu.Detach();
-			} else if (action == MenuAction::OPTIONS || action == MenuAction::AUTO || action == MenuAction::PLAY || (action == MenuAction::PLAY_FOLDER && !stops)
+			} else if (action == MenuAction::OPTIONS || action == MenuAction::SEARCH || action == MenuAction::AUTO || action == MenuAction::PLAY || (action == MenuAction::PLAY_FOLDER && !stops)
 				|| ((action == MenuAction::ADD || action == MenuAction::RENAME) && menu_actions.Enabled(action))) {
 				if (OpenMenu())
 					menu.OpenFor(action);
@@ -648,7 +693,12 @@ namespace camera
 	{
 		void OpenTab(MenuTab tab)
 		{
-			if (menu.IsOpen() && menu.Tab() == tab)
+			// The detached buttons only change their tab, and the whole menu needs the key for the pointer.
+			const bool buttons = !menu.IsOpen() && tab != MenuTab::OPTIONS && menu.Detached() && menu.HasPointerKey() && !pointer_key
+				&& !Enabled(cvars.hide_hud);
+			if (buttons)
+				menu.ShowTab(tab);
+			else if (menu.IsOpen() && menu.Tab() == tab)
 				menu.Close();
 			else if (menu.IsOpen() || OpenMenu())
 				menu.ShowTab(tab);
@@ -703,6 +753,10 @@ namespace camera
 
 	void UpdateMenu()
 	{
+		// Nothing is left to click, or the player chose another key for it.
+		const bool shown = menu.IsOpen() || (menu.Detached() && !Enabled(cvars.hide_hud));
+		if (pointer_key && ((pointer_stays && !shown) || !menu.IsPointerKey(pointer_key)))
+			StopPointer();
 		// Without a HUD, for example in the main menu, it can't have the keys.
 		// Demos also have none while they load the next level, but then it stays.
 		if (menu.IsOpen() && !game->PlayingDemo() && !demo::Moving() && ++menu_frames > 30)

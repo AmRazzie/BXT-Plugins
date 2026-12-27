@@ -68,6 +68,15 @@ namespace camera
 			} };
 		}
 
+		std::vector<DemoFile> demos;
+		std::set<std::string> open = { demo::FOLDER }; // The folders in the list.
+
+		std::vector<DemoRow> Tree()
+		{
+			const auto order = ReadOrder(camera::Text(cvars.demo_sort));
+			return DemoTree(demos, open, order.column == DemoOrder::NAME && order.reversed);
+		}
+
 		class Part : public MenuPart
 		{
 		public:
@@ -75,8 +84,6 @@ namespace camera
 			std::vector<Row> Main() override
 			{
 				constexpr double CLOSED_SECONDS = 0.5;
-				static std::vector<DemoFile> demos;
-				static std::set<std::string> open = { demo::FOLDER };
 				static double last = -100;
 				static bool recorded = false;
 				static std::string sorted;
@@ -94,7 +101,7 @@ namespace camera
 
 				const auto playing = demo::PlayingFolder();
 				std::vector<Row> rows;
-				for (const auto& item : DemoTree(demos, open, ReadOrder(order).column == DemoOrder::NAME && ReadOrder(order).reversed)) {
+				for (const auto& item : Tree()) {
 					const std::string indent(item.depth * 4, ' ');
 					const auto path = item.path;
 					if (!item.file) {
@@ -179,6 +186,20 @@ namespace camera
 				}
 			}
 		};
+	}
+
+	std::vector<DemoFile> AllDemos()
+	{
+		return demos;
+	}
+
+	int ShowDemo(const std::string& name)
+	{
+		for (auto end = name.find('/'); end != std::string::npos; end = name.find('/', end + 1))
+			open.insert(name.substr(0, end));
+		const auto tree = Tree();
+		const auto shown = std::find_if(tree.begin(), tree.end(), [&](const DemoRow& row) { return row.file && row.path == name; });
+		return shown == tree.end() ? -1 : static_cast<int>(shown - tree.begin());
 	}
 
 	MenuPart& DemoPart()

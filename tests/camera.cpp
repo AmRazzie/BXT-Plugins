@@ -383,7 +383,7 @@ struct Fake
 	model_t model{};
 	std::map<void*, void*> hooks;
 	int hook_count = 0;
-	std::string drawn;
+	std::string drawn, selected; // The second one only has what is selected in the menu, between lines.
 	std::vector<std::vector<float>> lines; // In the level.
 	float angles[3] = { 10, 20, 0 };
 };
@@ -483,6 +483,8 @@ static int __cdecl GameFilterTime(float passed)
 	frame_time = passed;
 	return filter_runs;
 }
+// The open tab, or the selected camera or setting in the menu.
+static bool IsSelected(const std::string& text) { return fake.selected.find("|" + text + "|") != std::string::npos; }
 static void __cdecl GameExecute() {}
 static std::string added_text;
 static void __cdecl GameAddText(const char* text) { added_text += text; }
@@ -593,7 +595,12 @@ static bxt_api MakeApi()
 	};
 	api.cvar_float = [](bxt_plugin*, bxt_cvar* cvar) { return std::strtof(reinterpret_cast<std::string*>(cvar)->c_str(), nullptr); };
 	api.cvar_set = [](bxt_plugin*, bxt_cvar* cvar, const char* value) { *reinterpret_cast<std::string*>(cvar) = value; };
-	api.draw_text = [](bxt_plugin*, int x, int, const char* text, const float*) { fake.drawn += text; return x; };
+	api.draw_text = [](bxt_plugin*, int x, int, const char* text, const float* color) {
+		fake.drawn += text;
+		if (color && color[1] > 0.68f && color[1] < 0.7f)
+			fake.selected += "|" + std::string(text) + "|";
+		return x;
+	};
 	api.draw_mode = [](bxt_plugin*, bxt_render_mode) {};
 	api.draw_color = [](bxt_plugin*, const float*) {};
 	api.draw_line_width = [](bxt_plugin*, float) {};
@@ -1033,7 +1040,7 @@ static void TestCameras()
 	const auto seen = [] {
 		// A change is seen in the next frame.
 		DrawFrame();
-		fake.drawn.clear();
+		fake.drawn.clear(); fake.selected.clear();
 		CHECK(DrawFrame() == 3 && drawn_origins.size() == 3);
 		return drawn_origins.size() > 1 ? drawn_origins[1] : -1;
 	};
@@ -2351,7 +2358,7 @@ static void TestPlayback()
 	press('w', 1);
 	Command("bxt_camera_control");
 	Command("bxt_camera_demo_pause");
-	fake.drawn.clear();
+	fake.drawn.clear(); fake.selected.clear();
 	const auto start_time = engine.time;
 	for (int i = 0; i < 100; ++i) {
 		DemoFrame();
@@ -2399,7 +2406,7 @@ static void TestPlayback()
 	for (frames = 0; frames < 1000 && client_time < 116; ++frames)
 		DemoFrame();
 	CHECK(frames < 150 && client_time < 116.2);
-	fake.drawn.clear();
+	fake.drawn.clear(); fake.selected.clear();
 	DemoFrame();
 	CHECK(fake.drawn.find("Moving") == std::string::npos && fake.drawn.find("Controlling the camera") != std::string::npos);
 	Command("bxt_camera_control");
@@ -2822,7 +2829,7 @@ static void TestAuto()
 	const auto key = [](int key) {
 		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
 		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
-		fake.drawn.clear();
+		fake.drawn.clear(); fake.selected.clear();
 		DrawFrame();
 	};
 	const auto drawn = [](const char* text) { return fake.drawn.find(text) != std::string::npos; };
@@ -2830,7 +2837,7 @@ static void TestAuto()
 	key('z'); // The last key before it would close it.
 	Command("bxt_camera_menu");
 	key('a');
-	CHECK(drawn("Switching from \"a\"") && drawn("Switch by themselves") && drawn("Can switch to this"));
+	CHECK(drawn("Camera settings") && IsSelected("a") && drawn("Switch by themselves") && drawn("Can switch to this"));
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera_auto"] == "0");
 	key(K_RIGHTARROW);
@@ -2853,9 +2860,9 @@ static void TestAuto()
 	key(K_ENTER);
 	CHECK(!drawn("At 1:05"));
 	key('a');
-	CHECK(drawn("Settings of \"a\""));
+	CHECK(IsSelected("Cameras") && IsSelected("a"));
 	key('x');
-	CHECK(drawn("Settings of \"b\""));
+	CHECK(IsSelected("Cameras") && IsSelected("b"));
 	Command("bxt_camera_menu");
 	cvars["bxt_camera_default_auto_seconds"] = "5";
 	params.frametime = old_time;
@@ -3103,7 +3110,7 @@ static void TestPath(const std::filesystem::path& file)
 	const auto key = [](int key) {
 		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
 		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
-		fake.drawn.clear();
+		fake.drawn.clear(); fake.selected.clear();
 		DrawFrame();
 	};
 	const auto drawn = [](const char* text) { return fake.drawn.find(text) != std::string::npos; };
@@ -3112,7 +3119,7 @@ static void TestPath(const std::filesystem::path& file)
 	key('q'); // The last key before it would close it.
 	Command("bxt_camera_menu");
 	key(K_TAB);
-	CHECK(drawn("Path of \"m\"") && drawn("None yet") && drawn("New point after"));
+	CHECK(IsSelected("Path") && IsSelected("m") && drawn("None yet") && drawn("New point after"));
 	key(K_INS);
 	CHECK(drawn("Point 1 is here.") && drawn("Start"));
 	set("100");
@@ -3156,25 +3163,25 @@ static void TestPath(const std::filesystem::path& file)
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera_path_show_in_picture"] == "1");
 	key(K_TAB);
-	CHECK(drawn("Settings of \"m\""));
+	CHECK(IsSelected("Cameras") && IsSelected("m"));
 	Command("bxt_camera_path_menu");
 	DrawFrame();
 	Command("bxt_camera_path_clear");
 	key(K_F1);
-	CHECK(drawn("Path of \"m\"") && drawn("None yet"));
+	CHECK(IsSelected("Path") && IsSelected("m") && drawn("None yet"));
 	Command("bxt_camera_path_menu");
-	fake.drawn.clear();
+	fake.drawn.clear(); fake.selected.clear();
 	DrawFrame();
-	CHECK(!drawn("Path of"));
+	CHECK(!drawn("Search"));
 	// The command for the menu opens the tab for cameras, also from another one.
 	Command("bxt_camera_path_menu");
 	Command("bxt_camera_menu");
 	DrawFrame();
-	CHECK(drawn("Settings of \"m\""));
+	CHECK(IsSelected("Cameras") && IsSelected("m"));
 	Command("bxt_camera_menu");
-	fake.drawn.clear();
+	fake.drawn.clear(); fake.selected.clear();
 	DrawFrame();
-	CHECK(!drawn("Settings of"));
+	CHECK(!drawn("Search"));
 	cvars["bxt_camera_path_show_in_picture"] = "0";
 	RemoveCameras();
 	fake.level = old_level;
@@ -3495,6 +3502,16 @@ static void TestLists()
 		int played = -1;
 		std::string Set(MenuTab, MenuPage, int setting, float) override { played = setting; return ""; }
 		std::string PlayFolder(int) override { return ""; }
+		std::vector<DemoFile> AllDemos() override
+		{
+			std::vector<DemoFile> demos(1000);
+			for (size_t i = 0; i < demos.size(); ++i) {
+				demos[i].name = "demo " + std::to_string(i);
+				demos[i].map = "c1a0";
+			}
+			return demos;
+		}
+		int ShowDemo(const std::string& name) override { return std::stoi(name.substr(5)); }
 		bool Enabled(MenuAction) override { return true; }
 		std::string Text(MenuAction) override { return ""; }
 		std::string Run(MenuAction) override { return ""; }
@@ -3673,7 +3690,7 @@ static void TestLists()
 		for (int i = 0; i < presses; ++i)
 			key(K_DOWNARROW);
 	};
-	row(17);
+	row(18);
 	key(K_ENTER);
 	CHECK(has("Press a key") && has("Hold Esc"));
 	key(K_ESCAPE);
@@ -3690,7 +3707,7 @@ static void TestLists()
 	menu.KeyUp(K_ESCAPE);
 	CHECK(menu.IsOpen() && actions.keys == "add=NONE" && has("\"New camera\" has no key now.") && has("None"));
 	key('n');
-	CHECK(!has("Kind of the new camera"));
+	CHECK(!has("Add this kind"));
 	// Another button's key, which has none after that.
 	key(K_ENTER);
 	key('f');
@@ -3704,7 +3721,7 @@ static void TestLists()
 	// Taking the key of a button that's also on another tab. The one that has the old key there gets the new one.
 	actions.keys = "play_folder=Y";
 	key('o');
-	row(34);
+	row(35);
 	key(K_ENTER);
 	key('v');
 	CHECK(actions.keys == "path_play=V play_folder=Y record=G" && !has("no key"));
@@ -3775,11 +3792,11 @@ static void TestLists()
 	key('o');
 	CHECK(menu.Tab() == MenuTab::OPTIONS && has("New camera") && has("Fly it"));
 	key('n');
-	CHECK(menu.Tab() == MenuTab::CAMERAS && has("Kind of the new camera") && has("Add this kind"));
+	CHECK(menu.Tab() == MenuTab::CAMERAS && has("Add this kind"));
 	menu.Close();
 	// Without the menu, only the buttons are there, and a click tells the game what to do.
 	draw();
-	CHECK(has("New camera") && has("Fly it") && !has("Settings of") && !has("Options") && !has("Add this kind"));
+	CHECK(has("New camera") && has("Fly it") && !has("Search") && !has("Options") && !has("Add this kind"));
 	menu.KeyDown(K_MOUSE1, false);
 	CHECK(actions.run == MenuAction::NONE);
 	menu.Point(true);
@@ -3832,6 +3849,78 @@ static void TestLists()
 	menu.Close();
 	draw();
 	CHECK(canvas.drawn.empty());
+
+	// The search. What fits to the open page comes first.
+	actions.keys.clear();
+	menu.Open();
+	menu.ShowTab(MenuTab::CAMERAS);
+	draw();
+	const auto type = [&](const std::string& text) {
+		for (const char letter : text)
+			key(letter);
+	};
+	const auto before = [&](const char* first, const char* second) {
+		const auto at = canvas.drawn.find(first);
+		return at != std::string::npos && canvas.drawn.find(second, at) != std::string::npos;
+	};
+	key('i');
+	CHECK(menu.Typing() && has("Type the name"));
+	type("fly");
+	CHECK(has("fly_\n") && has("Fly it\nEvery tab\nF\n") && before("Features\n", "Keys\n") && !has("Demos\n\n"));
+	key(K_ENTER);
+	CHECK(!menu.Typing() && menu.Tab() == MenuTab::CAMERAS && has("\"Fly it\" is marked now. Press F or click it"));
+	// A button on another tab.
+	key('i');
+	type("new po");
+	CHECK(has("New point\nPath\nINS\n") && !has("New camera\nCameras"));
+	key(K_BACKSPACE);
+	key(K_ENTER);
+	CHECK(menu.Tab() == MenuTab::PATH);
+	// On the page with the keys, a key finds what it does.
+	menu.ShowTab(MenuTab::OPTIONS);
+	for (int i = 0; i < 10; ++i)
+		key(K_PGDN);
+	key('i');
+	type("g");
+	CHECK(before("Keys\n", "Play path\nOptions, Keys\nG\n") && before("Play path\n", "Features\n") == has("Features\n"));
+	key(K_ENTER);
+	CHECK(menu.Tab() == MenuTab::OPTIONS && has("These keys work") == false && has("Play path\nG\n"));
+	key(K_ENTER);
+	CHECK(has("Press a key"));
+	key(K_ESCAPE);
+	// Demos are only there on their tab, and nothing starts.
+	key('i');
+	type("demo 777");
+	CHECK(has("Nothing has this name."));
+	key(K_ESCAPE);
+	CHECK(menu.IsOpen() && !menu.Typing());
+	menu.ShowTab(MenuTab::DEMOS);
+	actions.played = -1;
+	key('i');
+	type("demo 77");
+	CHECK(has("demo 77\nc1a0\n") && has("demo 770\n"));
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_UPARROW);
+	key(K_ENTER);
+	CHECK(menu.Tab() == MenuTab::DEMOS && shows(770) && !shows(0) && actions.played == -1);
+	// The mouse: the field to the right of the tabs, a result, and somewhere else.
+	point(400, 20);
+	key(K_MOUSE1);
+	CHECK(menu.Typing());
+	type("demo 9");
+	const auto drawn_before = canvas.drawn;
+	key(K_MWHEELDOWN);
+	CHECK(canvas.drawn != drawn_before);
+	key(K_MWHEELUP);
+	point(100, 48 + 24 + 5);
+	key(K_MOUSE1);
+	CHECK(!menu.Typing() && shows(9) && actions.played == -1);
+	key('i');
+	type("x");
+	point(30, 20);
+	key(K_MOUSE1);
+	CHECK(!menu.Typing() && menu.Tab() == MenuTab::CAMERAS);
 }
 
 static void TestMenu()
@@ -3844,7 +3933,7 @@ static void TestMenu()
 			Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
 	};
 	const auto draw = [] {
-		fake.drawn.clear();
+		fake.drawn.clear(); fake.selected.clear();
 		DrawFrame();
 	};
 	const auto drawn = [](const char* text) { return fake.drawn.find(text) != std::string::npos; };
@@ -3873,13 +3962,13 @@ static void TestMenu()
 	Command("bxt_camera_add");
 	Command("bxt_camera_add");
 	draw();
-	CHECK(drawn("Settings of \"2\""));
+	CHECK(IsSelected("Cameras") && IsSelected("2"));
 	key('p');
 	draw();
 	CHECK(drawn("Placed the camera \"2\".") && !drawn("To put it here again"));
 	key(K_PGUP);
 	draw();
-	CHECK(drawn("Settings of \"1\""));
+	CHECK(IsSelected("Cameras") && IsSelected("1"));
 
 	// Settings with the keys.
 	key(K_RIGHTARROW);
@@ -3937,7 +4026,7 @@ static void TestMenu()
 	key('n');
 	key(K_ENTER);
 	draw();
-	CHECK(drawn("Settings of \"X n\""));
+	CHECK(IsSelected("Cameras") && IsSelected("X n"));
 
 	// The mouse moves the pointer and not the player. The settings are the ones in TestDemo().
 	game_turns = false;
@@ -3978,7 +4067,7 @@ static void TestMenu()
 	point(60, 70);
 	key(K_MOUSE1);
 	draw();
-	CHECK(drawn("Settings of \"1\""));
+	CHECK(IsSelected("Cameras") && IsSelected("1"));
 	// The last button.
 	point(1000, 1000);
 	point(-60, -70);
@@ -4014,7 +4103,7 @@ static void TestMenu()
 			key(K_DOWNARROW);
 		draw();
 	};
-	row(17);
+	row(18);
 	key(K_ENTER);
 	draw();
 	CHECK(drawn("Press a key"));
@@ -4049,10 +4138,10 @@ static void TestMenu()
 	key('b');
 	key('b');
 	draw();
-	CHECK(drawn("Path of"));
+	CHECK(IsSelected("Path"));
 	key('b');
 	draw();
-	CHECK(drawn("Demos in the folder of the game"));
+	CHECK(IsSelected("Demos"));
 	key('b');
 	key('b');
 	cvars["bxt_camera_menu_keys"] = "";
@@ -4089,16 +4178,16 @@ static void TestMenu()
 	};
 	Command("bxt_camera_menu");
 	draw();
-	CHECK(drawn("Settings of"));
+	CHECK(drawn("Search") && IsSelected("Cameras"));
 	key(K_F1 + 9);
 	draw();
-	CHECK(drawn("Demos in the folder of the game"));
+	CHECK(IsSelected("Demos"));
 	key(K_F1 + 9);
 	draw();
 	CHECK(!drawn("Cameras"));
 	Command("bxt_camera_demo_menu");
 	draw();
-	CHECK(drawn("Demos in the folder of the game"));
+	CHECK(IsSelected("Demos"));
 	Command("bxt_camera_demo_menu");
 	draw();
 	CHECK(!drawn("Cameras"));
@@ -4106,13 +4195,13 @@ static void TestMenu()
 	Command("bxt_camera_demo_menu");
 	key(K_F1 + 8);
 	draw();
-	CHECK(drawn("Settings of"));
+	CHECK(drawn("Search") && IsSelected("Cameras"));
 	key(K_F1 + 8);
 	draw();
 	CHECK(!drawn("Cameras"));
 	Command("bxt_camera_menu");
 	draw();
-	CHECK(drawn("Settings of"));
+	CHECK(drawn("Search") && IsSelected("Cameras"));
 	fake.client.Key_LookupBinding = old_binding;
 
 	// Locked cameras stay there.
@@ -4128,7 +4217,7 @@ static void TestMenu()
 	Command("bxt_camera_follow", { "player", "behind" });
 	Command("bxt_camera_set", { "9", "9", "9", "9", "9" });
 	draw();
-	CHECK(drawn("Settings of \"1\"") && !drawn("Controlling"));
+	CHECK(IsSelected("Cameras") && IsSelected("1") && !drawn("Controlling"));
 	fake.console.clear();
 	Command("bxt_camera_list");
 	CHECK(Printed("1. 1 at 1 2 3") && Printed("(selected), locked"));
@@ -4302,7 +4391,7 @@ static void TestMenu()
 	cvars["bxt_camera_demo_everything"] = "0";
 	Command("bxt_camera_demo_menu");
 	draw();
-	CHECK(drawn("Demos in the folder of the game") && drawn("+ runs/") && drawn("3 demos") && !drawn("run_1") && drawn("old run") && drawn("c1a0") && drawn("1:25") && drawn("Open folder"));
+	CHECK(IsSelected("Demos") && drawn("+ runs/") && drawn("3 demos") && !drawn("run_1") && drawn("old run") && drawn("c1a0") && drawn("1:25") && drawn("Open folder"));
 	std::filesystem::remove_all(demos);
 	fake.ran.clear();
 	key(K_ENTER);
@@ -4565,7 +4654,7 @@ static void TestMenu()
 	DrawFrame();
 	key(K_MOUSE1);
 	draw();
-	CHECK(drawn("Settings of \"X n\""));
+	CHECK(IsSelected("Cameras") && IsSelected("X n"));
 	demo_playing = 0;
 	DrawFrame();
 
@@ -4635,7 +4724,7 @@ static void TestRecording(const std::filesystem::path& folder)
 	fake.console.clear();
 	Command("bxt_camera_record", { "test" });
 	CHECK(Printed("Recording the camera's view."));
-	fake.drawn.clear();
+	fake.drawn.clear(); fake.selected.clear();
 	auto& steps = fake_video.steps;
 	const std::string corner = "draw 10 230 320 240";
 	CHECK(DrawFrame() == 3);
@@ -4784,7 +4873,7 @@ static void TestRecording(const std::filesystem::path& folder)
 	Command("bxt_camera_record");
 	DrawFrame();
 	fake.level = "maps/c1a1.bsp";
-	fake.drawn.clear();
+	fake.drawn.clear(); fake.selected.clear();
 	DrawFrame();
 	CHECK(fake.drawn == "Recording waits, there's no camera on this map");
 	CHECK(DrawFrame() == 1);
@@ -5201,7 +5290,7 @@ static void TestKinds(const std::filesystem::path& file)
 			Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
 	};
 	const auto drawn = [](const char* text) {
-		fake.drawn.clear();
+		fake.drawn.clear(); fake.selected.clear();
 		DrawFrame();
 		return fake.drawn.find(text) != std::string::npos;
 	};
@@ -5275,7 +5364,7 @@ static void TestKinds(const std::filesystem::path& file)
 	key('f');
 	CHECK(game_key == 'f');
 	Command("bxt_camera_menu");
-	CHECK(drawn("Settings of"));
+	CHECK(drawn("Search") && IsSelected("Cameras"));
 	key('o');
 	for (int i = 0; i < 10; ++i)
 		key(K_PGDN);
@@ -5314,14 +5403,14 @@ static void TestKinds(const std::filesystem::path& file)
 	key('k');
 	CHECK(drawn("There's no camera on this map."));
 	key('n');
-	CHECK(drawn("Kind of the new camera") && drawn("Third person") && drawn("Yours: Follows behind you") && !drawn("Another kind"));
+	CHECK(drawn("Add this kind") && drawn("Third person") && drawn("Yours: Follows behind you") && !drawn("Another kind"));
 	key('2');
-	CHECK(!drawn("Kind of the new camera") && has("1. Free camera at") && !has("follows"));
+	CHECK(!drawn("Add this kind") && has("1. Free camera at") && !has("follows"));
 	key('n');
 	CHECK(drawn("Another kind"));
 	key(K_MWHEELDOWN);
 	key(K_ENTER);
-	CHECK(has("2. Third person") && !drawn("Kind of the new camera"));
+	CHECK(has("2. Third person") && !drawn("Add this kind"));
 	command("bxt_camera_orbit");
 
 	// In the menu it goes on with the settings of the new one.
@@ -5329,14 +5418,14 @@ static void TestKinds(const std::filesystem::path& file)
 	Command("bxt_camera_menu");
 	key('n');
 	key('n');
-	CHECK(drawn("Settings of \"Third person 2\"") && drawn("Your mouse turns it while the"));
+	CHECK(drawn("Search") && IsSelected("Cameras") && IsSelected("Third person 2") && drawn("Your mouse turns it while the"));
 	key('n');
 	key('5');
 	CHECK(drawn("New name: ") && drawn("Enter saves it as a kind"));
 	for (const char letter : std::string("mine"))
 		key(letter);
 	key(K_ENTER);
-	CHECK(drawn("mine") && drawn("Kind of the new camera") && !drawn("New name"));
+	CHECK(drawn("mine") && drawn("Add this kind") && !drawn("New name"));
 	// Removing one of the player's own.
 	for (int i = 0; i < 4; ++i)
 		key(K_UPARROW);
@@ -5347,7 +5436,7 @@ static void TestKinds(const std::filesystem::path& file)
 	key(K_DEL);
 	CHECK(drawn("Removed the kind of camera \"mine\".") && !drawn("mine\n"));
 	key(K_ESCAPE);
-	CHECK(!drawn("Kind of the new camera"));
+	CHECK(!drawn("Add this kind"));
 	// The mouse turned it, which is saved too.
 	command("bxt_camera_save_kind", { "turns" });
 	RemoveCameras();
@@ -5373,7 +5462,7 @@ static void TestKinds(const std::filesystem::path& file)
 	CHECK(game_key == 'h' && !drawn("Fly it"));
 	cvars["bxt_camera_buttons_position"] = "0.5 1";
 	key('h');
-	CHECK(game_key == 0 && cvars["bxt_camera"] == "0" && drawn("Show picture") && !drawn("Settings of"));
+	CHECK(game_key == 0 && cvars["bxt_camera"] == "0" && drawn("Show picture") && !drawn("Search"));
 	key('h');
 	CHECK(cvars["bxt_camera"] == "1" && drawn("Hide picture"));
 	key('d');
@@ -5382,9 +5471,9 @@ static void TestKinds(const std::filesystem::path& file)
 	CHECK(game_key == 'y');
 	// This needs the menu.
 	key('n');
-	CHECK(drawn("Kind of the new camera") && drawn("Attach"));
+	CHECK(drawn("Add this kind") && drawn("Attach"));
 	key(K_ESCAPE);
-	CHECK(!drawn("Kind of the new camera") && drawn("Attach"));
+	CHECK(!drawn("Add this kind") && drawn("Attach"));
 
 	// With a key for the pointer, the game has the mouse and the keys until the player holds it.
 	const int POINTER = K_MOUSE1 + 2;
@@ -5427,13 +5516,13 @@ static void TestKinds(const std::filesystem::path& file)
 	cvars["bxt_camera_buttons_position"] = "";
 	Command("bxt_camera_menu");
 	key('h');
-	CHECK(game_key == 'h' && cvars["bxt_camera"] == "1" && drawn("Settings of") && drawn("Hold MOUSE3 to use the menu.") && turns_player());
+	CHECK(game_key == 'h' && cvars["bxt_camera"] == "1" && drawn("Search") && IsSelected("Cameras") && drawn("Hold MOUSE3 to use the menu. A right click") && turns_player());
 	for (const int other : { K_MOUSE1, K_ESCAPE, K_DOWNARROW, K_MWHEELUP }) {
 		key(other);
-		CHECK(game_key == other && drawn("Settings of"));
+		CHECK(game_key == other && drawn("Search") && IsSelected("Cameras"));
 	}
 	key(POINTER, 1);
-	CHECK(game_key == 0 && !drawn("Hold MOUSE3 to use the menu.") && !turns_player());
+	CHECK(game_key == 0 && !drawn("Hold MOUSE3 to use the menu. A right click") && !turns_player());
 	key('h');
 	CHECK(game_key == 0 && cvars["bxt_camera"] == "0");
 	key('h');
@@ -5446,7 +5535,7 @@ static void TestKinds(const std::filesystem::path& file)
 	}
 	// Flying doesn't need to close it, and works while the pointer is there.
 	key('f');
-	CHECK(drawn("Settings of") && drawn("Stop flying") && drawn("Controlling the camera"));
+	CHECK(drawn("Search") && IsSelected("Cameras") && drawn("Stop flying") && drawn("Controlling the camera"));
 	const auto flown = [&] {
 		const float before = drawn_origins.at(1);
 		keys.forwardmove = 400;
@@ -5474,21 +5563,89 @@ static void TestKinds(const std::filesystem::path& file)
 	key('h');
 	CHECK(game_key == 0 && drawn("wh_"));
 	key(K_ENTER);
-	CHECK(drawn("Settings of \"wh\""));
+	CHECK(drawn("Search") && IsSelected("Cameras") && IsSelected("wh"));
 	key('h');
 	CHECK(game_key == 'h');
 	// Opening the console doesn't close it, and loading a map doesn't either.
 	console_open = true;
 	key('p');
-	CHECK(drawn("Settings of"));
+	CHECK(drawn("Search") && IsSelected("Cameras"));
 	console_open = false;
 	Detour<void __cdecl()>("client:HUD_VidInit")();
 	key('y');
-	CHECK(drawn("Settings of"));
+	CHECK(drawn("Search") && IsSelected("Cameras"));
 	key(POINTER, 1);
 	key(K_ESCAPE);
 	key(POINTER, 0);
-	CHECK(!drawn("Settings of"));
+	CHECK(!drawn("Search"));
+
+	// A right click keeps the pointer, until its key or Esc.
+	Command("bxt_camera_menu");
+	for (const int ends : { POINTER, static_cast<int>(K_ESCAPE) }) {
+		key(K_MOUSE1 + 1);
+		CHECK(game_key == K_MOUSE1 + 1);
+		key(POINTER, 1);
+		key(K_MOUSE1 + 1);
+		CHECK(game_key == 0);
+		key(POINTER, 0);
+		CHECK(!turns_player());
+		key(K_MOUSE1 + 1);
+		key('h');
+		key('h');
+		CHECK(game_key == 0 && !turns_player());
+		key('w');
+		CHECK(game_key == 'w');
+		key(ends);
+		CHECK(turns_player() && drawn("Search"));
+	}
+	// The pointer also works while the player types.
+	key(POINTER, 1);
+	key('i');
+	key(POINTER, 0);
+	CHECK(turns_player());
+	key(POINTER, 1);
+	CHECK(!turns_player());
+	key('w');
+	CHECK(game_key == 0 && drawn("w_"));
+	key(K_ESCAPE);
+	key(POINTER, 0);
+	CHECK(drawn("Search") && !drawn("w_"));
+	Command("bxt_camera_menu");
+
+	// With detached buttons, the keys for the menu only change their tab without the pointer.
+	cvars["bxt_camera_buttons_position"] = "0.5 1";
+	Command("bxt_camera_demo_menu");
+	key('y');
+	CHECK(!drawn("Search") && IsSelected("Demos") && drawn("Record demo"));
+	Command("bxt_camera_menu");
+	key('y');
+	CHECK(!drawn("Search") && IsSelected("Cameras"));
+	Command("bxt_camera_options_menu");
+	key('y');
+	CHECK(drawn("Search") && IsSelected("Options"));
+	Command("bxt_camera_options_menu");
+	key(POINTER, 1);
+	Command("bxt_camera_demo_menu");
+	key('y');
+	CHECK(drawn("Search") && IsSelected("Demos"));
+	Command("bxt_camera_demo_menu");
+	key('y');
+	CHECK(!drawn("Search") && IsSelected("Demos"));
+	// It stays there too, but not after the buttons are gone.
+	key(K_MOUSE1 + 1);
+	key(POINTER, 0);
+	CHECK(!turns_player());
+	key('u');
+	fake.events[BXT_EVENT_FRAME](nullptr, nullptr, nullptr);
+	key('u');
+	CHECK(turns_player() && !drawn("Fly it"));
+	key(POINTER, 1);
+	key('u');
+	key(POINTER, 0);
+	CHECK(turns_player() && drawn("Fly it"));
+	cvars["bxt_camera_buttons_position"] = "";
+	Command("bxt_camera_menu");
+	Command("bxt_camera_menu");
 
 	cvars["bxt_camera_menu_keys"] = "";
 	key('h');

@@ -48,4 +48,7 @@ namespace camera
 	MenuPart& CameraPart();
 	MenuPart& PathPart();
 	MenuPart& DemoPart();
+	// The same as in MenuActions.
+	std::vector<DemoFile> AllDemos();
+	int ShowDemo(const std::string& name);
 }
