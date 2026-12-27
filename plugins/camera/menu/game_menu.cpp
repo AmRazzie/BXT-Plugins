@@ -1,6 +1,9 @@
 #include "game_menu.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -282,7 +285,21 @@ namespace camera
 			double last_time = 0;
 			// The game shouldn't see that these are released.
 			std::set<int> taken;
+			std::map<int, double> pressed; // When, for keys that are held down.
 			bool shift = false;
+
+			// The system repeats keys that are held down, which is only useful for moving in the menu and for typing.
+			bool Repeated(int key)
+			{
+				constexpr double LONGEST_REPEAT = 1;
+				const int moving[] = { K_UPARROW, K_DOWNARROW, K_LEFTARROW, K_RIGHTARROW, K_PGUP, K_PGDN, K_KP_UPARROW, K_KP_DOWNARROW,
+					K_KP_LEFTARROW, K_KP_RIGHTARROW, K_KP_PGUP, K_KP_PGDN, K_MWHEELUP, K_MWHEELDOWN };
+				const double now = Now();
+				const auto before = pressed.find(key);
+				const bool repeated = before != pressed.end() && now - before->second < LONGEST_REPEAT;
+				pressed[key] = now;
+				return repeated && !menu.Typing() && std::find(std::begin(moving), std::end(moving), key) == std::end(moving);
+			}
 
 			bool ConsoleOpen()
 			{
@@ -305,11 +322,13 @@ namespace camera
 				shift = down != 0;
 			if (!down) {
 				menu.KeyUp(key);
+				pressed.erase(key);
 				return taken.erase(key) != 0;
 			}
 			if (!MenuOpen() || ConsoleOpen()) {
 				last = key;
 				last_time = Now();
+				pressed[key] = Now();
 				return false;
 			}
 			if (key == '`' || key == '~') {
@@ -319,6 +338,8 @@ namespace camera
 			taken.insert(key);
 			// There's no console now, so the mouse is for the menu.
 			control::in_game = true;
+			if (Repeated(key))
+				return true;
 			const auto opens = [name = KeyName(key)](MenuTab tab) {
 				return !name.empty() && (name == new_open_keys[static_cast<int>(tab)] || SameName(name, menu_actions.OpenKey(tab)));
 			};

@@ -2980,6 +2980,12 @@ static void TestMenu()
 	CHECK(fake.ran == "playdemo \"broken\"");
 	key('q');
 	CHECK(fake.ran == "playdemo \"old run\"");
+	// One click too many doesn't stop it, and holding the key neither.
+	key('g', 1);
+	key('g', 1);
+	key('g');
+	draw();
+	CHECK(drawn("Click again to stop the folder") && drawn("Stop folder"));
 	key('g');
 	draw();
 	CHECK(drawn("The folder stops after this demo.") && drawn("Play from here"));
@@ -2993,6 +2999,7 @@ static void TestMenu()
 	key('g');
 	draw();
 	CHECK(fake.ran == "playdemo \"runs/easy/run_3\"" && drawn("1 of 3"));
+	key('g');
 	key('g');
 	key(K_DOWNARROW);
 	key(K_DOWNARROW);

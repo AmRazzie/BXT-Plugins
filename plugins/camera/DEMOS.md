@@ -76,7 +76,7 @@ Select a folder in the menu and click **Play folder** two times, or use `bxt_cam
 - Each demo stops a moment before its end and the next one loads, so you don't see the game's main menu in between. After the last one, it's the same as with a single demo.
 - In the list, the folder shows which demo plays, such as `2 of 12`.
 - A demo that can't be played is skipped.
-- It's over if you leave the demo, start another one, or click **Stop folder**. With that button, the demo that plays now goes on.
+- It's over if you leave the demo, start another one, or click **Stop folder** two times. With that button, the demo that plays now goes on.
 
 ## Recording demos
 

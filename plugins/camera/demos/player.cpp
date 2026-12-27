@@ -196,8 +196,10 @@ namespace camera
 				if (name != new_name)
 					times_open = false;
 				// The player started another demo.
-				if (queue.Active() && !SameName(queue.demos[queue.at], new_name))
+				if (queue.Active() && !SameName(queue.demos[queue.at], new_name)) {
+					Print("The folder stops, because the demo \"" + new_name + "\" was started.");
 					queue = {};
+				}
 				name = new_name;
 			}
 
@@ -323,6 +325,8 @@ namespace camera
 				// Commands of plugins don't go through Cbuf_AddText() above.
 				Started(queue.demos[at]);
 				last_position = 0;
+				if (queue.demos.size() > 1)
+					Print("Demo " + std::to_string(at + 1) + " of " + std::to_string(queue.demos.size()) + " in the folder: " + name);
 				api->run(plugin, ("playdemo \"" + name + "\"").c_str());
 			}
 
@@ -352,10 +356,13 @@ namespace camera
 				if (!queue.began)
 					Print("The demo \"" + name + "\" couldn't be played.");
 				const bool ended = !queue.began || !ReadTimes(true) || last_position > times.Length() - NEAR_END;
-				if (ended && queue.HasNext() && Map().empty())
+				if (ended && queue.HasNext() && Map().empty()) {
 					PlayFromFolder(queue.at + 1);
-				else
+				} else {
+					if (queue.HasNext())
+						Print("The folder stops, because the demo was left.");
 					queue = {};
+				}
 			}
 
 			void Goto(double position)

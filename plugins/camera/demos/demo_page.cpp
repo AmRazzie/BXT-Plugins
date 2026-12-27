@@ -164,7 +164,8 @@ namespace camera
 			{
 				switch (action) {
 				case MenuAction::RECORD_DEMO: return RunCommand(demo::RecordCommand);
-				case MenuAction::PLAY_FOLDER: return RunCommand(demo::FolderCommand);
+				// One click too many when it starts shouldn't stop it.
+				case MenuAction::PLAY_FOLDER: return Sure("stop") ? RunCommand(demo::FolderCommand) : "Click again to stop the folder after this demo.";
 				case MenuAction::PREVIOUS_DEMO: return RunCommand(demo::PreviousCommand);
 				case MenuAction::NEXT_DEMO: return RunCommand(demo::NextCommand);
 				case MenuAction::DEMO_BACK: return RunCommand(demo::BackCommand);
