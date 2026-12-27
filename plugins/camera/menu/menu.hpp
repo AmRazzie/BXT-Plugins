@@ -111,7 +111,7 @@ namespace camera
 		// Whether they also work while the menu is closed.
 		virtual bool KeysInGame() = 0;
 		virtual void SetKeysInGame(bool on) = 0;
-		// The key that opens the menu with this tab, or an empty text. The one for CAMERAS opens it with the last tab.
+		// The key that opens the menu with this tab, or an empty text.
 		virtual std::string OpenKey(MenuTab tab) = 0;
 		// An empty text removes it.
 		virtual void SetOpenKey(MenuTab tab, const std::string& key) = 0;
@@ -124,7 +124,7 @@ namespace camera
 		// Of the background, from 0 to 1.
 		virtual float MenuTransparency() = 0;
 		virtual float ButtonsTransparency() = 0;
-		// The names of keys that don't work for the buttons in the game, because the player moves or shoots with them.
+		// The names of keys that don't work for the buttons now, because the player needs them in the game.
 		virtual std::vector<std::string> PlayerKeys() = 0;
 		// For a click on a detached button while the menu is closed. It can open the menu.
 		virtual void RunInGame(MenuAction action) = 0;
@@ -134,6 +134,8 @@ namespace camera
 
 	// The name of a key in the console, or an empty text if it can't be bound.
 	std::string KeyName(int key);
+	// These always do the same in the menu, such as the arrows and the mouse wheel.
+	bool IsFixed(int key);
 
 	// The menu without the game. Keys are the engine's key numbers.
 	class Menu
@@ -160,8 +162,12 @@ namespace camera
 		// What a key does there while the menu is closed. The other keys are for GameAction().
 		MenuAction DetachedAction(int key, bool demo);
 		bool IsPointerKey(int key);
-		// While the menu is closed, the mouse is for the detached buttons.
+		// If the player chose one, the menu only gets the mouse and the keys while it's held. The game has them before that.
+		bool HasPointerKey();
+		// The player holds it, or lets go of it.
 		void Point(bool on);
+		// Whether this key does something in the open menu now.
+		bool Uses(int key);
 		bool IsOpen() const { return open; }
 		// All keys are for a name now, or for choosing a key.
 		bool Typing() const { return typing || changed_key >= 0; }
@@ -205,6 +211,10 @@ namespace camera
 		void ReadButtonsPosition();
 		void ReadKeys();
 		int Key(MenuTab tab, MenuAction action) const;
+		int PointerKey() const { return Key(MenuTab::CAMERAS, MenuAction::POINTER); }
+		// Whether the mouse and the keys are for the menu or the detached buttons now.
+		bool Active() const { return pointing || (open && !PointerKey()); }
+		MenuAction FindAction(int key) const;
 		void ChangeKey(int key);
 		void RemoveKey();
 		// Actions that have this key get the old one. Returns the button that has no key after that, if there is one.
@@ -304,8 +314,8 @@ namespace camera
 		Area timeline_area, timeline_track;
 		Area panel, title, close, tabs[TAB_COUNT];
 		Area buttons_area, detach, button_tabs[TAB_COUNT];
-		std::vector<std::string> player_keys; // Only while the menu is closed.
-		bool pointing = false; // With the detached buttons, while the menu is closed.
+		std::vector<std::string> player_keys;
+		bool pointing = false; // The player holds the key for that.
 		int row_height = 1;
 		int screen_width = 0, screen_height = 0;
 		float mouse_x = -1, mouse_y = -1;

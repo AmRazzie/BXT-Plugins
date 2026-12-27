@@ -96,7 +96,8 @@ namespace camera
 				demo::NewLevel();
 			} else {
 				mixer->Restart();
-				CloseMenu();
+				if (!MenuSharesKeys())
+					CloseMenu();
 				// A new map or a loaded save, where the player has to be able to move.
 				control::enabled = false;
 			}

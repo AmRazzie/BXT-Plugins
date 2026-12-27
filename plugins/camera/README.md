@@ -54,12 +54,11 @@ The menu has the tabs **Cameras**, **Path**, **Demos** and **Options**. Click a 
 
 | Command | What it does |
 | --- | --- |
-| `bxt_camera_menu` | Opens and closes the menu, on the tab that was open the last time. |
-| `bxt_camera_path_menu`, `bxt_camera_demo_menu`, `bxt_camera_options_menu` | Opens and closes the menu on the tab for paths, demos or options. If another tab is open, it changes the tab. |
+| `bxt_camera_menu`, `bxt_camera_path_menu`, `bxt_camera_demo_menu`, `bxt_camera_options_menu` | Opens and closes the menu on the tab for cameras, paths, demos or options. If another tab is open, it changes the tab. |
 
 These need a key, because the menu doesn't work while the console is open.
 
-- Use the mouse, or the keys that are written on the buttons. The same key or Esc closes the menu. The game goes on behind it.
+- Use the mouse, or the keys that are written on the buttons. The same key or Esc closes the menu. The game goes on behind it, and you can [play while it's open](#playing-while-the-menu-is-open).
 - Drag the bar at the side of a list to go through it quickly, or use the mouse wheel.
 - Drag the top of the menu to move it, and it stays there. **Position** on the page **Menu** of the options puts it back next to the camera's picture.
 - The upper buttons are for the open tab. The ones below the line are the same on every tab:
@@ -85,13 +84,24 @@ These need a key, because the menu doesn't work while the console is open.
 | `bxt_camera_buttons_position` | | Where the detached buttons are, as a part of the screen, such as `0.5 1`. With nothing, they're in the menu. |
 | `bxt_camera_menu_position` | | Where you moved the menu, as a part of the screen, such as `0.5 1`. Nothing puts it next to the camera's picture. |
 
+### Playing while the menu is open
+
+Normally the open menu has your mouse and all keys. To play while it's open, choose a key for **Hold for pointer** on the page **Keys** of the options.
+
+- Until you hold that key, the game has your mouse and your keys, and your binds work as always. The keys on the buttons are darker then.
+- While you hold it, the mouse moves the pointer. The keys on the buttons, the arrows, Enter, Esc and the mouse wheel are for the menu.
+- Your keys for moving, jumping, ducking and walking slowly always move you. If a button has such a key, for example S for saving, it isn't shown. Click the button, or choose another key for it.
+- The key that opens the menu also closes it without holding anything. While you type a name or choose a new key, all keys are for the menu.
+- **Fly it** and **Turn with mouse** leave the menu open, and it stays open when you load a save.
+- This is also for the detached buttons, and for the keys that [work while the menu is closed](#the-keys-in-the-game).
+
 ### Detached buttons
 
 **Detach** in the lower right corner of the menu moves all buttons to their own place, which stays on the screen while the menu is closed. **Attach** puts them back.
 
 - Drag them by the free space next to the tabs. They have their own tabs for cameras, paths and demos.
-- Their keys work in the game, also if **These keys work** is only on for the menu. Keys for moving, shooting and other commands that start with `+` stay as they are, so buttons with such a key don't show it.
-- To click them in the game, choose a key for **Hold for pointer** on the page **Keys**. While you hold that key, your mouse moves the pointer and doesn't turn you, and you can still walk.
+- To click them in the game, choose a key for **Hold for pointer** on the page **Keys**. While you hold that key, your mouse moves the pointer and doesn't turn you, and the keys on the buttons work.
+- Without such a key, the keys on the buttons always work in the game, also if **These keys work** is only on for the menu. Keys for moving, shooting and other commands that start with `+` stay as they are then, so buttons with such a key don't show it.
 - Buttons that need a list or a name open the menu, for example **New camera** and **Play**.
 - **Hide HUD** also hides the buttons, and its key brings them back. They're never in the videos of the camera.
 - **Plugin settings** in the Presets plugin also saves where they are.
@@ -100,6 +110,7 @@ These need a key, because the menu doesn't work while the console is open.
 
 With `bxt_camera_game_keys 1`, the keys of the menu also work while it's closed. For example, F flies the camera and T turns it with your mouse. A text at the bottom of the screen tells what a key did.
 
+- If you chose a key for **Hold for pointer**, they only work while you hold it, and only your keys for moving stay as they are.
 - Your binds aren't changed. While this is on, a key of the menu does what the button does, and your bind for that key works again when you turn it off.
 - Keys for moving, shooting and other commands that start with `+` stay as they are. If a button has such a key, for example S for saving, choose another key for it.
 - The keys for the points of a [path](CAMERAS.md#moving-along-a-path) work too, unless a button on the tab **Cameras** has the same key.
