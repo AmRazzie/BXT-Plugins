@@ -1,5 +1,9 @@
-// Everything that the game, Bunnymod XT and the plugins print goes through Con_Printf(), or Con_DPrintf() for the
-// messages of "developer 1". This is in front of both. It also notices the commands that the player types.
+// Changes what the game, Bunnymod XT and the plugins print, and notices the commands that the player types.
+//
+// In versions with the newer console, all text comes to it through VGuiWrap2_ConPrintf(), or VGuiWrap2_ConDPrintf() for
+// the messages of "developer 1". The older console doesn't have these, so there this is in front of Con_Printf() and
+// Con_DPrintf(). That's not used in newer versions, because the ones that the client library gets aren't always the
+// ones that the engine itself uses.
 
 #include <chrono>
 #include <cstdarg>
@@ -25,14 +29,17 @@ namespace console
 	namespace
 	{
 		using PrintFunction = void (__cdecl*)(char* format, ...);
+		using ConsolePrint = void (__cdecl*)(const char* text);
 
 		std::thread::id main_thread;
 		std::unique_ptr<Lines> normal, developer;
 		Repeats repeats;
 
 		bool hooks_tried;
+		// Whether the lines are changed on their way to the newer console, or in the functions for printing.
+		bool newer_console;
+		ConsolePrint next_VGuiWrap2_ConPrintf, next_VGuiWrap2_ConDPrintf;
 		PrintFunction next_Con_Printf, next_Con_DPrintf;
-		void (__cdecl* next_VGuiWrap2_ConPrintf)(const char* text);
 		void (__cdecl* next_Cbuf_AddText)(const char* text);
 		void (__cdecl* next_Key_Event)(int key, int down);
 		int (__cdecl* next_ClientCmd)(char* command);
@@ -41,8 +48,6 @@ namespace console
 
 		// Text that is already filtered, or that this plugin prints itself.
 		bool pass;
-		// Text that gets the other color.
-		bool highlighting;
 		// Whether what Bunnymod XT prints comes here. If it doesn't, the engine's own messages don't either.
 		bool seen = true;
 		// While the game handles the Enter key in its older console.
@@ -67,44 +72,46 @@ namespace console
 			return std::this_thread::get_id() == main_thread;
 		}
 
-		void CallNext(PrintFunction next, const std::string& text)
+		bool Works()
+		{
+			return newer_console || next_Con_Printf;
+		}
+
+		void SendNormal(const std::string& text)
 		{
 			if (text.empty())
 				return;
 			Set passing(pass, true);
-			next(const_cast<char*>("%s"), text.c_str());
+			if (newer_console)
+				next_VGuiWrap2_ConPrintf(text.c_str());
+			else
+				next_Con_Printf(const_cast<char*>("%s"), text.c_str());
 		}
 
-		using ConsolePrint = void (__cdecl*)(const char* text);
-
-		// The newer console has a second color, which the game uses for the messages of "developer 1".
-		ConsolePrint ColoredPrint()
+		void SendDeveloper(const std::string& text)
 		{
-			return api->game_function(plugin, "engine:VGuiWrap2_ConPrintf")
-				? reinterpret_cast<ConsolePrint>(api->game_function(plugin, "engine:VGuiWrap2_ConDPrintf"))
-				: nullptr;
-		}
-
-		void __cdecl VGuiWrap2_ConPrintf(const char* text)
-		{
-			const auto colored = highlighting ? ColoredPrint() : nullptr;
-			(colored ? colored : next_VGuiWrap2_ConPrintf)(text);
+			if (text.empty())
+				return;
+			Set passing(pass, true);
+			if (newer_console)
+				next_VGuiWrap2_ConDPrintf(text.c_str());
+			else
+				next_Con_DPrintf(const_cast<char*>("%s"), text.c_str());
 		}
 
 		void PrintNormal(const std::string& text, bool highlight)
 		{
-			if (highlight && !ColoredPrint()) {
-				CallNext(next_Con_Printf, ">> " + text);
-				return;
-			}
-			Set coloring(highlighting, highlight);
-			CallNext(next_Con_Printf, text);
+			// The newer console has a second color, which the game uses for the messages of "developer 1".
+			if (highlight && newer_console)
+				SendDeveloper(text);
+			else
+				SendNormal(highlight ? ">> " + text : text);
 		}
 
 		void PrintDeveloper(const std::string& text, bool highlight)
 		{
 			// These already have the other color.
-			CallNext(next_Con_DPrintf, highlight ? ">> " + text : text);
+			SendDeveloper(highlight ? ">> " + text : text);
 		}
 
 		Verdict Decide(const std::string& line, bool complete)
@@ -128,24 +135,42 @@ namespace console
 				|| (IsOn(settings.filter) && (!only.empty() || !filters->All().empty()));
 		}
 
-		void Print(PrintFunction next, Lines& lines, Lines& others, const char* text)
+		// Returns false if the text should just be printed.
+		bool IsForPlugin()
 		{
-			if (!OnMainThread() || pass) {
-				if (OnMainThread())
-					seen = true;
-				next(const_cast<char*>("%s"), text);
-				return;
-			}
+			if (!OnMainThread())
+				return false;
+			seen = true;
+			return !pass;
+		}
 
+		void Print(void (*send)(const std::string&), Lines& lines, Lines& others, const char* text)
+		{
 			record->Print(text);
 			others.Flush();
 			if (ChangesLines()) {
 				lines.Print(text);
 			} else {
 				lines.Flush();
-				CallNext(next_Con_Printf, repeats.Finish());
-				CallNext(next, text);
+				SendNormal(repeats.Finish());
+				send(text);
 			}
+		}
+
+		void __cdecl VGuiWrap2_ConPrintf(const char* text)
+		{
+			if (newer_console && text && IsForPlugin())
+				Print(SendNormal, *normal, *developer, text);
+			else
+				next_VGuiWrap2_ConPrintf(text);
+		}
+
+		void __cdecl VGuiWrap2_ConDPrintf(const char* text)
+		{
+			if (newer_console && text && IsForPlugin())
+				Print(SendDeveloper, *developer, *normal, text);
+			else
+				next_VGuiWrap2_ConDPrintf(text);
 		}
 
 		// As long as the engine's own buffer.
@@ -159,18 +184,22 @@ namespace console
 		void __cdecl Con_Printf(char* format, ...)
 		{
 			FORMAT(text, format);
-			Print(next_Con_Printf, *normal, *developer, text);
+			if (IsForPlugin())
+				Print(SendNormal, *normal, *developer, text);
+			else
+				next_Con_Printf(const_cast<char*>("%s"), text);
 		}
 
 		void __cdecl Con_DPrintf(char* format, ...)
 		{
 			FORMAT(text, format);
 			// The game doesn't show these without "developer 1", so there's nothing to change.
-			if (OnMainThread() && !pass && GetCvarFloat(const_cast<char*>("developer")) == 0) {
-				CallNext(next_Con_DPrintf, text);
-				return;
-			}
-			Print(next_Con_DPrintf, *developer, *normal, text);
+			if (IsForPlugin() && GetCvarFloat(const_cast<char*>("developer")) != 0)
+				Print(SendDeveloper, *developer, *normal, text);
+			else if (OnMainThread())
+				SendDeveloper(text);
+			else
+				next_Con_DPrintf(const_cast<char*>("%s"), text);
 		}
 
 		// Bunnymod XT saves its data in demos as comments. The game puts hundreds of them into its command queue at once
@@ -260,14 +289,16 @@ namespace console
 			GetCvarFloat = engine->pfnGetCvarFloat;
 			ConsoleIsVisible = engine->Con_IsVisible;
 
+			if (!Hook<int (__cdecl*)(char*)>(engine->pfnClientCmd, ClientCmd, &next_ClientCmd))
+				Say("The commands you type may not be remembered in this version of the game.\n");
+			if (newer_console)
+				return;
 			if (!Hook<PrintFunction>(engine->Con_Printf, Con_Printf, &next_Con_Printf)) {
 				Say("Couldn't change how the game prints, so only the overflow messages in demos are stopped.\n");
 				return;
 			}
 			if (!Hook<PrintFunction>(engine->Con_DPrintf, Con_DPrintf, &next_Con_DPrintf))
 				Say("The messages of \"developer 1\" can't be changed in this version of the game.\n");
-			if (!Hook<int (__cdecl*)(char*)>(engine->pfnClientCmd, ClientCmd, &next_ClientCmd))
-				Say("The commands you type may not be remembered in this version of the game.\n");
 		}
 	}
 
@@ -284,7 +315,10 @@ namespace console
 
 		if (!HookBXT("engine:Cbuf_AddText", Cbuf_AddText, &next_Cbuf_AddText))
 			Say("Couldn't change the command queue, so demos can still print \"Cbuf_AddText: overflow\".\n");
-		HookBXT("engine:VGuiWrap2_ConPrintf", VGuiWrap2_ConPrintf, &next_VGuiWrap2_ConPrintf);
+		const bool hooked = HookBXT("engine:VGuiWrap2_ConPrintf", VGuiWrap2_ConPrintf, &next_VGuiWrap2_ConPrintf)
+			&& HookBXT("engine:VGuiWrap2_ConDPrintf", VGuiWrap2_ConDPrintf, &next_VGuiWrap2_ConDPrintf);
+		newer_console = hooked && api->game_function(plugin, "engine:VGuiWrap2_ConPrintf")
+			&& api->game_function(plugin, "engine:VGuiWrap2_ConDPrintf");
 		HookBXT("engine:Key_Event", Key_Event, &next_Key_Event);
 		HookEngine();
 	}
@@ -292,10 +326,10 @@ namespace console
 	void UpdateOutput()
 	{
 		HookEngine();
-		if (!next_Con_Printf)
+		if (!Works())
 			return;
 		Flush();
-		CallNext(next_Con_Printf, repeats.Check(Seconds()));
+		SendNormal(repeats.Check(Seconds()));
 		#ifdef _WIN32
 		if (GetAsyncKeyState(VK_RETURN) & 0x8000)
 			enter_time = Seconds();
@@ -304,9 +338,9 @@ namespace console
 
 	void StopOutput()
 	{
-		if (next_Con_Printf) {
+		if (Works()) {
 			Flush();
-			CallNext(next_Con_Printf, repeats.Finish());
+			SendNormal(repeats.Finish());
 		}
 		// The hooks are removed after this.
 		pass = true;
@@ -314,9 +348,9 @@ namespace console
 
 	void Say(const std::string& text)
 	{
-		if (next_Con_Printf) {
+		if (Works()) {
 			Flush();
-			CallNext(next_Con_Printf, repeats.Finish());
+			SendNormal(repeats.Finish());
 			seen = false;
 		}
 		Set passing(pass, true);

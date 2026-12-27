@@ -15,4 +15,7 @@ add_executable(console-qol-tests console_qol.cpp ${console}/filters.cpp ${consol
 	${console}/output.cpp ${console}/plugin.cpp ${console}/record.cpp ${console}/typed.cpp)
 target_include_directories(console-qol-tests PRIVATE ${console})
 target_link_libraries(console-qol-tests PRIVATE sdk Threads::Threads ${CMAKE_DL_LIBS})
-add_test(NAME console-qol COMMAND console-qol-tests)
+add_test(NAME console-qol-old-console COMMAND console-qol-tests)
+add_test(NAME console-qol-new-console COMMAND console-qol-tests new)
+# Both write the plugin's files to the same place.
+set_tests_properties(console-qol-old-console console-qol-new-console PROPERTIES RUN_SERIAL TRUE)

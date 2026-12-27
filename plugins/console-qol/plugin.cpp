@@ -72,7 +72,8 @@ namespace
 			text += "Filtering is off. Use bxt_console_filter 1 to turn it on.\n";
 		Say(text);
 		if (!OutputWorks())
-			Say("The game's own messages can't be changed in this version of the game. Please report this.\n");
+			Say("The game's own messages can't be changed in this version of the game. Please report this with the number "
+				+ std::to_string(api->build_number(plugin)) + ".\n");
 	}
 
 	void BXT_CALL Add(bxt_plugin*, int argc, const char* const* argv, void* user)

@@ -43,6 +43,8 @@ static std::string Read(const std::filesystem::path& path)
 	return { std::istreambuf_iterator<char>(file), {} };
 }
 
+static bool new_console = false;
+
 static void TestMatches()
 {
 	CHECK(Matches("Cbuf_AddText: overflow", "Cbuf_AddText: overflow"));
@@ -259,7 +261,8 @@ static void (__cdecl* add_text)(const char*);
 static std::string queue, ran;
 static void (__cdecl* key_event)(int, int);
 static void (__cdecl* console_print)(const char*);
-static bool console_visible = false, new_console = false;
+static void (__cdecl* console_dprint)(const char*);
+static bool console_visible = false;
 static cvar_t second_cvar{ const_cast<char*>("Sv_gravity"), const_cast<char*>("800") };
 static cvar_t first_cvar{ const_cast<char*>("sv_cheats"), const_cast<char*>("0"), 0, 0, &second_cvar };
 static cvar_t* cvar_list = &first_cvar;
@@ -283,14 +286,24 @@ static void __cdecl EnginePrintf(char* format, ...)
 		shown += text;
 }
 
-// Like in the game, where it can use the other function.
+// The older one can use the other function.
 static void __cdecl EngineDPrintf(char* format, ...)
 {
 	FORMAT(text);
-	if (developer_value) {
-		shown_developer += text;
+	if (!developer_value)
+		return;
+	shown_developer += text;
+	if (new_console)
+		console_dprint(text);
+	else
 		(printf_detour ? printf_detour : EnginePrintf)(const_cast<char*>("%s"), text);
-	}
+}
+
+// With the newer console the client library gets another function than the one that the engine uses.
+static void __cdecl ClientPrintf(char* format, ...)
+{
+	FORMAT(text);
+	EnginePrintf(const_cast<char*>("%s"), text);
 }
 
 static int BXT_CALL FakeHook(bxt_plugin*, void* target, void* detour, void** original)
@@ -332,9 +345,10 @@ static bxt_api MakeApi()
 			// The older console.
 			*next = reinterpret_cast<void*>(+[](int, int) { add_text("map c1a0"); add_text("\n"); });
 		} else {
-			CHECK(function == "engine:VGuiWrap2_ConPrintf");
-			console_print = reinterpret_cast<void (__cdecl*)(const char*)>(detour);
-			*next = reinterpret_cast<void*>(&NewConsolePrint);
+			const bool normal = function == "engine:VGuiWrap2_ConPrintf";
+			CHECK(normal || function == "engine:VGuiWrap2_ConDPrintf");
+			(normal ? console_print : console_dprint) = reinterpret_cast<void (__cdecl*)(const char*)>(detour);
+			*next = reinterpret_cast<void*>(normal ? &NewConsolePrint : &NewConsoleDPrint);
 		}
 		return 1;
 	};
@@ -343,6 +357,7 @@ static bxt_api MakeApi()
 			return nullptr;
 		return reinterpret_cast<void*>(std::string(name) == "engine:VGuiWrap2_ConDPrintf" ? &NewConsoleDPrint : &NewConsolePrint);
 	};
+	api.build_number = [](bxt_plugin*) { return 6153; };
 	api.run = [](bxt_plugin*, const char* text) { ran = text; };
 	return api;
 }
@@ -355,10 +370,20 @@ static std::string Run(const std::string& name, const std::vector<const char*>& 
 	return shown;
 }
 
+static PrintFunction Printf()
+{
+	return new_console ? EnginePrintf : printf_detour;
+}
+
+static PrintFunction DPrintf()
+{
+	return new_console ? EngineDPrintf : dprintf_detour;
+}
+
 static std::string Game(const char* text)
 {
 	shown.clear();
-	printf_detour(const_cast<char*>("%s"), text);
+	Printf()(const_cast<char*>("%s"), text);
 	return shown;
 }
 
@@ -397,13 +422,9 @@ static void TestFeatures(T frame)
 	CHECK(Run("bxt_console_highlight_list").compare(0, 5, "(x3)\n") == 0);
 	cvars["bxt_console_combine"] = "0";
 
-	// Highlighting, in both consoles.
 	CHECK(Run("bxt_console_highlight_add", { "error" }) == "Highlighting lines with \"error\".\n");
-	CHECK(Game("an Error\nfine\n") == ">> an Error\nfine\n");
-	new_console = true;
-	CHECK(Game("an Error\nfine\n") == "!an Error\nfine\n");
-	new_console = false;
-	CHECK(Run("bxt_console_highlight_list") == "1. \"error\", highlighted 2 times\n");
+	CHECK(Game("an Error\nfine\n") == (new_console ? "!an Error\nfine\n" : ">> an Error\nfine\n"));
+	CHECK(Run("bxt_console_highlight_list") == "1. \"error\", highlighted 1 time\n");
 	CHECK(Run("bxt_console_highlight_clear") == "Removed every highlight.\n");
 
 	// Only some lines.
@@ -443,7 +464,7 @@ static void TestFeatures(T frame)
 static void TestPlugin()
 {
 	static const auto api = MakeApi();
-	functions.Con_Printf = EnginePrintf;
+	functions.Con_Printf = new_console ? ClientPrintf : EnginePrintf;
 	functions.Con_DPrintf = EngineDPrintf;
 	functions.Con_IsVisible = [] { return console_visible ? 1 : 0; };
 	functions.pfnClientCmd = [](char*) { return 0; };
@@ -465,7 +486,7 @@ static void TestPlugin()
 	client_loaded = true;
 	const auto frame = [] { events[BXT_EVENT_FRAME](nullptr, nullptr, nullptr); };
 	frame();
-	CHECK(printf_detour && dprintf_detour);
+	CHECK(!printf_detour == new_console && !dprintf_detour == new_console);
 
 	// Without filters nothing changes.
 	cvars["bxt_console_combine"] = "0";
@@ -474,7 +495,7 @@ static void TestPlugin()
 	CHECK(Game("100%d %s\n") == "100%d %s\n");
 	CHECK(Game("part") == "part");
 	shown.clear();
-	printf_detour(const_cast<char*>("%d %.2f %s\n"), 5, 1.5, "x");
+	Printf()(const_cast<char*>("%d %.2f %s\n"), 5, 1.5, "x");
 	CHECK(shown == "5 1.50 x\n");
 
 	CHECK(Run("bxt_console_filter_add").find("Usage") != std::string::npos);
@@ -498,19 +519,19 @@ static void TestPlugin()
 
 	// Messages for developers.
 	shown.clear();
-	dprintf_detour(const_cast<char*>("%s"), "Cbuf_AddText: overflow\n");
+	DPrintf()(const_cast<char*>("%s"), "Cbuf_AddText: overflow\n");
 	CHECK(shown_developer.empty() && Run("bxt_console_filter_list").find("339") != std::string::npos);
 	developer_value = 1;
 	Game("first ");
-	dprintf_detour(const_cast<char*>("%s"), "Cbuf_AddText: overflow\n");
-	dprintf_detour(const_cast<char*>("second %d\n"), 2);
-	CHECK(shown == "first second 2\n" && shown_developer == "second 2\n");
+	DPrintf()(const_cast<char*>("%s"), "Cbuf_AddText: overflow\n");
+	DPrintf()(const_cast<char*>("second %d\n"), 2);
+	CHECK(shown == (new_console ? "first !second 2\n" : "first second 2\n") && (new_console || shown_developer == "second 2\n"));
 	Game("\n");
 	CHECK(Run("bxt_console_filter_list").find("340") != std::string::npos);
 
 	// Other threads don't touch the filters.
 	shown.clear();
-	std::thread([] { printf_detour(const_cast<char*>("Cbuf_AddText: overflow\n")); }).join();
+	std::thread([] { Printf()(const_cast<char*>("Cbuf_AddText: overflow\n")); }).join();
 	CHECK(shown == "Cbuf_AddText: overflow\n");
 
 	cvars["bxt_console_filter"] = "0";
@@ -518,9 +539,9 @@ static void TestPlugin()
 	CHECK(Run("bxt_console_filter_list").find("Filtering is off") != std::string::npos);
 	cvars["bxt_console_filter"] = "1";
 
-	// If the engine prints with another function than the client library.
+	// If the older engine prints with another function than the client library.
 	bxt_uses_same_function = false;
-	CHECK(Run("bxt_console_filter_list").find("Please report") != std::string::npos);
+	CHECK((Run("bxt_console_filter_list").find("report this with the number 6153") == std::string::npos) == new_console);
 	bxt_uses_same_function = true;
 
 	CHECK(Run("bxt_console_filter_remove", { "2" }).find("no filter") != std::string::npos);
@@ -538,8 +559,9 @@ static void TestPlugin()
 	Run("bxt_console_filter_clear");
 }
 
-int main(int, char** argv)
+int main(int argc, char** argv)
 {
+	new_console = argc > 1 && std::string(argv[1]) == "new";
 	// The plugin's file from the last time, which is next to the tests.
 	std::filesystem::remove(std::filesystem::path(argv[0]).parent_path() / "history.txt");
 	TestMatches();

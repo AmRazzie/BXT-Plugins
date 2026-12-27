@@ -96,7 +96,7 @@ The last 500 different commands are in `history.txt` in the plugin's folder. Com
 
 ## Good to know
 
-- Hidden and combined lines are also left out of `qconsole.log`, which the game writes with `-condebug`, and of the text at the top of the screen.
+- `qconsole.log`, which the game writes with `-condebug`, still has every line. Only with the older console the hidden and combined lines are left out of it too.
 - Only new lines are changed. The ones that are already in the console stay there.
 - The commands you type are always shown in the newer console, because it writes them itself.
 - The plugin's own messages are never hidden, and searching and saving leave them out.
