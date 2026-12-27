@@ -1,6 +1,15 @@
-add_plugin(camera camera.cpp game.cpp plugin.cpp saved.cpp)
+# The plugin's parts, see plugin.hpp.
+file(GLOB sources CONFIGURE_DEPENDS *.cpp cameras/*.cpp demos/*.cpp game/*.cpp menu/*.cpp video/*.cpp)
+add_plugin(camera ${sources})
+target_include_directories(camera PRIVATE . cameras demos game menu video)
+foreach(page CAMERAS.md DEMOS.md ENCODER.md TECHNICAL.md)
+	configure_file(${page} "${CMAKE_BINARY_DIR}/bxt_plugins/camera/${page}" COPYONLY)
+endforeach()
 if (WIN32)
-	target_link_libraries(camera PRIVATE opengl32)
+	# Some versions of Windows don't have these, and then only recording doesn't work.
+	target_link_options(camera PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
+	target_link_libraries(camera PRIVATE opengl32 mfplat mfreadwrite mfuuid ole32 delayimp)
 else()
-	target_link_libraries(camera PRIVATE GL)
+	find_package(Threads REQUIRED)
+	target_link_libraries(camera PRIVATE GL Threads::Threads)
 endif()

@@ -1,0 +1,45 @@
+// The menu in the game.
+#pragma once
+
+#include "menu.hpp"
+#include "plugin.hpp"
+
+namespace camera
+{
+	bool MenuOpen();
+	bool MenuShowsCameras(); // It's open with that tab, or the one for their paths.
+	bool MenuBusy(); // The player types something or holds something with the mouse there.
+	int MenuUses(); // How many times the player used the menu, also only with the mouse.
+	void CloseMenu();
+	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL PathMenuCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL OptionsMenuCommand(bxt_plugin*, int, const char* const*, void*);
+	// The mouse is for the menu, or for the detached buttons.
+	bool MenuHasMouse();
+	// The player chose a key for the pointer, so the game goes on normally while the menu is open and they don't hold it.
+	bool MenuSharesKeys();
+	// Whether a key with this command closes the menu that is open now.
+	bool ClosesMenu(const std::string& command);
+	// The game turned something that looked straight ahead, and the pointer moves by as much as the mouse did for that.
+	void MoveMenuPointer(cl_enginefunc_t& client, const Vec3& turned);
+	// It stays away from the camera's picture, which can be empty.
+	void DrawMenu(const bxt_screen& screen, const Area& picture);
+	// In every frame, also without a HUD.
+	void UpdateMenu();
+
+	// The keys that go to the menu and not to the game.
+	namespace menu_keys
+	{
+		// Whether the open menu gets this key, whatever it does in the game.
+		bool ForMenu(int key);
+		// Returns false if the game should get it.
+		bool Take(int key, int down);
+		// For the menu. The key that opened it also closes it.
+		void Give(int key, bool closes);
+		// A key isn't held anymore. Take() also does this.
+		void Release(int key);
+		// For keys that do something while the game has the others. Returns false if the game should get it.
+		bool PressInGame(int key, const char* binding);
+	}
+}

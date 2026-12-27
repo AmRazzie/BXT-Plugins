@@ -1,5 +1,6 @@
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -11,13 +12,25 @@
 
 #include <bxt_plugin.h>
 #include <hlsdk.hpp>
+#include "HLSDK/common/pmtrace.h"
+#include "HLSDK/public/keydefs.h"
 
 #include "camera.hpp"
+#include "cameras.hpp"
+#include "demos.hpp"
+#include "follow.hpp"
+#include "game.hpp"
+#include "menu.hpp"
+#include "camera_fakes.hpp"
+#include "ffmpeg.hpp"
+#include "mouse.hpp"
+#include "playback.hpp"
+#include "times.hpp"
+#include "recording.hpp"
 #include "saved.hpp"
+#include "sound.hpp"
 
-#ifndef _WIN32
 #include <GL/gl.h>
-#endif
 
 using namespace camera;
 
@@ -55,8 +68,11 @@ struct FakeCameraGame : Camera::Game
 	void AddVisibleEntity(int type, cl_entity_t* entity) override { visible.emplace_back(type, entity); }
 	bool LocalServer() override { return local; }
 	bool VisibleSet(const Vec3&, unsigned char*, std::vector<unsigned char>& out) override { out.assign(4, 0xff); return true; }
+	bool recording = false;
+	bool RecordingDemo() override { return recording; }
 	int visible_count = 1;
-	int CountVisible(unsigned char*) override { return visible_count; }
+	int near_count = 1;
+	int CountVisible(unsigned char* set) override { return set[0] ? near_count : visible_count; }
 	// The window is twice as big as the HUD.
 	void GetViewport(int v[4]) override { v[0] = v[1] = 0; v[2] = 1280; v[3] = 960; }
 	void SetScissor(const int* r) override
@@ -67,6 +83,75 @@ struct FakeCameraGame : Camera::Game
 	}
 	void ClearToBlack() override { CHECK(scissor); ++clears; }
 };
+
+// Everything in a level goes into a demo, step by step.
+static void TestDemoEverything()
+{
+	FakeCameraGame game;
+	Camera camera(game);
+	unsigned char player_set[4] = {};
+	const auto entity = std::make_unique<cl_entity_t>();
+	model_t model{};
+	entity->model = &model;
+	// Entities up to own_count are near the player, and the next ones up to near_camera are near the camera.
+	const auto send = [&](int total, int own_count, int near_camera) {
+		int sent = 0;
+		for (int i = 1; i <= total; ++i) {
+			bool added = i <= own_count;
+			if (camera.CheckEntity(i, added, player_set) && i <= near_camera) {
+				camera.AddedEntity(i);
+				added = true;
+			}
+			if (!added && camera.CheckFarEntity(i)) {
+				camera.AddedEntity(i, true);
+				added = true;
+			}
+			sent += added;
+		}
+		return sent;
+	};
+	game.visible_count = 10;
+	CHECK(send(100, 10, 10) == 10);
+	camera.SetDemoEverything(true);
+	CHECK(send(100, 10, 10) == 10 && !camera.SendsEverything());
+	game.recording = true;
+	CHECK(camera.SendsEverything());
+	CHECK(send(100, 10, 10) == 26);
+	CHECK(send(100, 10, 10) == 42);
+	for (int i = 0; i < 5; ++i)
+		send(100, 10, 10);
+	CHECK(send(100, 10, 10) == 100);
+
+	// The player doesn't see them, and without a camera nothing is kept for it.
+	entity->index = 50;
+	CHECK(camera.IsOnlyForCamera(ET_NORMAL, entity.get()));
+	entity->index = 5;
+	CHECK(!camera.IsOnlyForCamera(ET_NORMAL, entity.get()));
+	camera.KeepForCamera(ET_NORMAL, entity.get());
+	CameraView view;
+	view.width = view.height = 100;
+	camera.Set(&view);
+	ref_params_t params{};
+	params.viewport[2] = params.viewport[3] = 100;
+	camera.BeginView(params, false);
+	camera.EndPlayerView(params);
+	camera.BeginView(params, true);
+	CHECK(game.visible.empty());
+	camera.EndFrame();
+
+	// A packet is never full, and the ones near the camera are always there.
+	for (int i = 0; i < 30; ++i)
+		send(900, 10, 10);
+	CHECK(send(900, 10, 10) > 200 && send(900, 10, 10) < 256);
+	game.near_count = 150;
+	CHECK(send(900, 10, 150) < 256 && send(900, 10, 150) >= 150);
+	game.recording = false;
+	CHECK(send(900, 10, 150) == 150);
+	camera.Set(nullptr);
+	CHECK(send(900, 10, 150) == 10);
+	entity->index = 50;
+	CHECK(!camera.IsOnlyForCamera(ET_NORMAL, entity.get()));
+}
 
 static void TestCameraViews()
 {
@@ -195,6 +280,26 @@ static void TestCameraViews()
 	CHECK(!camera.BeginView(params, false));
 	params.nextView = 0;
 
+	// A demo that was recorded in the middle of the camera's views.
+	camera.EndFrame();
+	camera.NewFrame();
+	begin_frame();
+	params.nextView = params.onlyClientDraw = 1;
+	CHECK(!camera.BeginView(params, false) && !params.onlyClientDraw && !params.nextView);
+	camera.EndPlayerView(params);
+	CHECK(params.nextView && camera.BeginView(params, false) && camera.DrawingCamera());
+	CHECK(camera.Status().find("drawn: yes, finished: no, replaced by the demo: no\nLeft over: yes, yes") != std::string::npos);
+	camera.BeginView(params, false);
+	camera.EndFrame();
+	params.nextView = params.onlyClientDraw = 0;
+	// The small window of a spectator, where the game asks for the second view.
+	camera.NewFrame();
+	CHECK(!camera.BeginView(params, false));
+	params.nextView = 1;
+	camera.EndPlayerView(params);
+	CHECK(!camera.BeginView(params, false) && params.nextView);
+	params.nextView = 0;
+
 	// The player's entities are never left out because the packet is full.
 	for (const int own_count : { 50, 199, 300 }) {
 		game.visible_count = own_count;
@@ -239,23 +344,26 @@ static void TestCameraViews()
 	CHECK(!camera.WantsEffects());
 }
 
-#ifndef _WIN32
 static bool gl_scissor = false;
+static float gl_projection[16], gl_view[16];
 extern "C" {
-	void glGetIntegerv(GLenum, GLint* v) { v[0] = v[1] = 0; v[2] = 640; v[3] = 480; }
-	void glGetFloatv(GLenum, GLfloat*) {}
-	void glClearColor(GLclampf, GLclampf, GLclampf, GLclampf) {}
-	void glClear(GLbitfield) {}
-	void glEnable(GLenum) { gl_scissor = true; }
-	void glDisable(GLenum) { gl_scissor = false; }
-	void glScissor(GLint, GLint, GLsizei, GLsizei) {}
+	void APIENTRY glGetIntegerv(GLenum, GLint* v) { v[0] = v[1] = 0; v[2] = 640; v[3] = 480; }
+	void APIENTRY glGetFloatv(GLenum name, GLfloat* v)
+	{
+		if (name == GL_PROJECTION_MATRIX || name == GL_MODELVIEW_MATRIX)
+			std::copy_n(name == GL_PROJECTION_MATRIX ? gl_projection : gl_view, 16, v);
+	}
+	void APIENTRY glClearColor(GLclampf, GLclampf, GLclampf, GLclampf) {}
+	void APIENTRY glClear(GLbitfield) {}
+	void APIENTRY glEnable(GLenum) { gl_scissor = true; }
+	void APIENTRY glDisable(GLenum) { gl_scissor = false; }
+	void APIENTRY glScissor(GLint, GLint, GLsizei, GLsizei) {}
 }
-#endif
 
 // A game and a Bunnymod XT without anything in them.
 struct Fake
 {
-	std::string console;
+	std::string console, ran;
 	std::map<std::string, std::string> cvars;
 	std::map<std::string, bxt_command_fn> commands;
 	std::map<int, bxt_event_fn> events;
@@ -263,6 +371,8 @@ struct Fake
 	std::map<std::string, void*> functions; // What the game has.
 	std::string level = "maps/c1a0.bsp";
 	float fov = 90;
+	bool recording_demo = false;
+	int destination = -1;
 	std::vector<cl_entity_t*> visible;
 	cl_enginefunc_t client{};
 	enginefuncs_t server{};
@@ -274,6 +384,7 @@ struct Fake
 	std::map<void*, void*> hooks;
 	int hook_count = 0;
 	std::string drawn;
+	std::vector<std::vector<float>> lines; // In the level.
 	float angles[3] = { 10, 20, 0 };
 };
 static Fake fake;
@@ -302,11 +413,41 @@ static int weapons, particles, triangles, frustums, seen_effects;
 static float seen_fov;
 static unsigned char player_pvs[4];
 
-static void __cdecl GameCalcRefdef(ref_params_t* params) { params->vieworg[0] = 11; params->viewangles[1] = 22; params->viewangles[2] = 3; }
+static float view_x = 11;
+static void __cdecl GameCalcRefdef(ref_params_t* params) { params->vieworg[0] = view_x; params->viewangles[1] = 22; params->viewangles[2] = 3; }
 static int __cdecl GameZero() { return 0; }
 static void __cdecl GameNothing() {}
-static void __cdecl GameRedraw(float, int) {}
+// The variables of the engine and of Bunnymod XT that the plugin changes.
+static char number_one[] = "1", number_zero[] = "0", cross_on[] = "0", cross_outline[] = "0";
+static cvar_t game_cvars[] = {
+	{ const_cast<char*>("crosshair"), number_one, 0, 1, &game_cvars[1] },
+	{ const_cast<char*>("bxt_hud"), number_one, 0, 1, &game_cvars[2] },
+	{ const_cast<char*>("bxt_disable_hud"), number_zero, 0, 0, &game_cvars[3] },
+	{ const_cast<char*>("bxt_cross"), cross_on, 0, 0, &game_cvars[4] },
+	{ const_cast<char*>("bxt_cross_color"), const_cast<char*>("255 0 0"), 0, 0, &game_cvars[5] },
+	{ const_cast<char*>("bxt_cross_size"), const_cast<char*>("10"), 0, 10, &game_cvars[6] },
+	{ const_cast<char*>("bxt_cross_gap"), const_cast<char*>("3"), 0, 3, &game_cvars[7] },
+	{ const_cast<char*>("bxt_cross_thickness"), const_cast<char*>("2"), 0, 2, &game_cvars[8] },
+	{ const_cast<char*>("bxt_cross_top_line"), number_one, 0, 1, &game_cvars[9] },
+	{ const_cast<char*>("bxt_cross_left_line"), number_one, 0, 1, &game_cvars[10] },
+	{ const_cast<char*>("bxt_cross_outline"), cross_outline, 0, 0, &game_cvars[11] },
+	{ const_cast<char*>("bxt_cross_dot_size"), const_cast<char*>("3"), 0, 3, &game_cvars[12] },
+	{ const_cast<char*>("m_side"), const_cast<char*>("0.8"), 0, 0.8f, &game_cvars[13] },
+	{ const_cast<char*>("m_forward"), const_cast<char*>("1"), 0, 1, nullptr },
+};
+static cvar_t* first_cvar = game_cvars;
+static int huds = 0, crosshairs = 0, crosses = 0;
+static int crosshair_x = 0, crosshair_y = 0;
+static void __cdecl GameCrosshair(int x, int y) { ++crosshairs; crosshair_x = x; crosshair_y = y; }
+static int set_crosshairs = 0;
+static void GameSetCrosshair(HSPRITE_HL, wrect_t, int, int, int) { ++set_crosshairs; }
+static void __cdecl GameRedraw(float, int) { huds += (game_cvars[1].value != 0) + (game_cvars[2].value == 0); crosses += game_cvars[3].value != 0; }
 static void __cdecl GameFrame(double) {}
+static int stopped_sounds = 0;
+static void __cdecl GameStopSounds() { ++stopped_sounds; }
+static bool found_code = false;
+static char stop_name[] = "stopsound";
+static uint8_t stop_code[11] = { 0x68 };
 static void __cdecl GameTriangles() { ++triangles; }
 static int __cdecl GameAddEntity(int, cl_entity_t*, char*) { return 1; }
 static int __cdecl GameFade() { return 100; }
@@ -323,17 +464,115 @@ static void __cdecl GameEffects(double, double, double, TEMPENTITY**, TEMPENTITY
 	seen_effects += add(&fake.entities[9]);
 }
 
-static ref_params_t params;
+// The memory of the engine, with the parameters and its time.
+static struct
+{
+	ref_params_t params;
+	double other_time, time;
+} engine;
+static auto& params = engine.params;
+static double frame_time;
+static int demo_playing;
+// The time of the first and the next packet in the demo, and where the demo started.
+static double demo_start = 100, demo_begins, client_time;
+static bool filter_runs = true;
+static int __cdecl GameFilterTime(float passed)
+{
+	engine.time += passed;
+	engine.other_time += passed * 2;
+	frame_time = passed;
+	return filter_runs;
+}
+static void __cdecl GameExecute() {}
+static std::string added_text;
+static void __cdecl GameAddText(const char* text) { added_text += text; }
+static int key_saw_demo = -1;
+static bool console_open = false, tells_game = true;
+static void __cdecl GameKey(int key, int down)
+{
+	key_saw_demo = demo_playing;
+	if (!console_open && tells_game)
+		Detour<int __cdecl(int, int, const char*)>("client:HUD_Key_Event")(down, key, key == 'w' ? "+forward" : key == 'd' ? "+moveright" : "");
+	if (key == '`' && down)
+		console_open = !console_open;
+}
+static int game_key = 0; // The last one that the game got.
+static int __cdecl GameClientKey(int down, int key, const char*) { game_key = down ? key : game_key; return 1; }
+static int mouse_x = 0, mouse_y = 0;
+namespace camera
+{
+	bool MovePointer(int, int, int& x, int& y)
+	{
+		x = std::exchange(mouse_x, 0);
+		y = std::exchange(mouse_y, 0);
+		return true;
+	}
+}
+static std::vector<uint8_t> FilterCode()
+{
+	std::vector<uint8_t> code(700, 0x90);
+	const auto put = [&](size_t at, const void* address) {
+		const auto value = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(address));
+		std::memcpy(&code[at], &value, 4);
+	};
+	put(3, &engine.params);
+	put(21, &engine.other_time);
+	put(50, &engine.time);
+	put(77, &engine.time);
+	return code;
+}
 
 // Turns by 5 degrees each time, and the player holds the keys below.
 static usercmd_t keys;
+static bool game_turns = true;
+static const float* game_turns_by = nullptr;
+// The mouse look of the game, which turns off with -mlook.
+static struct { int down[2], state; } mouse_look = { {}, 4 };
+static void* __cdecl GameFindKey(const char* name) { return std::string(name) == "in_mlook" ? &mouse_look : nullptr; }
+// How far the mouse moved while +strafe is held.
+static float strafe_mouse[2];
 static void __cdecl GameCreateMove(float, usercmd_t* cmd, int active)
 {
-	if (active)
+	if (active && game_turns)
 		fake.angles[1] += 5;
+	for (int i = mouse_look.state & 1 ? 0 : 1; active && game_turns_by && i < 2; ++i)
+		fake.angles[i] += game_turns_by[i];
 	*cmd = keys;
+	cmd->sidemove += game_cvars[12].value * strafe_mouse[0];
+	cmd->forwardmove -= game_cvars[13].value * strafe_mouse[1];
+	strafe_mouse[0] = strafe_mouse[1] = 0;
 	for (int i = 0; i < 3; ++i)
 		cmd->viewangles[i] = fake.angles[i];
+}
+
+static void GameMessageBegin(int destination, int, const float*, edict_t*) { fake.destination = destination; }
+
+static std::vector<std::string> heard;
+static void GameEmitSound(edict_t*, int, const char* name, float, float, int, int) { heard.push_back(std::string("near ") + name); }
+static void GameEmitAmbient(edict_t*, float*, const char* name, float, float, int, int) { heard.push_back(std::string("ambient ") + name); }
+static std::vector<std::vector<unsigned char>> demo_data;
+static void GameWriteBuffer(int size, unsigned char* data) { demo_data.emplace_back(data, data + size); }
+static void __cdecl GameReadBuffer(int, unsigned char*) { heard.push_back("other data"); }
+static void __cdecl GameStartSound(int, int, void*, float*, float, float, int, int) {}
+// Not empty, because Windows builds can merge functions that do the same.
+static void GamePlayEvent(int, float*, int, const char*, float, float, int, int) { heard.push_back("event"); }
+static void GameStopEvent(int, int, const char*) { heard.push_back("stop"); }
+
+static std::vector<uint8_t> MakeWave(int rate, int channels, int bits, const std::vector<int>& samples, int loop = -1)
+{
+	std::vector<uint8_t> out;
+	const auto text = [&](const char* value) { out.insert(out.end(), value, value + 4); };
+	const auto number = [&](int value, int size) { for (int i = 0; i < size; ++i) out.push_back(static_cast<uint8_t>(value >> (8 * i))); };
+	text("RIFF"); number(0, 4); text("WAVE");
+	text("fmt "); number(16, 4); number(1, 2); number(channels, 2); number(rate, 4);
+	number(rate * channels * bits / 8, 4); number(channels * bits / 8, 2); number(bits, 2);
+	if (loop >= 0) {
+		text("cue "); number(28, 4); number(1, 4); number(1, 4); number(0, 4); text("data"); number(0, 4); number(0, 4); number(loop, 4);
+	}
+	text("data"); number(static_cast<int>(samples.size()) * bits / 8, 4);
+	for (const auto sample : samples)
+		number(sample, bits / 8);
+	return out;
 }
 
 static bxt_api MakeApi()
@@ -355,6 +594,10 @@ static bxt_api MakeApi()
 	api.cvar_float = [](bxt_plugin*, bxt_cvar* cvar) { return std::strtof(reinterpret_cast<std::string*>(cvar)->c_str(), nullptr); };
 	api.cvar_set = [](bxt_plugin*, bxt_cvar* cvar, const char* value) { *reinterpret_cast<std::string*>(cvar) = value; };
 	api.draw_text = [](bxt_plugin*, int x, int, const char* text, const float*) { fake.drawn += text; return x; };
+	api.draw_mode = [](bxt_plugin*, bxt_render_mode) {};
+	api.draw_color = [](bxt_plugin*, const float*) {};
+	api.draw_line_width = [](bxt_plugin*, float) {};
+	api.draw_vertices = [](bxt_plugin*, bxt_primitive, const float* vertices, size_t count) { fake.lines.emplace_back(vertices, vertices + 3 * count); };
 	api.screen = [](bxt_plugin*, bxt_screen* out) { *out = { 640, 480, 16 }; };
 	api.get_interface = [](bxt_plugin*, const char* name_) -> void* {
 		const std::string name(name_);
@@ -363,16 +606,42 @@ static bxt_api MakeApi()
 		if (name == "globals") return &fake.globals;
 		if (name == "edicts") return fake.edicts.data();
 		if (name == "player") return &fake.edicts[1];
+		if (name == "engine:host_frametime") return &frame_time;
+		if (name == "engine:demoplayback") return &demo_playing;
 		if (name == "engine:scr_fov_value") return &fake.fov;
+		if (name == "engine:cvar_vars") return &first_cvar;
 		return nullptr;
+	};
+	// Like the code that adds the command stopsound.
+	api.find_pattern = [](bxt_plugin*, const char*, const char* pattern) -> void* {
+		const auto name = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(stop_name));
+		const std::string text(pattern);
+		if (text.find("00 73 74 6F 70") == 0)
+			return stop_name - 1;
+		unsigned bytes[4];
+		if (std::sscanf(pattern, "68 ?? ?? ?? ?? 68 %x %x %x %x E8", &bytes[0], &bytes[1], &bytes[2], &bytes[3]) != 4
+			|| (bytes[0] | bytes[1] << 8 | bytes[2] << 16 | bytes[3] << 24) != name)
+			return nullptr;
+		const auto function = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(GameStopSounds));
+		std::memcpy(stop_code + 1, &function, sizeof(function));
+		found_code = true;
+		return stop_code;
 	};
 	// The parameters are the only thing in the engine here.
 	api.module = [](bxt_plugin*, const char*, size_t* size) -> void* {
-		*size = sizeof(ref_params_t);
-		return &params;
+		// The fake functions can be anywhere.
+		if (found_code) {
+			found_code = false;
+			*size = SIZE_MAX;
+			return nullptr;
+		}
+		*size = sizeof(engine);
+		return &engine;
 	};
 	api.symbol = [](bxt_plugin*, const char*, const char* name) -> void* {
 		if (std::string(name) == "HUD_TempEntUpdate") return reinterpret_cast<void*>(GameEffects);
+		if (std::string(name) == "Demo_ReadBuffer") return reinterpret_cast<void*>(GameReadBuffer);
+		if (std::string(name) == "KB_Find") return reinterpret_cast<void*>(GameFindKey);
 		if (std::string(name) == "CL_CreateMove") return reinterpret_cast<void*>(GameCreateMove);
 		return nullptr;
 	};
@@ -383,39 +652,82 @@ static bxt_api MakeApi()
 		return 1;
 	};
 	api.unhook = [](bxt_plugin*, void* target) { return static_cast<int>(fake.hooks.erase(target)); };
+	api.read_memory = [](bxt_plugin*, const void* address, void* out, size_t size) { std::memcpy(out, address, size); return 1; };
 	api.hook_bxt = [](bxt_plugin*, const char* name, void* detour, void** next) {
 		fake.detours[name] = detour;
 		*next = fake.functions[name];
 		return 1;
 	};
-	api.game_function = [](bxt_plugin*, const char* name) { return fake.functions[name]; };
+	api.run = [](bxt_plugin*, const char* command) { fake.ran = command; };
+	api.game_function = [](bxt_plugin*, const char* name) -> void* {
+		static auto code = FilterCode();
+		return std::string(name) == "engine:Host_FilterTime" ? code.data() : fake.functions[name];
+	};
 	return api;
+}
+
+static enum { ALL_VIEWS, ALWAYS_ONE } engine_views;
+static float demo_origin; // The player's view in the demo.
+static int views;
+static bool draw_hud;
+
+// Some engines don't keep the parameters after the views.
+static bool params_on_stack;
+static int triangle_calls = 1;
+static std::vector<float> drawn_origins;
+static int camera_viewport[4];
+
+static void GameRenderView()
+{
+	ref_params_t local = params;
+	local.nextView = local.onlyClientDraw = 0;
+	auto& used = params_on_stack ? local : params;
+	do {
+		Detour<void __cdecl(ref_params_t*)>("client:V_CalcRefdef")(&used);
+		// The engine replaces the first view with the one in the demo.
+		if (views == 0 && demo_playing) {
+			used.vieworg[0] = demo_origin;
+			used.nextView = 0;
+		}
+		drawn_origins.push_back(used.vieworg[0]);
+		if (views == 1)
+			std::copy(used.viewport, used.viewport + 4, camera_viewport);
+		if (!used.onlyClientDraw) {
+			Detour<void __cdecl()>("engine:R_SetFrustum")();
+			Detour<void __cdecl()>("engine:R_DrawViewModel")();
+			Detour<void __cdecl()>("engine:R_DrawParticles")();
+		}
+		// Empty functions can be the same one, so this is also called earlier.
+		for (int i = 0; i < triangle_calls; ++i)
+			Detour<void __cdecl()>("client:HUD_DrawTransparentTriangles")();
+		Detour<int __cdecl()>("engine:V_FadeAlpha")();
+		++views;
+	} while (used.nextView && views < 10 && engine_views != ALWAYS_ONE);
+}
+
+static void __cdecl GameUpdateScreen()
+{
+	fake.visible.clear();
+	params.viewport[0] = params.viewport[1] = 0;
+	params.viewport[2] = 640;
+	params.viewport[3] = 480;
+	views = 0;
+	drawn_origins.clear();
+	GameRenderView();
+	if (draw_hud) {
+		Detour<void __cdecl(float, int)>("client:HUD_Redraw")(0, 0);
+		fake.events[BXT_EVENT_HUD](nullptr, "", nullptr);
+	}
 }
 
 // Draws a frame like the engine, and returns how many views it had.
 static int DrawFrame(bool hud = true)
 {
 	Detour<void __cdecl(double)>("client:HUD_Frame")(0);
-	fake.visible.clear();
-	params.viewport[0] = params.viewport[1] = 0;
-	params.viewport[2] = 640;
-	params.viewport[3] = 480;
-	int views = 0;
-	do {
-		Detour<void __cdecl(ref_params_t*)>("client:V_CalcRefdef")(&params);
-		if (!params.onlyClientDraw) {
-			Detour<void __cdecl()>("engine:R_SetFrustum")();
-			Detour<void __cdecl()>("engine:R_DrawViewModel")();
-			Detour<void __cdecl()>("engine:R_DrawParticles")();
-		}
+	if (triangle_calls > 1)
 		Detour<void __cdecl()>("client:HUD_DrawTransparentTriangles")();
-		Detour<int __cdecl()>("engine:V_FadeAlpha")();
-		++views;
-	} while (params.nextView && views < 10);
-	if (hud) {
-		Detour<void __cdecl(float, int)>("client:HUD_Redraw")(0, 0);
-		fake.events[BXT_EVENT_HUD](nullptr, "", nullptr);
-	}
+	draw_hud = hud;
+	GameUpdateScreen();
 	fake.events[BXT_EVENT_FRAME](nullptr, "", nullptr);
 	return views;
 }
@@ -426,9 +738,11 @@ static void TestPlugin()
 	add("client:V_CalcRefdef", GameCalcRefdef);
 	add("client:CL_IsThirdPerson", GameZero);
 	add("client:HUD_Init", GameNothing);
+	add("client:HUD_Shutdown", GameNothing);
 	add("client:HUD_VidInit", GameNothing);
 	add("client:HUD_Redraw", GameRedraw);
 	add("client:HUD_Frame", GameFrame);
+	add("engine:DrawCrosshair", GameCrosshair);
 	add("client:HUD_DrawTransparentTriangles", GameTriangles);
 	add("client:HUD_AddEntity", GameAddEntity);
 	add("engine:V_FadeAlpha", GameFade);
@@ -447,7 +761,41 @@ static void TestPlugin()
 	fake.client.GetViewModel = [] { return &fake.entities[2]; };
 	fake.client.GetEntityByIndex = [](int index) { return &fake.entities[index]; };
 	fake.client.CL_CreateVisibleEntity = [](int, cl_entity_t* entity) { fake.visible.push_back(entity); return 1; };
-	fake.demo.IsPlayingback = [] { return 0; };
+	fake.demo.IsPlayingback = [] { return demo_playing; };
+	fake.client.GetClientTime = [] { return static_cast<float>(client_time); };
+	fake.demo.IsRecording = [] { return static_cast<int>(fake.recording_demo); };
+	fake.server.pfnMessageBegin = GameMessageBegin;
+	fake.server.pfnEmitSound = GameEmitSound;
+	fake.server.pfnEmitAmbientSound = GameEmitAmbient;
+	fake.demo.WriteBuffer = GameWriteBuffer;
+	static event_api_t event_api{};
+	event_api.EV_PlaySound = GamePlayEvent;
+	event_api.EV_StopSound = GameStopEvent;
+	fake.client.pEventAPI = &event_api;
+	fake.client.COM_LoadFile = [](char* path, int, int* size) -> byte* {
+		if (std::string(path) != "sound/test/beep.wav")
+			return nullptr;
+		const auto wave = MakeWave(22050, 1, 16, std::vector<int>(5000, 10000));
+		*size = static_cast<int>(wave.size());
+		const auto data = new byte[wave.size()];
+		std::copy(wave.begin(), wave.end(), data);
+		return data;
+	};
+	fake.client.Con_IsVisible = [] { return static_cast<int>(console_open); };
+	fake.client.pfnDrawConsoleStringLen = [](const char* text, int* length, int* height) {
+		*length = static_cast<int>(std::strlen(text)) * 7;
+		*height = 16;
+	};	fake.client.GetWindowCenterX = fake.client.GetWindowCenterY = [] { return 100; };
+	fake.client.Key_LookupBinding = [](const char* command) -> const char* { return std::string(command) == "+forward" ? "w" : nullptr; };
+	fake.client.pfnGetGameDirectory = []() -> const char* { return "demos for the tests"; };
+	fake.client.IsSpectateOnly = [] { return 0; };
+	fake.client.COM_FreeFile = [](void* data) { delete[] static_cast<byte*>(data); };
+	add("engine:S_StartDynamicSound", GameStartSound);
+	add("engine:Host_FilterTime", GameFilterTime);
+	add("engine:Cbuf_Execute", GameExecute);
+	add("engine:Cbuf_AddText", GameAddText);
+	add("engine:Key_Event", GameKey);
+	add("client:HUD_Key_Event", GameClientKey);
 	fake.client.pDemoAPI = &fake.demo;
 	fake.globals.maxEntities = 20;
 	fake.server.pfnSetFatPVS = [](float*) { std::fill(player_pvs, player_pvs + 4, static_cast<unsigned char>(0xff)); return player_pvs; };
@@ -458,15 +806,15 @@ static void TestPlugin()
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
 	static const auto api = MakeApi();
 	CHECK(bxt_plugin_main(&api, nullptr));
-	CHECK(fake.detours.size() == 14);
+	CHECK(fake.detours.size() == 22);
 
 	// Nothing changes without a camera.
 	CHECK(DrawFrame() == 1 && weapons == 1 && particles == 1 && triangles == 1 && seen_fov == 90);
-	CHECK(fake.hook_count == 2);
+	CHECK(fake.hook_count == 6);
 	Detour<void __cdecl()>("client:HUD_Init")();
-	CHECK(fake.hook_count == 4 && fake.hooks.size() == 2);
+	CHECK(fake.hook_count == 9 && fake.hooks.size() == 6);
 	DrawFrame();
-	CHECK(fake.hook_count == 4);
+	CHECK(fake.hook_count == 9);
 
 	// A game that doesn't have everything.
 	const auto frustum = std::exchange(fake.functions["engine:R_SetFrustum"], nullptr);
@@ -487,9 +835,18 @@ static void TestPlugin()
 	CHECK(fake.visible.size() == 1 && fake.visible[0] == &fake.entities[1]);
 	CHECK(fake.entities[2].model == &fake.model);
 	CHECK(params.vieworg[0] == 11);
-	#ifndef _WIN32
 	CHECK(!gl_scissor);
-	#endif
+
+	// The camera's view on the whole screen.
+	fake.console.clear();
+	Command("bxt_camera_switch");
+	CHECK(Printed("bxt_camera_switch again"));
+	DrawFrame();
+	CHECK(DrawFrame() == 3 && camera_viewport[0] == 0 && camera_viewport[1] == 0 && camera_viewport[2] == 640 && camera_viewport[3] == 480);
+	CHECK(params.vieworg[0] == 11 && !gl_scissor);
+	Command("bxt_camera_switch");
+	DrawFrame();
+	CHECK(DrawFrame() == 3 && camera_viewport[2] < 640);
 
 	// Entity 7 is only for the camera, and the player's set doesn't change.
 	const auto send = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");
@@ -619,6 +976,25 @@ static void TestControl()
 	CHECK(cmd.viewangles[0] == 10 && cmd.viewangles[1] == 25);
 	CHECK(camera_at("bxt_camera_set 10.00 -5.00 0.00 0.00 0.00"));
 
+	// With +strafe, the game walks with the mouse, but the camera still turns.
+	game_turns = false;
+	const auto old_setting = fake.client.pfnGetCvarFloat;
+	fake.client.pfnGetCvarFloat = [](char* name) { return std::string(name) == "m_yaw" ? 0.022f : std::string(name) == "m_pitch" ? 0.02f : 3.0f; };
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	keys = {};
+	keys.forwardmove = 100;
+	strafe_mouse[0] = -500;
+	strafe_mouse[1] = 200;
+	move(0.1f, &cmd, 1);
+	CHECK(std::abs(game_cvars[12].value - 0.8f) < 0.0001f && game_cvars[13].value == 1);
+	CHECK(camera_at("bxt_camera_set 9.79 1.90 -0.70 4.00 11.00"));
+	strafe_mouse[0] = 0.4f;
+	move(0, &cmd, 1);
+	CHECK(camera_at("bxt_camera_set 9.79 1.90 -0.70 4.00 10.99"));
+	fake.client.pfnGetCvarFloat = old_setting;
+	game_turns = true;
+	Command("bxt_camera_set", { "10", "-5", "0", "0", "0" });
+
 	// Up, and a long frame counts as a short one.
 	keys = {};
 	keys.buttons = IN_JUMP;
@@ -644,6 +1020,2302 @@ static void TestControl()
 	Detour<void __cdecl()>("client:HUD_VidInit")();
 	move(0.1f, &cmd, 1);
 	CHECK(cmd.buttons == IN_JUMP);
+}
+
+static void TestCameras()
+{
+	auto& fov = fake.cvars["bxt_camera_fov"];
+	const auto command = [](const char* name, std::vector<const char*> args = {}) {
+		fake.console.clear();
+		Command(name, args);
+	};
+	// Where the camera's view was drawn from.
+	const auto seen = [] {
+		// A change is seen in the next frame.
+		DrawFrame();
+		fake.drawn.clear();
+		CHECK(DrawFrame() == 3 && drawn_origins.size() == 3);
+		return drawn_origins.size() > 1 ? drawn_origins[1] : -1;
+	};
+	command("bxt_camera_remove");
+	command("bxt_camera_remove");
+	CHECK(Printed("There's no camera on this map"));
+	command("bxt_camera_next");
+	CHECK(Printed("There's no camera on this map"));
+
+	fov = "90";
+	command("bxt_camera_set", { "100", "0", "0", "0", "170" });
+	CHECK(seen() == 100 && fake.drawn.empty());
+	command("bxt_camera_next");
+	CHECK(Printed("There's only one camera"));
+	fov = "50";
+	// The new one is where the player looks from.
+	command("bxt_camera_add", { "big", "door" });
+	CHECK(Printed("Added the camera \"big door\" and selected it."));
+	CHECK(seen() == 11 && fake.drawn == "Camera: big door" && seen_fov == 50);
+	command("bxt_camera_add", { "BIG DOOR" });
+	CHECK(Printed("There's already a camera with the name"));
+	command("bxt_camera_add", { "a\"b" });
+	CHECK(Printed("Usage: bxt_camera_add"));
+	fov = "120";
+	CHECK(seen() == 11 && seen_fov == 120);
+	command("bxt_camera_add");
+	CHECK(Printed("Added the camera \"2\""));
+	command("bxt_camera_set", { "300", "0", "0", "0", "-170" });
+	CHECK(Printed("Placed the camera \"2\"."));
+
+	// Each has its own field of view, also when it was just changed.
+	fov = "30";
+	command("bxt_camera_next");
+	CHECK(fov == "50" && seen() == 100 && seen_fov == 50 && fake.drawn == "Camera: 1");
+	command("bxt_camera_previous");
+	CHECK(fov == "30" && seen() == 300);
+	command("bxt_camera_select", { "Big Door" });
+	CHECK(fov == "120" && seen() == 11 && fake.console.empty());
+	// The third one, which has another name.
+	command("bxt_camera_select", { "3" });
+	CHECK(seen() == 300);
+	command("bxt_camera_select", { "4" });
+	CHECK(Printed("There's no camera with the name \"4\"") && Printed("2. big door at 11 ") && Printed("field of view 30 (selected)"));
+	command("bxt_camera_select");
+	CHECK(Printed("Usage: bxt_camera_select"));
+	command("bxt_camera_list");
+	CHECK(Printed("1. 1 at 100 0 0, field of view 50\n"));
+
+	// Other maps have their own.
+	fake.level = "maps/c1a1.bsp";
+	command("bxt_camera_list");
+	CHECK(Printed("There's no camera on this map"));
+	command("bxt_camera_set", { "7", "0", "0", "0", "0" });
+	fov = "77";
+	CHECK(seen() == 7);
+	command("bxt_camera_remove");
+	fake.level = "maps/c1a0.bsp";
+	CHECK(seen() == 300 && fov == "30");
+
+	// Slowly to another one. The angles go the shorter way, from -170 to 170.
+	Glide glide;
+	const Glide::View from = { { { 0, 0, 0 }, { 0, -170, 0 } }, 30 }, to = { { { 100, 0, 0 }, { 10, 170, 0 } }, 50 };
+	CHECK(glide.Step(to, 1).fov == 50);
+	glide.Start(from, 2);
+	CHECK(glide.Step(to, 0).place.origin.x == 0);
+	const auto middle = glide.Step(to, 1);
+	CHECK(Near(middle.place.origin.x, 50) && Near(middle.place.angles.y, -180) && Near(middle.place.angles.x, 5) && Near(middle.fov, 40));
+	CHECK(glide.Step(to, 0.5).place.origin.x > 75);
+	CHECK(glide.Step(to, 0.5).place.origin.x == 100 && glide.Step(to, 0).place.origin.x == 100);
+	glide.Start(from, 0);
+	CHECK(glide.Step(to, 0).place.origin.x == 100);
+
+	// Every camera has its own time.
+	fake.cvars["bxt_camera_select_time"] = "0.2";
+	command("bxt_camera_auto_copy");
+	command("bxt_camera_select", { "1" });
+	float last = seen();
+	CHECK(last > 100 && last <= 300 && fov == "50");
+	for (int i = 0; i < 100 && last != 100; ++i) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		const float now = seen();
+		CHECK(now <= last);
+		last = now;
+	}
+	CHECK(last == 100);
+	fake.cvars["bxt_camera_select_time"] = "0";
+	command("bxt_camera_auto_copy");
+
+	// The speed.
+	auto& speed = fake.cvars["bxt_camera_speed"];
+	command("bxt_camera_speed_up");
+	CHECK(speed == "1.5" && Printed("The speed of the camera is 1.5."));
+	command("bxt_camera_speed_down");
+	command("bxt_camera_speed_down");
+	CHECK(speed == "0.75");
+	for (int i = 0; i < 30; ++i)
+		Command("bxt_camera_speed_down");
+	CHECK(speed == "0.1");
+	for (int i = 0; i < 30; ++i)
+		Command("bxt_camera_speed_up");
+	CHECK(speed == "20");
+	speed = "2";
+	const auto move = reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)]);
+	usercmd_t cmd;
+	command("bxt_camera_set", { "0", "0", "0", "0", "-5" });
+	command("bxt_camera_control");
+	keys = {};
+	keys.forwardmove = 100;
+	move(0.1f, &cmd, 1);
+	CHECK(seen() == 20 && cmd.forwardmove == 0);
+	speed = "1";
+	// A new one starts at the camera that is controlled, and then the player controls the new one.
+	command("bxt_camera_add");
+	CHECK(Printed("bxt_camera_set 20.00 "));
+	move(0.1f, &cmd, 1);
+	CHECK(seen() > 20);
+	command("bxt_camera_select", { "1" });
+	CHECK(seen() == 20);
+	command("bxt_camera_remove");
+	move(0.1f, &cmd, 1);
+	CHECK(Printed("You control the player again.") && cmd.forwardmove == 100);
+	for (int i = 0; i < 3; ++i)
+		command("bxt_camera_remove");
+	DrawFrame();
+	CHECK(DrawFrame() == 1);
+	keys = {};
+	fov = "90";
+}
+
+static void TestFollow()
+{
+	using Mode = Follow::Mode;
+	const auto free = [](const Vec3&, const Vec3&) { return 1.0f; };
+	Follower follower;
+	Target target;
+	target.center = { 100, 100, 0 };
+	FollowSettings settings;
+	settings.distance = 100;
+	settings.height = 0;
+
+	// Turning towards it.
+	Place place;
+	follower.Step(Mode::LOOK, target, settings, 0.01, free, place);
+	CHECK(Near(place.angles.y, 45) && Near(place.angles.x, 0) && place.origin.x == 0);
+	follower.Reset();
+	target.center = { 0, -100, 100 };
+	follower.Step(Mode::LOOK, target, settings, 0.01, free, place);
+	CHECK(Near(place.angles.y, -90) && Near(place.angles.x, -45));
+
+	// Behind something that goes steadily, it isn't late, and small steps are smooth.
+	follower.Reset();
+	double last_x = 0, most = 0, least = 1000;
+	for (int i = 0; i <= 300; ++i) {
+		target.center = { static_cast<float>(i / 10 * 30), 0, 0 };
+		follower.Step(Mode::BEHIND, target, settings, 0.01, free, place);
+		if (i > 200) {
+			most = std::max(most, place.origin.x - last_x);
+			least = std::min(least, place.origin.x - last_x);
+		}
+		last_x = place.origin.x;
+	}
+	CHECK(least > 0 && most < 8);
+	CHECK(std::abs(last_x + 100 - 900) < 20 && Near(place.angles.y, 0));
+
+	// The shorter way around, and a teleport.
+	target.yaw = 170;
+	target.center = { 5000, 0, 0 };
+	follower.Step(Mode::BEHIND, target, settings, 0.01, free, place);
+	CHECK(place.origin.x > 5090 && std::abs(place.angles.y - 170) < 0.1);
+	target.yaw = -170;
+	for (int i = 0; i < 300; ++i) {
+		follower.Step(Mode::BEHIND, target, settings, 0.01, free, place);
+		CHECK(std::abs(place.angles.y) > 169.9);
+	}
+	CHECK(std::abs(place.angles.y + 170) < 0.1);
+
+	// From the right side of the target, and from in front of it.
+	{
+		auto turned = settings;
+		turned.smooth = 0;
+		turned.side = 90;
+		target.yaw = 0;
+		follower.Reset();
+		follower.Step(Mode::BEHIND, target, turned, 0.01, free, place);
+		CHECK(Near(place.origin.x, 5000) && Near(place.origin.y, -100) && Near(place.angles.y, 90));
+		turned.side = 180;
+		follower.Step(Mode::BEHIND, target, turned, 0.01, free, place);
+		CHECK(Near(place.origin.x, 5100) && std::abs(std::abs(place.angles.y) - 180) < 0.1);
+		// From above, and not further than that.
+		const auto far_away = [&] { return std::hypot(place.origin.x - 5000, place.origin.y, place.origin.z); };
+		const double distance = far_away();
+		turned.tilt = 89;
+		turned.height = 50;
+		follower.Step(Mode::BEHIND, target, turned, 0.01, free, place);
+		CHECK(Near(place.angles.x, 90) && std::abs(place.origin.x - 5000) < 0.1);
+		turned = settings;
+		turned.smooth = 0;
+
+		// The mouse turns it at once, also while time stands still, and then it goes back slowly.
+		Orbit orbit{ true, true, 90, 30 };
+		follower.Step(Mode::BEHIND, target, turned, 0, free, place, &orbit, 0.01);
+		CHECK(Near(place.angles.y, 90) && std::abs(place.origin.x - 5000) < 0.1 && place.origin.z > 40 && Near(far_away(), distance));
+		CHECK(Near(follower.Angles().yaw, 90) && Near(follower.Angles().tilt, 30));
+		follower.Step(Mode::BEHIND, target, turned, 0, free, place, nullptr, 0.1);
+		CHECK(place.angles.y < 90 && place.angles.y > 70);
+		for (int i = 0; i < 6; ++i)
+			follower.Step(Mode::BEHIND, target, turned, 0, free, place, nullptr, 0.1);
+		CHECK(Near(place.angles.y, 0) && Near(place.origin.x, 4900) && Near(follower.Angles().tilt, 0));
+		// The same height as before, and only around it.
+		turned.level = 1;
+		place.origin.z = 70;
+		place.angles.x = 12;
+		follower.Step(Mode::BEHIND, target, turned, 0.01, free, place, &orbit);
+		CHECK(Near(place.origin.z, 70) && Near(place.angles.x, 12) && Near(place.angles.y, 90) && Near(place.origin.y, -100));
+	}
+
+	// A wall halfway, and then it slowly goes back.
+	const auto wall = [](const Vec3&, const Vec3&) { return 0.5f; };
+	target.yaw = 0;
+	follower.Reset();
+	settings.smooth = 0;
+	follower.Step(Mode::BEHIND, target, settings, 0.01, wall, place);
+	CHECK(Near(place.origin.x, 4956));
+	follower.Step(Mode::BEHIND, target, settings, 0.01, free, place);
+	CHECK(place.origin.x < 4956 && place.origin.x > 4940);
+	for (int i = 0; i < 300; ++i)
+		follower.Step(Mode::BEHIND, target, settings, 0.01, free, place);
+	CHECK(std::abs(place.origin.x - 4900) < 0.1);
+
+	// Jumping again and again while running, with ducking in the air. The camera only sees that it runs.
+	bool knows_ground = true;
+	const auto jump = [&](float steady, float smooth, const Follower::Trace& trace) {
+		follower.Reset();
+		settings.smooth = smooth;
+		settings.steady = steady;
+		double lowest = 10000, highest = -10000;
+		for (int i = 0; i < 1000; ++i) {
+			const double t = i % 67 * 0.01;
+			const bool ducks = i % 67 > 40;
+			const bool stands = i < 67 || i % 67 == 0;
+			target.on_ground = stands && knows_ground;
+			target.feet = stands ? 0 : static_cast<float>(268 * t - 400 * t * t + (ducks ? 18 : 0));
+			target.center = { i * 3.0f, 0, target.feet + (ducks ? 30 : 64) };
+			follower.Step(Mode::BEHIND, target, settings, 0.01, trace, place);
+			if (i > 300) {
+				lowest = std::min<double>(lowest, place.origin.z);
+				highest = std::max<double>(highest, place.origin.z);
+			}
+		}
+		return highest - lowest;
+	};
+	CHECK(jump(0, 0.2f, free) > 30);
+	CHECK(jump(1, 0.2f, free) < 6);
+	CHECK(jump(1, 0, free) < 6);
+	// The same if it's never known that the player is on the ground.
+	knows_ground = false;
+	CHECK(jump(0, 0, free) > 30);
+	CHECK(jump(1, 0.2f, free) < 6);
+	CHECK(jump(1, 0, free) < 6);
+	knows_ground = true;
+	const double half = jump(0.5f, 0, free);
+	CHECK(half > 10 && half < 40);
+
+	// It follows to a higher place, down into a pit, and up a ladder.
+	const auto stand = [&](float feet, bool on_ground, int frames) {
+		target.feet = feet;
+		target.center.z = feet + 64;
+		target.on_ground = on_ground;
+		for (int i = 0; i < frames; ++i)
+			follower.Step(Mode::BEHIND, target, settings, 0.01, free, place);
+		return place.origin.z;
+	};
+	settings.steady = 1;
+	settings.smooth = 0;
+	follower.Reset();
+	CHECK(Near(stand(0, true, 1), 64));
+	CHECK(Near(stand(40, false, 5), 64));
+	CHECK(std::abs(stand(40, true, 100) - 104) < 0.1);
+	CHECK(Near(stand(-200, false, 1), -136));
+	CHECK(std::abs(stand(-100, false, 200) - (-36)) < 0.1);
+	// The ceiling of a vent is right above a player who just ducked.
+	stand(0, true, 100);
+	target.center.z = 30;
+	const auto ceiling = [](const Vec3& from, const Vec3& to) {
+		return to.z <= 40 ? 1.0f : from.z >= 40 ? 0.0f : (40 - from.z) / (to.z - from.z);
+	};
+	follower.Step(Mode::BEHIND, target, settings, 0.01, ceiling, place);
+	CHECK(place.origin.z > 30 && place.origin.z < 40);
+	target.on_ground = true;
+	settings = {};
+	target.feet = 0;
+
+	// It stays at its height and doesn't turn up and down.
+	settings.level = 1;
+	settings.distance = 100;
+	place = { { 0, 0, 500 }, { 10, 0, 0 } };
+	target.center = { 1000, 0, 64 };
+	follower.Reset();
+	follower.Step(Mode::LOOK, target, settings, 0.01, free, place);
+	CHECK(place.angles.x == 10 && Near(place.angles.y, 0));
+	target.yaw = 90;
+	follower.Reset();
+	for (int i = 0; i < 100; ++i) {
+		target.center = { 1000, 0, 64.0f + i };
+		follower.Step(Mode::BEHIND, target, settings, 0.01, i < 50 ? Follower::Trace(wall) : Follower::Trace(free), place);
+		CHECK(place.origin.z == 500 && place.angles.x == 10 && place.origin.y <= -45);
+	}
+	settings = {};
+	target.yaw = 0;
+
+	const Place view = { { 0, 0, 0 }, { 0, 90, 0 } };
+	CHECK(InPicture(view, 90, 0.75f, { 0, 100, 0 }) && InPicture(view, 90, 0.75f, { 99, 100, 0 }));
+	CHECK(!InPicture(view, 90, 0.75f, { 101, 100, 0 }) && !InPicture(view, 90, 0.75f, { 0, -100, 0 }));
+	CHECK(InPicture(view, 90, 0.75f, { 0, 100, -74 }) && !InPicture(view, 90, 0.75f, { 0, 100, 76 }));
+
+	place = {};
+	target.radius = 10;
+	target.center = { 100, 10, 0 };
+	CHECK(Near(MissAngle(place, target), 0));
+	target.center = { 100, 110, 0 };
+	CHECK(Near(MissAngle(place, target), 45));
+	target.center = { -100, 0, 0 };
+	CHECK(MissAngle(place, target) == 180);
+
+	// In the game. A monster is in front of the player, who looks at 0 22 3 from 11 0 0.
+	const auto old_entities = fake.entities;
+	const auto monster_model = std::make_unique<model_t>(), door_model = std::make_unique<model_t>();
+	std::strcpy(monster_model->name, "models/zombie.mdl");
+	monster_model->type = mod_studio;
+	std::strcpy(door_model->name, "*5");
+	door_model->type = mod_brush;
+	for (int i = 0; i < 3; ++i) {
+		door_model->mins[i] = -200;
+		door_model->maxs[i] = 200;
+	}
+	auto& monster = fake.entities[8];
+	auto& door = fake.entities[9];
+	monster.index = 8;
+	door.index = 9;
+	monster.model = monster_model.get();
+	door.model = door_model.get();
+	const auto show = [&] {
+		const auto add = Detour<int __cdecl(int, cl_entity_t*, char*)>("client:HUD_AddEntity");
+		add(ET_NORMAL, &monster, monster_model->name);
+		add(ET_NORMAL, &door, door_model->name);
+	};
+	monster.curstate.maxs[2] = 72;
+	monster.curstate.mins[0] = -16;
+	monster.curstate.maxs[0] = 16;
+	const auto command = [](const char* name, std::vector<const char*> args = {}) {
+		fake.console.clear();
+		Command(name, args);
+	};
+	command("bxt_camera_follow", { "player" });
+	CHECK(Printed("There's no camera on this map"));
+	command("bxt_camera_set", { "11", "-100", "0", "0", "0" });
+	command("bxt_camera_follow");
+	CHECK(Printed("Usage: bxt_camera_follow") && Printed("doesn't follow anything"));
+	command("bxt_camera_follow", { "player", "around" });
+	CHECK(Printed("Usage: bxt_camera_follow"));
+	command("bxt_camera_follow", { "2000" });
+	CHECK(Printed("Entity 2000 isn't near you or the camera now."));
+
+	command("bxt_camera_follow", { "player" });
+	CHECK(Printed("The camera looks at the player."));
+	const auto angles = [] {
+		DrawFrame();
+		DrawFrame();
+		fake.console.clear();
+		Command("bxt_camera_list");
+		return fake.console;
+	};
+	CHECK(angles().find("(selected), looks at the player") != std::string::npos);
+	// It looks up along the y axis now, which is what controlling it prints at the end.
+	command("bxt_camera_control");
+	command("bxt_camera_control");
+	CHECK(Printed("bxt_camera_set 11.00 -100.00 0.00 -0.00 90.00") || Printed("bxt_camera_set 11.00 -100.00 0.00 0.00 90.00"));
+
+	command("bxt_camera_follow", { "aim" });
+	CHECK(Printed("There's nothing where you are looking."));
+	DrawFrame();
+	const double yaw = 22 * 3.14159265 / 180;
+	for (auto* entity : { &monster, &door }) {
+		entity->origin[0] = static_cast<float>(11 + 300 * std::cos(yaw));
+		entity->origin[1] = static_cast<float>(300 * std::sin(yaw));
+	}
+	monster.origin[2] = -36;
+	show();
+	DrawFrame();
+	command("bxt_camera_follow", { "aim", "behind" });
+	CHECK(Printed("The camera moves behind entity 8 (models/zombie.mdl)."));
+	DrawFrame();
+	DrawFrame();
+	CHECK(drawn_origins.size() == 3 && std::abs(drawn_origins[1] - (monster.origin[0] - 150)) < 0.1);
+	// It can fly somewhere else in the meantime, and moves behind it again after that.
+	const float followed = drawn_origins[1];
+	keys = {};
+	keys.forwardmove = 1000;
+	const auto fly = [&] {
+		usercmd_t cmd{};
+		const auto move = reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)]);
+		for (int i = 0; i < 5; ++i) {
+			move(0.1f, &cmd, 1);
+			DrawFrame();
+		}
+	};
+	command("bxt_camera_control");
+	CHECK(Printed("You control the camera.") && Printed("Then the camera follows again."));
+	fly();
+	const float flown = drawn_origins[1];
+	CHECK(std::abs(flown - followed) > 100);
+	command("bxt_camera_save_all");
+	command("bxt_camera_control");
+	CHECK(Printed("the camera moves behind entity 8 (models/zombie.mdl) again."));
+	DrawFrame();
+	CHECK(std::abs(drawn_origins[1] - flown) < 100);
+	for (int i = 0; i < 3; ++i) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(250));
+		DrawFrame();
+	}
+	CHECK(std::abs(drawn_origins[1] - followed) < 0.1);
+	// One that only looks at it turns freely, and stays where it flew.
+	command("bxt_camera_follow", { "player" });
+	DrawFrame();
+	command("bxt_camera_control");
+	fly();
+	const auto listed_x = [&] {
+		command("bxt_camera_list");
+		float x = 0, y = 0;
+		CHECK(std::sscanf(fake.console.c_str() + fake.console.find(" at "), " at %f %f", &x, &y) == 2);
+		return x;
+	};
+	const float free_place = listed_x();
+	command("bxt_camera_control");
+	DrawFrame();
+	CHECK(std::abs(listed_x() - free_place) < 0.1 && std::abs(free_place - followed) > 100);
+	command("bxt_camera_follow", { "8", "behind" });
+	for (int i = 0; i < 3; ++i) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		DrawFrame();
+	}
+	fake.cvars["bxt_camera_follow_distance"] = "100";
+	DrawFrame();
+	DrawFrame();
+	CHECK(std::abs(drawn_origins[1] - (monster.origin[0] - 100)) < 0.1);
+	fake.cvars["bxt_camera_follow_distance"] = "150";
+	DrawFrame();
+	DrawFrame();
+	// The mouse turns it around the monster, and the player still moves but doesn't turn. The fake game turns 5 degrees each time.
+	{
+		const auto move = reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)]);
+		const auto side = [] { return fake.cvars["bxt_camera_follow_side"]; };
+		const auto wait = [] {
+			for (int i = 0; i < 4; ++i) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(200));
+				DrawFrame();
+			}
+		};
+		const float behind = drawn_origins[1], target_x = monster.origin[0];
+		usercmd_t cmd{};
+		const auto turn = [&](int count) {
+			for (int i = 0; i < count; ++i) {
+				move(0.1f, &cmd, 1);
+				DrawFrame();
+			}
+		};
+		command("bxt_camera_orbit");
+		CHECK(Printed("The mouse turns the camera now"));
+		DrawFrame();
+		CHECK(std::abs(drawn_origins[1] - behind) < 0.1);
+		const float player = fake.angles[1];
+		turn(18);
+		CHECK(std::abs(drawn_origins[1] - target_x) < 0.5 && fake.angles[1] == player && cmd.viewangles[1] == player);
+		CHECK(cmd.forwardmove == keys.forwardmove && keys.forwardmove != 0 && side() == "0");
+		// Not while it's hidden, or while it flies.
+		fake.cvars["bxt_camera"] = "0";
+		move(0.1f, &cmd, 1);
+		CHECK(fake.angles[1] == player + 5);
+		fake.angles[1] = player;
+		fake.cvars["bxt_camera"] = "1";
+		command("bxt_camera_orbit");
+		CHECK(Printed("The mouse is for the player again, and the camera moves behind entity 8"));
+		DrawFrame();
+		CHECK(std::abs(drawn_origins[1] - behind) > 50);
+		wait();
+		CHECK(std::abs(drawn_origins[1] - behind) < 0.1);
+
+		// It keeps the angle, which is saved.
+		fake.cvars["bxt_camera_follow_keep_angle"] = "1";
+		command("bxt_camera_orbit");
+		DrawFrame();
+		turn(18);
+		CHECK(std::abs(std::atof(side().c_str()) - 90) < 0.1);
+		command("bxt_camera_orbit");
+		CHECK(Printed("the camera keeps this angle"));
+		wait();
+		CHECK(std::abs(drawn_origins[1] - target_x) < 0.5);
+		fake.cvars["bxt_camera_follow_keep_angle"] = "0";
+		fake.cvars["bxt_camera_follow_side"] = "0";
+
+		// The player turns when they move or shoot.
+		const auto old_keys = keys;
+		command("bxt_camera_follow", { "player", "behind" });
+		DrawFrame();
+		command("bxt_camera_orbit");
+		DrawFrame();
+		keys = {};
+		const float standing = fake.angles[1];
+		turn(3);
+		CHECK(fake.angles[1] == standing);
+		keys.buttons = IN_ATTACK;
+		turn(1);
+		CHECK(std::abs(fake.angles[1] - (22 + 20)) < 0.1 && cmd.viewangles[1] == fake.angles[1] && std::abs(fake.angles[0]) < 0.1);
+		// Or only the camera does.
+		fake.cvars["bxt_camera_orbit_player"] = "0";
+		const float aims = fake.angles[1];
+		turn(2);
+		CHECK(fake.angles[1] == aims && cmd.viewangles[1] == aims && cmd.buttons == IN_ATTACK);
+		fake.cvars["bxt_camera_orbit_player"] = "1";
+		// Placing it somewhere ends it.
+		command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+		turn(1);
+		CHECK(fake.angles[1] == aims + 5);
+		command("bxt_camera_orbit");
+		CHECK(Printed("This only works for a camera that moves behind something."));
+		keys = old_keys;
+		command("bxt_camera_follow", { "8", "behind" });
+		for (int i = 0; i < 3; ++i)
+			DrawFrame();
+	}
+
+	// The monster is gone, and something else gets its number.
+	const float before = drawn_origins[1];
+	monster.origin[0] += 100;
+	monster.model = door_model.get();
+	DrawFrame();
+	CHECK(drawn_origins[1] == before);
+	monster.model = monster_model.get();
+	// The server also sends it when nobody is near it.
+	const auto pack = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");
+	fake.cvars["bxt_camera_far_entities"] = "0";
+	DrawFrame();
+	entity_state_t state{};
+	pack(&state, 1, &fake.edicts[1], &fake.edicts[1], 0, 0, player_pvs);
+	CHECK(pack(&state, 7, &fake.edicts[7], &fake.edicts[1], 0, 0, player_pvs) == 0);
+	Detour<int __cdecl(int, cl_entity_t*, char*)>("client:HUD_AddEntity")(ET_NORMAL, &fake.entities[7], nullptr);
+	DrawFrame();
+	command("bxt_camera_follow", { "7" });
+	CHECK(Printed("looks at entity 7"));
+	DrawFrame();
+	pack(&state, 1, &fake.edicts[1], &fake.edicts[1], 0, 0, player_pvs);
+	CHECK(pack(&state, 7, &fake.edicts[7], &fake.edicts[1], 0, 0, player_pvs) == 1);
+	show();
+	DrawFrame();
+	command("bxt_camera_follow", { "8", "behind" });
+	fake.cvars["bxt_camera_far_entities"] = "1";
+
+	// Placing it somewhere stops moving behind something.
+	command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	command("bxt_camera_list");
+	CHECK(!Printed("moves behind"));
+	show();
+	DrawFrame();
+	command("bxt_camera_follow", { "9" });
+	CHECK(Printed("looks at entity 9 (*5)"));
+	command("bxt_camera_follow", { "off" });
+	CHECK(Printed("doesn't follow anything now"));
+
+	// The player jumps, and in some engines 0 is in the air, and in others -1.
+	const auto old_params = params;
+	params.frametime = 0.01f;
+	params.viewheight[2] = 28;
+	command("bxt_camera_follow", { "player", "behind" });
+	fake.cvars["bxt_camera_follow_steady"] = "1";
+	fake.cvars["bxt_camera_follow_smooth"] = "0";
+	const auto height = [&](float feet, int ground) {
+		params.onground = ground;
+		params.simorg[2] = feet + 36;
+		params.vieworg[2] = feet + 64;
+		DrawFrame();
+		command("bxt_camera_list");
+		float x, y, z = 0;
+		const auto start = fake.console.find(" at ");
+		CHECK(start != std::string::npos && std::sscanf(fake.console.c_str() + start, " at %f %f %f", &x, &y, &z) == 3);
+		return z;
+	};
+	for (const int air : { 0, -1 }) {
+		const int ground = air + 1;
+		height(0, air);
+		for (int i = 0; i < 20; ++i)
+			height(0, ground);
+		const float start = height(0, ground);
+		CHECK(Near(start, 64 + 40));
+		for (int hop = 0; hop < 5; ++hop) {
+			for (int i = 1; i < 67; ++i)
+				CHECK(std::abs(height(268 * i * 0.01f - 400 * i * i * 0.0001f, air) - start) <= 1);
+			height(0, ground);
+		}
+	}
+	fake.cvars["bxt_camera_follow_steady"] = "0";
+
+	// It waits until the player is in the picture. The player is at 11 0 64.
+	const auto turned = [&] {
+		height(0, 0);
+		fake.console.clear();
+		Command("bxt_camera_lock");
+		Command("bxt_camera_lock");
+		Command("bxt_camera_control");
+		Command("bxt_camera_control");
+		return fake.console;
+	};
+	const auto looks = [&](const char* angles) { return turned().find(angles) != std::string::npos; };
+	fake.cvars["bxt_camera_follow_wait"] = "1";
+	command("bxt_camera_set", { "11", "-100", "64", "0", "0" });
+	command("bxt_camera_follow", { "player" });
+	CHECK(looks("0.00 0.00\n"));
+	command("bxt_camera_set", { "11", "-100", "64", "0", "60" });
+	CHECK(looks("0.00 90.00\n"));
+	// Loading the level again starts from the same place.
+	Detour<void __cdecl()>("client:HUD_VidInit")();
+	fake.cvars["bxt_camera_fov"] = "20";
+	CHECK(looks("0.00 60.00\n"));
+	fake.cvars["bxt_camera_fov"] = "90";
+	CHECK(looks("0.00 90.00\n"));
+	fake.cvars["bxt_camera_follow_wait"] = "0";
+	height(0, 0);
+	command("bxt_camera_follow", { "player", "behind" });
+	height(0, 0);
+	CHECK(height(30, -1) > 110);
+	fake.cvars["bxt_camera_follow_smooth"] = "0.2";
+	command("bxt_camera_follow", { "off" });
+	params = old_params;
+
+	// Walls: everything with x below 100 is empty, and the rest is solid.
+	Recording recording(MakeMp4Encoder);
+	static const auto api = MakeApi();
+	BxtGame game(&api, nullptr, recording);
+	CHECK(game.Trace({ 0, 0, 0 }, { 200, 0, 0 }) == 1);
+	dclipnode_t nodes[] = { { 0, { CONTENTS_SOLID, 1 } }, { 1, { CONTENTS_EMPTY, CONTENTS_SOLID } } };
+	mplane_t planes[2]{};
+	planes[0].normal[0] = 1;
+	planes[0].dist = 100;
+	planes[1].normal[2] = 1;
+	planes[1].dist = -50;
+	fake.model.hulls[0].clipnodes = nodes;
+	fake.model.hulls[0].planes = planes;
+	fake.model.hulls[0].lastclipnode = 1;
+	CHECK(Near(game.Trace({ 0, 0, 0 }, { 200, 0, 0 }), 0.5));
+	CHECK(game.Trace({ 0, 0, 0 }, { 99, 500, 0 }) == 1);
+	CHECK(Near(game.Trace({ 0, 0, 0 }, { 0, 0, -200 }), 0.25));
+	CHECK(Near(game.Trace({ 0, 0, 150 }, { 200, 0, -250 }), 0.5));
+	CHECK(game.Trace({ 150, 0, 0 }, { 0, 0, 0 }) == 1);
+
+	// It loses the player after one second behind the wall, and not earlier.
+	fake.cvars["bxt_camera_follow_smooth"] = "0";
+	params.frametime = 0.1f;
+	const auto walk = [&](float x, float y, int frames) {
+		params.simorg[0] = view_x = x;
+		params.simorg[1] = params.vieworg[1] = y;
+		for (int i = 0; i < frames; ++i)
+			DrawFrame();
+	};
+	const auto turned_to = [&](float expected) {
+		float values[5] = {};
+		command("bxt_camera_control");
+		command("bxt_camera_control");
+		const auto start = fake.console.find("bxt_camera_set ");
+		return start != std::string::npos && std::sscanf(fake.console.c_str() + start, "bxt_camera_set %f %f %f %f %f",
+			&values[0], &values[1], &values[2], &values[3], &values[4]) == 5 && std::abs(values[4] - expected) < 1;
+	};
+	for (const char* stop : { "0", "1", "2" }) {
+		fake.cvars["bxt_camera_follow_stop"] = stop;
+		command("bxt_camera_set", { "11", "-100", "0", "0", "60" });
+		command("bxt_camera_follow", { "player" });
+		walk(11, 0, 3);
+		CHECK(turned_to(90));
+		walk(150, 0, 7);
+		CHECK(turned_to(35.7f));
+		walk(11, 0, 2);
+		CHECK(turned_to(90));
+		walk(150, 0, 15);
+		CHECK(turned_to(*stop == '2' ? 60 : 35.7f));
+		walk(150, 100, 5);
+		CHECK(turned_to(*stop == '0' ? 55.2f : *stop == '1' ? 35.7f : 60));
+		// It follows again when it sees the player.
+		walk(80, 0, 3);
+		CHECK(turned_to(55.4f));
+	}
+	// The setting can change while it waits.
+	walk(150, 0, 15);
+	CHECK(turned_to(60));
+	fake.cvars["bxt_camera_follow_stop"] = "0";
+	walk(150, 0, 2);
+	CHECK(turned_to(35.7f));
+	fake.cvars["bxt_camera_follow_smooth"] = "0.2";
+	params = old_params;
+	view_x = 11;
+	fake.model.hulls[0] = {};
+	fake.entities = old_entities;
+	command("bxt_camera_remove");
+	DrawFrame();
+}
+
+static void TestClockFinder()
+{
+	double values[4] = { 1, 1, 1, 1 };
+	const auto engine_start = reinterpret_cast<uintptr_t>(values);
+	std::vector<uint8_t> code(30, 0xCC);
+	for (int i = 0; i < 4; ++i) {
+		const auto address = static_cast<uint32_t>(engine_start + 8 * i);
+		std::memcpy(&code[1 + 7 * i], &address, 4);
+	}
+	bool readable = true;
+	ClockFinder finder([&](uintptr_t address, void* out, size_t size) {
+		std::memcpy(out, reinterpret_cast<void*>(address), size);
+		return readable;
+	});
+	finder.Before();
+	CHECK(finder.After(0.01f) == 0);
+	finder.Start(code, engine_start, sizeof(values));
+	const auto run = [&](int frames, bool good) {
+		uintptr_t found = 0;
+		for (int i = 0; i < frames && !found; ++i) {
+			finder.Before();
+			values[2] += good ? 0.01f : 0.5;
+			values[1] += i % 2 ? 0.01f : 0;
+			found = finder.After(0.01f);
+		}
+		return found;
+	};
+	CHECK(!run(5, true) && !run(20, false));
+	readable = false;
+	CHECK(!run(20, true));
+	readable = true;
+	CHECK(run(20, true) == engine_start + 16);
+}
+
+// Plays a demo in the fake engine, which reads packets when the engine's time is right.
+static void DemoFrame(float passed = 0.01f, int loading = 0)
+{
+	Detour<int __cdecl(float)>("engine:Host_FilterTime")(passed);
+	if (demo_playing && !loading) {
+		client_time = demo_start + engine.time - demo_begins;
+		fake.entities[1].curstate.messagenum = 1;
+	}
+	DrawFrame();
+}
+
+static void StartDemo()
+{
+	demo_playing = 1;
+	client_time = 0;
+	fake.entities[1].curstate.messagenum = 0;
+	DemoFrame(0.01f, 1);
+	Detour<void __cdecl()>("client:HUD_VidInit")();
+	demo_begins = engine.time;
+}
+
+// A demo with two levels. In the first one, the game was paused for a second, and the messages of another plugin
+// come before the ones of the game.
+static void WriteDemo(const std::filesystem::path& path, bool finished)
+{
+	std::string data(544, '\0');
+	data.replace(0, 6, "HLDEMO");
+	data[12] = 48;
+	const auto add = [&](const auto& value) { data.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
+	const auto frame = [&](char type, float time) {
+		data += type;
+		add(time);
+		add(0);
+	};
+	const auto message = [&](char type, float time, float in_level, const std::string& text) {
+		frame(type, time);
+		std::string view(464, '\1');
+		std::memcpy(&view[68], &in_level, sizeof(in_level));
+		data += view;
+		add(static_cast<int>(text.size()));
+		data += text;
+	};
+	const auto level = [](const std::string& map) {
+		// Something that only looks like the start of a level comes first.
+		return std::string("\x0b\x30\0\0\0\x0b\x30\0\0\0", 10) + std::string(31, 'x') + std::string("valve\0Half-Life\0maps/", 21) + map + std::string(".bsp\0cycle\0", 11);
+	};
+	message(0, 500, 77, level("tl_a"));
+	frame(5, 501);
+	frame(2, 0);
+	for (int i = 0; i <= 1000; ++i) {
+		const float time = i * 0.01f;
+		message(1, time, 100 + (time < 5 ? time : std::max(time - 1, 5.0f)), "\x48" "other");
+		frame(3, time);
+		data.append(64, 'c');
+		frame(4, time);
+		data.append(32, 'd');
+		if (i % 100 == 0) {
+			frame(6, time);
+			data.append(84, 'e');
+			frame(7, time);
+			data.append(8, 'w');
+			frame(8, time);
+			add(1);
+			add(5);
+			data.append(5 + 16, 's');
+			frame(9, time);
+			add(3);
+			data.append(3, 'b');
+		}
+	}
+	message(1, 10, 109, level("tl_b"));
+	message(1, 10, 109, "");
+	for (int i = 1; i <= 2000; ++i)
+		message(1, 10 + i * 0.01f, 1 + i * 0.01f, "\x07time");
+	if (finished) {
+		frame(5, 30);
+		const int parts = static_cast<int>(data.size());
+		std::memcpy(&data[540], &parts, sizeof(parts));
+		add(0);
+	} else {
+		data.resize(data.size() - 100);
+	}
+	std::ofstream(path, std::ios::binary) << data;
+}
+
+static void TestTimes()
+{
+	CHECK(TimeText(65.9) == "1:05" && ReadTime("1:05") == 65 && ReadTime("65.5") == 65.5 && ReadTime("0") == 0);
+	for (const auto text : { "", ":", "1:", ":1", "-1", "x", "1:2:3", "5 ", "nan", "inf" })
+		CHECK(ReadTime(text) == -1);
+
+	const std::filesystem::path path = "times test.dem";
+	DemoTimes times;
+	CHECK(!times.Open("no such.dem") && times.Done());
+	for (const bool finished : { true, false }) {
+		WriteDemo(path, finished);
+		CHECK(times.Open(path) && !times.Done());
+		times.Read(1000);
+		CHECK(!times.Done());
+		times.ReadAll();
+		const auto same = [](double a, double b) { return std::abs(a - b) < 0.02; };
+		const auto& levels = times.Levels();
+		CHECK(times.Done() && same(times.Length(), 30) && levels.size() == 2);
+		if (levels.size() != 2)
+			return;
+		CHECK(levels[0].map == "tl_a" && levels[0].start == 0 && levels[1].map == "tl_b" && same(levels[1].start, 10));
+		CHECK(same(times.InLevel(0, 3), 103) && same(times.InLevel(0, 5.5), 105) && same(times.InLevel(0, 8), 107));
+		CHECK(same(times.InDemo(0, 103), 3) && same(times.InDemo(0, 107), 8) && same(times.InDemo(0, 0), 0) && same(times.InDemo(0, 500), 10));
+		CHECK(same(times.InLevel(1, 15), 6) && same(times.InDemo(1, 6), 15) && same(times.InDemo(1, 0), 10));
+		CHECK(times.LevelAt(9.9) == 0 && times.LevelAt(10.1) == 1 && times.LevelAt(1000) == 1);
+		CHECK(times.Find("tl_b", 1, 3) == 1 && times.Find("tl_b", 0, 3) == 1 && times.Find("tl_b", 0, 300) == 2 && times.Find("c1a0", 0, 3) == 2);
+	}
+	// Broken files don't have an end that makes sense.
+	std::ofstream(path, std::ios::binary | std::ios::in).seekp(544) << "xxxxxxxxxxxxxxxxxx";
+	CHECK(times.Open(path));
+	times.ReadAll();
+	CHECK(times.Levels().empty());
+	times = DemoTimes();
+	std::filesystem::remove(path);
+}
+
+static void TestHud()
+{
+	const auto frame = [](int shown, float crosshair) {
+		huds = 0;
+		DrawFrame();
+		return huds == shown && game_cvars[0].value == crosshair && game_cvars[1].value == 1 && game_cvars[2].value == 0;
+	};
+	const auto draw_crosshair = Detour<void __cdecl(int, int)>("engine:DrawCrosshair");
+	CHECK(frame(2, 1));
+	Command("bxt_camera_hud");
+	CHECK(Printed("The HUD is hidden.") && frame(0, 1));
+	draw_crosshair(1, 2);
+	CHECK(crosshairs == 0);
+	// In versions of the game without that function.
+	const auto function = fake.functions["engine:DrawCrosshair"];
+	fake.functions["engine:DrawCrosshair"] = nullptr;
+	CHECK(frame(0, 0) && std::string(game_cvars[0].string) == "1");
+	fake.functions["engine:DrawCrosshair"] = function;
+	Command("bxt_camera_hud");
+	CHECK(Printed("The HUD is shown.") && frame(2, 1));
+	draw_crosshair(1, 2);
+	CHECK(crosshairs == 1);
+
+	// In third person, it's where the player aims. The camera looks down a bit, so that's higher than the middle.
+	const auto old_time = demo_playing;
+	demo_playing = 0;
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	Command("bxt_camera_follow", { "player", "behind" });
+	fake.cvars["bxt_camera_follow_smooth"] = "0";
+	fake.cvars["bxt_camera_fov"] = "90";
+	const int x = 640 / 2, y = 480 / 2;
+	const auto crosshair = [&] {
+		DrawFrame();
+		DrawFrame();
+		crosshair_x = crosshair_y = -1;
+		draw_crosshair(x, y);
+	};
+	crosshair();
+	CHECK(crosshair_x == x && crosshair_y == y);
+	Command("bxt_camera_switch");
+	crosshair();
+	CHECK(crosshair_x == x && std::abs(y - crosshair_y - x * std::tan(std::atan2(40, 150))) < 4);
+	// Something solid is close, so it's nearer to the middle.
+	static pmtrace_s solid{};
+	fake.client.PM_TraceLine = [](float*, float*, int, int, int) { return &solid; };
+	solid.fraction = 50 / 8192.0f;
+	crosshair();
+	CHECK(crosshair_x == x && crosshair_y < y && y - crosshair_y < x * 0.1f);
+	// Not while flying, or if the player doesn't want it.
+	Command("bxt_camera_control");
+	crosshair();
+	CHECK(crosshair_y == y);
+	Command("bxt_camera_control");
+	fake.cvars["bxt_camera_crosshair"] = "0";
+	crosshair();
+	CHECK(crosshair_y == y);
+	fake.cvars["bxt_camera_crosshair"] = "1";
+	// From in front, the player aims at something behind the camera.
+	solid.fraction = 1;
+	fake.cvars["bxt_camera_follow_side"] = "180";
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	DrawFrame();
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	crosshair();
+	CHECK(crosshair_x == -1);
+	fake.cvars["bxt_camera_follow_side"] = "0";
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	DrawFrame();
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	crosshair();
+	const int aim_y = crosshair_y;
+	CHECK(crosshair_x == x && aim_y < y);
+
+	// The engine knows best how it draws the view, for example if something else changes the field of view.
+	const float half = std::tan(30 / 57.29578f), pitch = std::atan2(40.0f, 150.0f), yaw = 22 / 57.29578f;
+	const auto place = params.vieworg;
+	const float forward[] = { std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw), -std::sin(pitch) };
+	const float right[] = { std::sin(yaw), -std::cos(yaw), 0 };
+	const float up[] = { std::sin(pitch) * std::cos(yaw), std::sin(pitch) * std::sin(yaw), std::cos(pitch) };
+	const float eye[] = { place[0] - forward[0] * std::hypot(150.0f, 40.0f), place[1] - forward[1] * std::hypot(150.0f, 40.0f),
+		place[2] - forward[2] * std::hypot(150.0f, 40.0f) };
+	const float* const axes[] = { right, up, forward };
+	for (int row = 0; row < 3; ++row) {
+		const float sign = row == 2 ? -1.0f : 1.0f;
+		gl_view[12 + row] = 0;
+		for (int i = 0; i < 3; ++i) {
+			gl_view[i * 4 + row] = sign * axes[row][i];
+			gl_view[12 + row] -= sign * axes[row][i] * eye[i];
+		}
+	}
+	gl_view[15] = 1;
+	gl_projection[0] = 1 / half;
+	gl_projection[5] = 640 / 480.0f / half;
+	gl_projection[10] = -1;
+	gl_projection[11] = -1;
+	gl_projection[14] = -8;
+	crosshair();
+	CHECK(crosshair_x == x && std::abs((y - crosshair_y) - (y - aim_y) / half) < 3);
+	Command("bxt_camera_status");
+	CHECK(Printed("Crosshair: drawn, replaced: no, picture: unknown, bxt_cross: no, moved: ") && Printed("from the engine: yes"));
+	std::fill_n(gl_projection, 16, 0.0f);
+	crosshair();
+	CHECK(crosshair_y == aim_y);
+
+	// Bunnymod XT draws bxt_cross in the middle, so the plugin draws it instead.
+	cross_on[0] = '1';
+	game_cvars[3].value = 1;
+	crosses = 0;
+	fake_drawing = {};
+	DrawFrame();
+	CHECK(crosses == 0 && game_cvars[3].value == 1 && fake_drawing.lines.size() == 1 && fake_drawing.boxes.size() == 1);
+	if (fake_drawing.lines.size() == 1 && fake_drawing.boxes.size() == 1) {
+		const auto& lines = fake_drawing.lines[0];
+		CHECK(lines.width == 2 && lines.lines.size() == 2);
+		CHECK(lines.lines[0].x1 == x && lines.lines[0].y1 == aim_y - 3 && lines.lines[0].y2 == aim_y - 13);
+		CHECK(lines.lines[1].y1 == aim_y && lines.lines[1].x1 == x - 3 && lines.lines[1].x2 == x - 13);
+		CHECK(fake_drawing.boxes[0].x1 == x - 1.5f && fake_drawing.boxes[0].y2 == aim_y + 1.5f);
+	}
+	cross_outline[0] = '1';
+	fake_drawing = {};
+	DrawFrame();
+	CHECK(fake_drawing.lines.size() == 2 && fake_drawing.lines[0].width == 1 && fake_drawing.lines[0].lines.size() == 12);
+	// It's Bunnymod XT's own one again without the camera, and it stays hidden with the HUD.
+	Command("bxt_camera_hud");
+	crosses = 0;
+	fake_drawing = {};
+	DrawFrame();
+	CHECK(fake_drawing.lines.empty());
+	Command("bxt_camera_hud");
+	fake.cvars["bxt_camera_crosshair"] = "0";
+	crosses = 0;
+	DrawFrame();
+	CHECK(crosses == 1 && fake_drawing.lines.empty());
+	fake.cvars["bxt_camera_crosshair"] = "1";
+	cross_on[0] = '0';
+	game_cvars[3].value = 0;
+
+	// The plugin draws the game's crosshair if it has to.
+	fake.functions["engine:DrawCrosshair"] = nullptr;
+	fake_drawing = {};
+	crosshair();
+	CHECK(game_cvars[0].value == 0 && fake_drawing.rectangles >= 4);
+	fake.client.pfnSetCrosshair = GameSetCrosshair;
+	DrawFrame();
+	const auto set = reinterpret_cast<decltype(&GameSetCrosshair)>(fake.hooks[reinterpret_cast<void*>(GameSetCrosshair)]);
+	CHECK(set);
+	if (set)
+		set(5, { 10, 34, 0, 24 }, 1, 2, 3);
+	CHECK(set_crosshairs == 1);
+	static int sprite, sprite_x, sprite_y;
+	fake.client.pfnSPR_Set = [](HSPRITE_HL hud, int, int, int) { sprite = hud; };
+	fake.client.pfnSPR_DrawHoles = [](int, int left, int top, const wrect_t*) { sprite_x = left; sprite_y = top; };
+	crosshair();
+	CHECK(sprite == 5 && sprite_x == x - 12 && sprite_y == aim_y - 12);
+	fake.functions["engine:DrawCrosshair"] = function;
+	// Also if the engine has the function but doesn't use it.
+	Command("bxt_camera_switch");
+	DrawFrame();
+	Command("bxt_camera_switch");
+	sprite = 0;
+	DrawFrame();
+	CHECK(game_cvars[0].value == 1 && !sprite);
+	for (int i = 0; i < 15; ++i)
+		DrawFrame();
+	CHECK(game_cvars[0].value == 0 && sprite == 5);
+	Command("bxt_camera_status");
+	CHECK(Printed("Crosshair: not drawn, replaced: yes, picture: yes"));
+	fake.client.pfnSPR_Set = nullptr;
+	Command("bxt_camera_switch");
+	crosshair();
+	CHECK(game_cvars[0].value == 1 && crosshair_y == y);
+	fake.client.PM_TraceLine = nullptr;
+	fake.cvars["bxt_camera_follow_smooth"] = "0.2";
+	Command("bxt_camera_remove");
+	demo_playing = old_time;
+}
+
+static void TestFolder()
+{
+	const std::filesystem::path folder = "demos for the tests/runs of today";
+	std::filesystem::create_directories(folder / "hard");
+	for (const auto name : { "run_10.dem", "run_2.dem", "hard/run_1.dem" })
+		WriteDemo(folder / name, true);
+	std::ofstream(folder / "run_3.dem") << "nothing";
+	const auto old_order = fake.cvars["bxt_camera_demo_sort"];
+	fake.cvars["bxt_camera_demo_sort"] = "name";
+	const auto level = [](bool second) {
+		fake.level = second ? "maps/tl_b.bsp" : "maps/tl_a.bsp";
+		demo_start = second ? 1 : 100;
+		StartDemo();
+	};
+	const auto frames = [](int count) {
+		for (int i = 0; i < count; ++i)
+			DemoFrame();
+	};
+	const auto leave = [&] {
+		demo_playing = 0;
+		fake.level = "";
+		frames(250);
+	};
+	const auto plays = [](const std::string& name) {
+		const bool same = fake.ran == "playdemo \"runs of today/" + name + "\"";
+		fake.ran.clear();
+		return same;
+	};
+	fake.ran.clear();
+	fake.console.clear();
+	Command("bxt_camera_demo_play_folder", { "no such folder" });
+	CHECK(fake.ran.empty() && Printed("There are no demos in the folder \"no such folder\"."));
+	Command("bxt_camera_demo_play_folder");
+	CHECK(Printed("Usage: bxt_camera_demo_play_folder"));
+	Command("bxt_camera_demo_next");
+	CHECK(Printed("This only works while a folder plays."));
+
+	// The time from the demo before doesn't matter.
+	demo_playing = 1;
+	client_time = 5000;
+	Command("bxt_camera_demo_play_folder", { "Runs", "of", "today\\" });
+	CHECK(plays("hard/run_1") && Printed("Playing 4 demos."));
+	frames(5);
+	stopped_sounds = 0;
+	level(false);
+	CHECK(stopped_sounds == 1);
+	frames(900);
+	CHECK(fake.ran.empty() && stopped_sounds == 1);
+	fake.cvars["bxt_camera_demo_reset_sounds"] = "0";
+	level(true);
+	CHECK(stopped_sounds == 1);
+	fake.cvars["bxt_camera_demo_reset_sounds"] = "1";
+	frames(1900);
+	CHECK(fake.ran.empty());
+	frames(100);
+	CHECK(plays("run_2") && client_time > 20.8 && client_time < 21);
+	Command("bxt_camera_demo_next");
+	CHECK(plays("run_3"));
+	// This one can't be played.
+	fake.console.clear();
+	leave();
+	CHECK(Printed("couldn't be played") && plays("run_10"));
+	Command("bxt_camera_demo_previous");
+	CHECK(plays("run_3"));
+	Command("bxt_camera_demo_next");
+	CHECK(plays("run_10"));
+	fake.console.clear();
+	Command("bxt_camera_demo_next");
+	CHECK(fake.ran.empty() && Printed("This is the last demo"));
+	// The last one ends like always.
+	level(true);
+	frames(2100);
+	CHECK(client_time > 21.9 && fake.ran.empty());
+	leave();
+	Command("bxt_camera_demo_previous");
+	CHECK(fake.ran.empty() && Printed("This only works while a folder plays."));
+
+	// It's over when the player leaves, or starts another demo.
+	for (const bool other : { false, true }) {
+		Command("bxt_camera_demo_play_folder", { "runs of today" });
+		CHECK(plays("hard/run_1"));
+		level(false);
+		frames(300);
+		if (other) {
+			Detour<void __cdecl(const char*)>("engine:Cbuf_AddText")("playdemo test\n");
+			frames(10);
+		} else {
+			leave();
+		}
+		fake.console.clear();
+		Command("bxt_camera_demo_next");
+		CHECK(fake.ran.empty() && Printed("This only works while a folder plays."));
+	}
+	// A demo can end earlier than its file says.
+	Command("bxt_camera_demo_play_folder", { "runs of today" });
+	plays("");
+	level(false);
+	frames(10);
+	level(true);
+	frames(1950);
+	leave();
+	CHECK(plays("run_2"));
+	level(false);
+	fake.console.clear();
+	Command("bxt_camera_demo_play_folder");
+	CHECK(Printed("The folder stops after this demo.") && fake.ran.empty());
+	std::filesystem::remove_all("demos for the tests");
+	fake.cvars["bxt_camera_demo_sort"] = old_order;
+	fake.level = "maps/c1a0.bsp";
+	demo_start = 100;
+	Detour<void __cdecl(const char*)>("engine:Cbuf_AddText")("playdemo test\n");
+	StartDemo();
+	frames(20);
+}
+
+// In a demo that plays.
+static void TestTimeline()
+{
+	const auto add_text = Detour<void __cdecl(const char*)>("engine:Cbuf_AddText");
+	const std::filesystem::path folder = "demos for the tests";
+	std::filesystem::create_directory(folder);
+	WriteDemo(folder / "long.dem", true);
+	const auto start = [](bool second) {
+		fake.level = second ? "maps/tl_b.bsp" : "maps/tl_a.bsp";
+		demo_start = second ? 1 : 100;
+		StartDemo();
+	};
+	const auto is = [](double time) { return std::abs(client_time - time) < 0.05; };
+	const auto run = [&](double time) {
+		int frames = 0;
+		for (; frames < 500 && !is(time); ++frames) {
+			DemoFrame();
+			if (demo_start == 100 && client_time >= 109)
+				start(true);
+		}
+		DemoFrame();
+		return frames < 300 && is(time);
+	};
+	fake.console.clear();
+	Command("bxt_camera_demo_goto", { "5" });
+	CHECK(Printed("The file of this demo couldn't be read"));
+	Command("bxt_camera_demo_goto");
+	CHECK(Printed("Usage: bxt_camera_demo_goto"));
+
+	add_text("playdemo long\n");
+	start(false);
+	Command("bxt_camera_demo_pause");
+	Command("bxt_camera_demo_pause");
+	for (int i = 0; i < 10; ++i)
+		DemoFrame();
+	Command("bxt_camera_demo_pause");
+	fake.ran.clear();
+	Command("bxt_camera_demo_goto", { "0:04" });
+	CHECK(run(104) && fake.ran.empty());
+	// To the next level, and after the pause in the recording.
+	Command("bxt_camera_demo_goto", { "8" });
+	CHECK(run(107));
+	Command("bxt_camera_demo_goto", { "15" });
+	CHECK(run(6) && demo_start == 1 && fake.ran.empty());
+	for (int i = 0; i < 10; ++i)
+		DemoFrame();
+	CHECK(is(6));
+	// Back to the level before, where the numbers of the button add up.
+	Command("bxt_camera_demo_back", { "4" });
+	CHECK(fake.ran == "playdemo \"long\"");
+	fake.ran.clear();
+	Command("bxt_camera_demo_back", { "3" });
+	CHECK(fake.ran.empty());
+	add_text("playdemo \"long\"\n");
+	start(false);
+	CHECK(run(107));
+	// It doesn't end the demo.
+	Command("bxt_camera_demo_goto", { "100" });
+	CHECK(run(20.75));
+	// Cameras for moments of the demo, also after going to another place in it.
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	Command("bxt_camera_auto_moment", { "12" });
+	Command("bxt_camera_add", { "late" });
+	fake.console.clear();
+	Command("bxt_camera_auto_moment");
+	CHECK(Printed("The camera \"late\" gets selected at 0:"));
+	Command("bxt_camera_auto_moment", { "18" });
+	const auto late = [] {
+		fake.console.clear();
+		Command("bxt_camera_list");
+		const auto at = fake.console.find("(selected)"), line = fake.console.find("late at");
+		return at != std::string::npos && line != std::string::npos && at > line;
+	};
+	fake.ran.clear();
+	Command("bxt_camera_demo_goto", { "14" });
+	add_text(fake.ran.c_str());
+	start(false);
+	run(5);
+	CHECK(demo_start == 1 && !late());
+	Command("bxt_camera_demo_goto", { "19" });
+	CHECK(run(10) && late());
+	Command("bxt_camera_previous");
+	DemoFrame();
+	CHECK(!late());
+	// The first camera is selected again when the demo starts again, but not while the player changes another one.
+	// Its map is the second level, so it only shows there.
+	fake.client.pfnGetCvarFloat = [](char*) { return 0.0f; };
+	const auto restart = [&](const char* goal, double time) {
+		fake.ran.clear();
+		Command("bxt_camera_demo_goto", { goal });
+		CHECK(!fake.ran.empty());
+		add_text(fake.ran.c_str());
+		start(false);
+		CHECK(run(time));
+	};
+	for (const bool menu : { false, true }) {
+		Command("bxt_camera_select", { "late" });
+		DemoFrame();
+		CHECK(late());
+		if (menu)
+			Command("bxt_camera_menu");
+		restart("13", 4);
+		CHECK(late() == menu);
+		restart("0", 100);
+		for (int i = 0; i < 20; ++i)
+			DemoFrame();
+		Command("bxt_camera_demo_goto", { "14" });
+		CHECK(run(5) && !late());
+		if (menu)
+			Command("bxt_camera_menu");
+	}
+	// Without cameras that switch, the player's choice stays.
+	for (const auto name : { "1", "late" }) {
+		Command("bxt_camera_select", { name });
+		Command("bxt_camera_auto_moment_remove", { "all" });
+	}
+	restart("12", 3);
+	CHECK(late());
+	Command("bxt_camera_select", { "late" });
+	Command("bxt_camera_remove");
+	Command("bxt_camera_demo_goto", { "100" });
+	CHECK(run(20.75));
+	Command("bxt_camera_demo_pause");
+	std::filesystem::remove_all(folder);
+	fake.level = "maps/c1a0.bsp";
+	demo_start = 100;
+	add_text("playdemo test\n");
+	StartDemo();
+	for (int i = 0; i < 20; ++i)
+		DemoFrame();
+}
+
+static void TestPlayback()
+{
+	DrawFrame();
+	Command("bxt_camera_demo_pause");
+	CHECK(Printed("This only works while a demo plays."));
+	for (int i = 0; i < 20; ++i)
+		DemoFrame();
+	const auto add_text = Detour<void __cdecl(const char*)>("engine:Cbuf_AddText");
+	add_text("playdemo \"my demo\"\n");
+	add_text("playdemo test\n");
+	StartDemo();
+	// The demo can't turn off the mouse look, but the player can.
+	added_text.clear();
+	for (const auto text : { "-mlook", "\n", "-mlook\n", "+strafe\n", "-mlook 45\n", "-moveleft\n", "+strafe 45\n" })
+		add_text(text);
+	CHECK(added_text == "\n-mlook 45\n-moveleft\n+strafe 45\n");
+	const auto is = [](double time) { return std::abs(client_time - time) < 0.02; };
+	for (int i = 0; i < 1000; ++i)
+		DemoFrame();
+	CHECK(is(110));
+
+	// Keys work.
+	Detour<void __cdecl(int, int)>("engine:Key_Event")(1, 1);
+	CHECK(key_saw_demo == 0 && demo_playing == 1);
+
+	// The camera flies while the demo is paused, and the engine's time stands still.
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	fake.angles[1] = 20;
+	// The keys in the demo don't move it.
+	const auto press = Detour<void __cdecl(int, int)>("engine:Key_Event");
+	keys = {};
+	keys.sidemove = 1000;
+	press('w', 1);
+	Command("bxt_camera_control");
+	Command("bxt_camera_demo_pause");
+	fake.drawn.clear();
+	const auto start_time = engine.time;
+	for (int i = 0; i < 100; ++i) {
+		DemoFrame();
+		CHECK(frame_time > 0 && frame_time < 0.0001);
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	DemoFrame();
+	CHECK(is(110) && std::abs(engine.time - start_time) < 0.0001);
+	CHECK(fake.drawn.find("The demo is paused") != std::string::npos && fake.angles[1] == 20);
+	fake.console.clear();
+	Command("bxt_camera_control");
+	CHECK(!Printed("bxt_camera_set 0.00 0.00 0.00") && Printed("bxt_camera_set"));
+	press('w', 0);
+
+	// This game turned the camera itself, so the pointer isn't used.
+	press('w', 1);
+	press('w', 0);
+	mouse_x = 100;
+	Command("bxt_camera_control");
+	DemoFrame();
+	CHECK(mouse_x == 100);
+	Command("bxt_camera_control");
+
+	// Forward, and still paused after.
+	Command("bxt_camera_demo_forward");
+	Command("bxt_camera_demo_forward", { "20" });
+	int frames = 0;
+	for (; frames < 1000 && !is(135); ++frames)
+		DemoFrame();
+	CHECK(frames < 150);
+	DemoFrame();
+	DemoFrame();
+	CHECK(is(135));
+	Command("bxt_camera_demo_pause");
+	for (int i = 0; i < 100; ++i)
+		DemoFrame();
+	CHECK(is(136) && std::abs(frame_time - 0.01) < 0.0001);
+
+	// Back starts the demo again.
+	Command("bxt_camera_control");
+	Command("bxt_camera_demo_back", { "20" });
+	CHECK(fake.ran == "playdemo \"test\"");
+	add_text(fake.ran.c_str());
+	StartDemo();
+	for (frames = 0; frames < 1000 && client_time < 116; ++frames)
+		DemoFrame();
+	CHECK(frames < 150 && client_time < 116.2);
+	fake.drawn.clear();
+	DemoFrame();
+	CHECK(fake.drawn.find("Moving") == std::string::npos && fake.drawn.find("Controlling the camera") != std::string::npos);
+	Command("bxt_camera_control");
+	// To the start, and wrong values.
+	fake.ran.clear();
+	Command("bxt_camera_demo_back", { "500" });
+	add_text(fake.ran.c_str());
+	StartDemo();
+	for (int i = 0; i < 20; ++i)
+		DemoFrame();
+	CHECK(client_time < 100.5);
+	for (const auto text : { "0", "-1", "nan", "x" }) {
+		fake.console.clear();
+		Command("bxt_camera_demo_back", { text });
+		CHECK(Printed("Usage: bxt_camera_demo_back"));
+	}
+
+	// The next level, and back to the one before.
+	for (int i = 0; i < 300; ++i)
+		DemoFrame();
+	StartDemo();
+	for (int i = 0; i < 300; ++i)
+		DemoFrame();
+	fake.ran.clear();
+	Command("bxt_camera_demo_back", { "1" });
+	CHECK(!fake.ran.empty());
+	StartDemo();
+	for (int i = 0; i < 10; ++i)
+		DemoFrame();
+	CHECK(client_time > 110);
+	StartDemo();
+	for (int i = 0; i < 40; ++i)
+		DemoFrame();
+	CHECK(client_time > 101.9 && client_time < 102.4);
+	TestTimeline();
+	TestFolder();
+	TestHud();
+
+	// The player's view is the one in the demo, and the camera's view comes after it.
+	Command("bxt_camera_set", { "5", "6", "7", "0", "180" });
+	DrawFrame();
+	for (const bool on_stack : { false, true }) {
+		params_on_stack = on_stack;
+		triangle_calls = on_stack ? 2 : 1;
+		for (int i = 0; i < 20; ++i) {
+			demo_origin = 100.0f + i;
+			CHECK(DrawFrame() == 3 && drawn_origins == (std::vector<float>{ demo_origin, 5, demo_origin }));
+		}
+		Command("bxt_camera_status");
+		CHECK(Printed("drawn: yes, finished: yes, replaced by the demo: yes"));
+	}
+	CHECK(demo_playing == 1 && !Printed("This game doesn't draw the camera") && !gl_scissor);
+	// The camera is placed at the player in the demo.
+	fake.console.clear();
+	Command("bxt_camera_place");
+	CHECK(Printed("bxt_camera_set 119.00"));
+	engine_views = ALWAYS_ONE;
+	for (int i = 0; i < 20; ++i)
+		CHECK(DrawFrame() == 1);
+	CHECK(Printed("This game doesn't draw the camera"));
+	engine_views = ALL_VIEWS;
+	params_on_stack = false;
+	triangle_calls = 1;
+
+	// The engine can ask for the keys in demos too. Only the camera turns, and the pointer is the game's.
+	{
+		usercmd_t cmd = {};
+		const auto create = reinterpret_cast<void (__cdecl*)(float, usercmd_t*, int)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)]);
+		Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+		Command("bxt_camera_control");
+		press('w', 1);
+		press('w', 0);
+		const float before = fake.angles[1];
+		fake.console.clear();
+		for (int i = 0; i < 3; ++i) {
+			create(0.01f, &cmd, 1);
+			mouse_x = 50;
+			DrawFrame();
+		}
+		CHECK(mouse_x == 50 && fake.angles[1] == before);
+		Command("bxt_camera_status");
+		CHECK(Printed("keys in demos: yes"));
+		Command("bxt_camera_control");
+		CHECK(Printed("bxt_camera_set 0.00 0.00 0.00") && !Printed("bxt_camera_set 0.00 0.00 0.00 0.00 0.00"));
+		mouse_x = 0;
+
+		// Turning it around the player, who stays as recorded.
+		Command("bxt_camera_follow", { "player", "behind" });
+		DrawFrame();
+		Command("bxt_camera_orbit");
+		DrawFrame();
+		const float start = drawn_origins[1];
+		for (int i = 0; i < 9; ++i) {
+			create(0.01f, &cmd, 1);
+			DrawFrame();
+		}
+		CHECK(std::abs(drawn_origins[1] - start) > 20 && fake.angles[1] == before);
+		Command("bxt_camera_orbit");
+		Command("bxt_camera_follow", { "off" });
+	}
+
+	// The mouse, without help from the game.
+	game_turns = false;
+	fake.client.pfnGetCvarFloat = [](char* name) {
+		return std::string(name) == "sensitivity" ? 3.0f : std::string(name) == "m_yaw" ? 0.022f : 0.02f;
+	};
+	const auto place = [] {
+		fake.console.clear();
+		Command("bxt_camera_control");
+		Command("bxt_camera_control");
+		return fake.console;
+	};
+	keys = {};
+	Command("bxt_camera_set", { "0", "0", "0", "0", "170" });
+	Command("bxt_camera_control");
+	mouse_x = 50;
+	DrawFrame();
+	mouse_x = -1000;
+	mouse_y = 100;
+	DrawFrame();
+	Command("bxt_camera_control");
+	CHECK(place().find("bxt_camera_set 0.00 0.00 0.00 6.00 -124.00") != std::string::npos);
+	Command("bxt_camera_control");
+	mouse_y = 100000;
+	DrawFrame();
+	DrawFrame();
+	mouse_y = 100000;
+	DrawFrame();
+	// Not in the console, and after it only when the game gets a key.
+	press('`', 1);
+	mouse_x = 100;
+	DrawFrame();
+	CHECK(mouse_x == 100);
+	press('w', 1);
+	press('w', 0);
+	DrawFrame();
+	CHECK(mouse_x == 100);
+	press('`', 1);
+	DrawFrame();
+	CHECK(mouse_x == 100);
+	press('w', 1);
+	press('w', 0);
+	DrawFrame();
+	CHECK(mouse_x == 0);
+	Command("bxt_camera_control");
+	CHECK(place().find("bxt_camera_set 0.00 0.00 0.00 89.00 -124.00") != std::string::npos);
+	game_turns = true;
+
+	// The game moves the pointer to another place.
+	StillPointer still;
+	int moved = 0;
+	for (int i = 0; i < 200; ++i) {
+		int x = 3 + (i >= 100 && i % 2), y = 0;
+		if (still.Correct(x, y, i * 0.01))
+			moved += x;
+	}
+	CHECK(moved >= 70 && moved <= 80 + 50);
+
+	// An engine that doesn't tell the game about keys.
+	fake.events[BXT_EVENT_UNLOAD](nullptr, "", nullptr);
+	tells_game = false;
+	Command("bxt_camera_control");
+	DrawFrame();
+	press('w', 1);
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	DrawFrame();
+	press('w', 0);
+	Command("bxt_camera_control");
+	CHECK(place().find("bxt_camera_set 0.00") == std::string::npos);
+	tells_game = true;
+	engine_views = ALL_VIEWS;
+	DrawFrame();
+	CHECK(DrawFrame() == 3);
+
+	// Another demo isn't paused, and after it the engine's time never goes back.
+	Command("bxt_camera_demo_pause");
+	DemoFrame();
+	add_text("playdemo other");
+	StartDemo();
+	for (int i = 0; i < 100; ++i)
+		DemoFrame();
+	CHECK(is(101));
+	Command("bxt_camera_demo_forward", { "50" });
+	for (int i = 0; i < 200; ++i)
+		DemoFrame();
+	const auto time = engine.time;
+	demo_playing = 0;
+	DemoFrame();
+	CHECK(engine.time > time);
+	const auto after = engine.time;
+	DemoFrame();
+	CHECK(std::abs(engine.time - after - 0.01) < 0.0001);
+	fake.console.clear();
+	keys = {};
+	fake.angles[0] = 10;
+	fake.angles[1] = 20;
+}
+
+// Tests can leave cameras on the map.
+static void RemoveCameras()
+{
+	do {
+		fake.console.clear();
+		Command("bxt_camera_remove");
+		if (Printed("is locked"))
+			Command("bxt_camera_lock");
+	} while (!Printed("There's no camera on this map"));
+}
+
+static void TestAuto()
+{
+	auto& cvars = fake.cvars;
+	RemoveCameras();
+	const auto old_time = params.frametime;
+	params.frametime = 0.1f;
+	const auto name = [] {
+		fake.console.clear();
+		Command("bxt_camera_list");
+		const auto selected = fake.console.find(" (selected)");
+		const auto line = fake.console.rfind('\n', selected);
+		const auto start = fake.console.find(". ", line) + 2;
+		return selected == std::string::npos ? "" : fake.console.substr(start, fake.console.find(" at ", start) - start);
+	};
+	const auto wait = [](double seconds) {
+		for (int i = 0; i < static_cast<int>(seconds * 10 + 0.5); ++i)
+			DrawFrame();
+	};
+	// The player is at 11 0 0.
+	Command("bxt_camera_add", { "a" });
+	Command("bxt_camera_set", { "-200", "0", "0", "0", "0" });
+	Command("bxt_camera_add", { "b" });
+	Command("bxt_camera_set", { "-300", "0", "0", "0", "180" });
+	Command("bxt_camera_add", { "c" });
+	Command("bxt_camera_set", { "-100", "0", "0", "0", "0" });
+	wait(10);
+	CHECK(name() == "c");
+
+	// After some seconds, or after its own ones.
+	const auto all = [&](const char* when) {
+		cvars["bxt_camera_auto_when"] = when;
+		Command("bxt_camera_auto_copy");
+	};
+	cvars["bxt_camera_auto_seconds"] = "3";
+	all("1");
+	CHECK(Printed("All cameras of this map switch like \"c\" now."));
+	cvars["bxt_camera_auto"] = "off";
+	wait(5);
+	CHECK(name() == "c");
+	cvars["bxt_camera_auto"] = "1";
+	wait(2.5);
+	CHECK(name() == "c");
+	wait(1);
+	CHECK(name() == "a");
+	cvars["bxt_camera_auto_seconds"] = "6";
+	wait(4);
+	CHECK(name() == "a");
+	wait(2.5);
+	CHECK(name() == "b" && cvars["bxt_camera_auto_seconds"] == "3");
+	// Much time in one frame, while a demo moves forward: the rest of b, 3 seconds of c, and then a.
+	params.frametime = 10;
+	DrawFrame();
+	params.frametime = 0;
+	DrawFrame();
+	params.frametime = 0.1f;
+	CHECK(name() == "a");
+	Command("bxt_camera_select", { "b" });
+	// One that doesn't take part gets skipped, also in random order.
+	Command("bxt_camera_select", { "c" });
+	DrawFrame();
+	cvars["bxt_camera_auto_use"] = "0";
+	Command("bxt_camera_select", { "b" });
+	wait(3.5);
+	CHECK(name() == "a");
+	cvars["bxt_camera_auto_random"] = "1";
+	wait(6.5);
+	CHECK(name() == "b" && cvars["bxt_camera_auto_random"] == "0");
+	// Not while the player flies it or uses the menu.
+	Command("bxt_camera_control");
+	wait(10);
+	CHECK(name() == "b");
+	Command("bxt_camera_control");
+	const auto press = [](int key) {
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+	};
+	press('z'); // The last key before it would close it.
+	Command("bxt_camera_menu");
+	for (int i = 0; i < 10; ++i) {
+		press(K_DOWNARROW);
+		wait(1);
+	}
+	CHECK(name() == "b");
+	// But while it's only open, it doesn't stop them for long.
+	wait(1.5);
+	CHECK(name() == "b");
+	wait(1);
+	CHECK(name() == "a");
+	fake.console.clear();
+	Command("bxt_camera_status");
+	CHECK(Printed("Last switches: ") && Printed("\"b\" to \"a\" (after its seconds)"));
+	Command("bxt_camera_menu");
+
+	// The time starts when it sees the player, which only a and c do.
+	Command("bxt_camera_select", { "b" });
+	all("2");
+	wait(20);
+	CHECK(name() == "b");
+	fake.console.clear();
+	Command("bxt_camera_status");
+	CHECK(Printed("Switching: \"b\" waits until it sees you"));
+	cvars["bxt_camera_auto_use"] = "1";
+	DrawFrame();
+	Command("bxt_camera_select", { "a" });
+	Command("bxt_camera_select", { "b" });
+	DrawFrame();
+	Command("bxt_camera_set", { "-300", "0", "0", "0", "0" });
+	wait(2);
+	Command("bxt_camera_set", { "-300", "0", "0", "0", "180" });
+	wait(0.5);
+	CHECK(name() == "b");
+	wait(1);
+	CHECK(name() == "a");
+
+	// What happens while the player uses the menu isn't missed.
+	Command("bxt_camera_select", { "b" });
+	wait(1);
+	press('z');
+	Command("bxt_camera_menu");
+	Command("bxt_camera_set", { "-300", "0", "0", "0", "0" });
+	wait(1);
+	Command("bxt_camera_set", { "-300", "0", "0", "0", "180" });
+	wait(1.5);
+	CHECK(name() == "b");
+	wait(1);
+	CHECK(name() == "a");
+	Command("bxt_camera_menu");
+
+	// Only when the player is out of its view, and then the nearest one that sees them.
+	cvars["bxt_camera_auto_lost"] = "1";
+	all("3");
+	wait(20);
+	CHECK(name() == "a");
+	Command("bxt_camera_select", { "c" });
+	DrawFrame();
+	cvars["bxt_camera_auto_use"] = "1";
+	Command("bxt_camera_select", { "b" });
+	wait(0.5);
+	CHECK(name() == "b");
+	wait(1);
+	CHECK(name() == "c");
+	// One that moves behind the player is for when no other one sees them.
+	Command("bxt_camera_add", { "behind" });
+	CHECK(cvars["bxt_camera_auto_when"] == "0");
+	Command("bxt_camera_follow", { "player", "behind" });
+	wait(5);
+	CHECK(name() == "behind");
+	all("3");
+	Command("bxt_camera_select", { "c" });
+	Command("bxt_camera_select", { "behind" });
+	wait(0.5);
+	CHECK(name() == "behind");
+	wait(1);
+	CHECK(name() == "c");
+	for (const auto camera : { "a", "c" }) {
+		Command("bxt_camera_select", { camera });
+		Command("bxt_camera_set", { "-300", "0", "0", "0", "180" });
+	}
+	wait(2.5);
+	CHECK(name() == "behind");
+	wait(5);
+	CHECK(name() == "behind");
+	// One that looks at the player turns to them.
+	Command("bxt_camera_select", { "a" });
+	Command("bxt_camera_follow", { "player" });
+	Command("bxt_camera_select", { "behind" });
+	wait(2.5);
+	CHECK(name() == "a");
+
+	// The moments of demos. These are saved, but not in kinds of cameras.
+	all("0");
+	wait(3);
+	CHECK(name() == "a");
+	fake.console.clear();
+	Command("bxt_camera_auto_moment");
+	CHECK(Printed("There's no demo now"));
+	Command("bxt_camera_auto_moment", { "x" });
+	CHECK(Printed("Usage: bxt_camera_auto_moment") && Printed("has no moments."));
+	Command("bxt_camera_auto_moment", { "1:05" });
+	Command("bxt_camera_auto_moment", { "10.5" });
+	Command("bxt_camera_auto_moment", { "20" });
+	CHECK(Printed("The camera \"a\" gets selected at 0:10.5, 0:20, 1:05."));
+	Command("bxt_camera_select", { "b" });
+	Command("bxt_camera_auto_moment", { "20" });
+	CHECK(Printed("The camera \"b\" gets selected at 0:20."));
+	Command("bxt_camera_select", { "a" });
+	Command("bxt_camera_save_kind", { "with moments" });
+	Command("bxt_camera_save_all");
+	Command("bxt_camera_auto_moment_remove", { "all" });
+	const std::string own = cvars["bxt_camera_auto_lost"];
+	cvars["bxt_camera_auto_lost"] = "7";
+	cvars["bxt_camera_select_time"] = "3";
+	DrawFrame();
+	fake.console.clear();
+	Command("bxt_camera_load_all");
+	DrawFrame();
+	CHECK(cvars["bxt_camera_auto_lost"] == own && cvars["bxt_camera_select_time"] == "0");
+	Command("bxt_camera_auto_moment_remove", { "0:10" });
+	CHECK(Printed("The camera \"a\" gets selected at 1:05."));
+	fake.console.clear();
+	Command("bxt_camera_auto_moment_remove", { "30" });
+	CHECK(Printed("Usage: bxt_camera_auto_moment_remove"));
+	fake.console.clear();
+	Command("bxt_camera_add_kind", { "with moments" });
+	Command("bxt_camera_auto_moment_remove", { "all" });
+	Command("bxt_camera_auto_moment", { "x" });
+	CHECK(!Printed("gets selected at"));
+	Command("bxt_camera_remove_kind", { "with moments" });
+
+	// The page in the menu.
+	const auto key = [](int key) {
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+		fake.drawn.clear();
+		DrawFrame();
+	};
+	const auto drawn = [](const char* text) { return fake.drawn.find(text) != std::string::npos; };
+	Command("bxt_camera_select", { "a" });
+	key('z'); // The last key before it would close it.
+	Command("bxt_camera_menu");
+	key('a');
+	CHECK(drawn("Switching from \"a\"") && drawn("Switch by themselves") && drawn("Can switch to this"));
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_auto"] == "0");
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_auto"] == "1");
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_auto_when"] == "1" && drawn("The time starts when this camera gets selected."));
+	CHECK(drawn("It stops at \"b\""));
+	CHECK(drawn("Seconds"));
+	// The buttons for the defaults are only for these settings here.
+	cvars["bxt_camera_follow_distance"] = "222";
+	key('m');
+	CHECK(cvars["bxt_camera_default_auto_when"] == "1" && cvars["bxt_camera_default_distance"] == "150");
+	cvars["bxt_camera_default_auto_when"] = "0";
+	key('d');
+	CHECK(cvars["bxt_camera_auto_when"] == "0" && cvars["bxt_camera_follow_distance"] == "222");
+	for (int i = 0; i < 10; ++i)
+		key(K_DOWNARROW);
+	CHECK(drawn("At 1:05"));
+	key(K_ENTER);
+	CHECK(!drawn("At 1:05"));
+	key('a');
+	CHECK(drawn("Settings of \"a\""));
+	key('x');
+	CHECK(drawn("Settings of \"b\""));
+	Command("bxt_camera_menu");
+	cvars["bxt_camera_default_auto_seconds"] = "5";
+	params.frametime = old_time;
+	RemoveCameras();
+}
+
+// The way between the points, without the game.
+static void TestPathPoints()
+{
+	const auto point = [](double time, float x, float yaw = 0, float fov = 90) { return PathPoint{ { { x, 0, 0 }, { 0, yaw, 0 } }, fov, time }; };
+	Path path;
+	CHECK(path.Add(point(0, 0, 170)) == 0 && path.Add(point(10, 1000, -170, 50)) == 1);
+	const auto x = [&](double time, bool round = false) { return path.At(time, round).place.origin.x; };
+	CHECK(x(-5) == 0 && x(0) == 0 && x(10) == 1000 && x(20) == 1000 && Near(x(5), 500));
+	// It starts and stops softly, and turns the shorter way around.
+	CHECK(x(0.1) < 5 && x(9.9) > 995);
+	const auto middle = path.At(5, false);
+	CHECK(Near(std::abs(middle.place.angles.y), 180) && Near(middle.fov, 70));
+	// In the middle, with the same time as before, and at the end.
+	CHECK(path.Add(point(5, 500)) == 1 && path.Add(point(5.02, 600)) == 1 && path.points.size() == 3 && path.points[1].time == 5);
+	CHECK(path.Add(point(15, 1000)) == 3 && path.current == 3);
+	// There are no jumps, also in how fast it goes, and it goes through the points.
+	double last = 0, last_speed = 0, most = 0, change = 0;
+	for (int i = 1; i <= 1500; ++i) {
+		const double now = x(i * 0.01), speed = (now - last) * 100;
+		most = std::max(most, std::abs(speed));
+		change = std::max(change, std::abs(speed - last_speed));
+		last = now;
+		last_speed = speed;
+	}
+	CHECK(most < 300 && change < 3 && Near(x(5), 600));
+	// Two points at the same place: the camera stands still, and doesn't go past it.
+	for (double time = 10; time <= 15; time += 0.1)
+		CHECK(Near(x(time), 1000));
+	CHECK(x(9.9) <= 1000);
+
+	path = {};
+	path.Add(point(0, 0));
+	path.Add(point(3, 100));
+	path.Add(point(5, 200));
+	path.Add(point(8, 0));
+	CHECK(path.Closed());
+	CHECK(std::abs(x(0.01)) < 0.01 && std::abs(x(0.01, true)) < std::abs(x(0.01)) + 2);
+	path.points[1].place.origin.y = path.points[2].place.origin.y = 100;
+	const auto y = [&](double time, bool round) { return path.At(time, round).place.origin.y; };
+	path.points[1].place.origin.x = -100;
+	// Around and around, it's as fast at the end as at the start.
+	const double ends = x(8, true) - x(7.99, true), starts = x(0.01, true) - x(0, true);
+	CHECK(ends < -0.1 && std::abs(ends - starts) < 0.05 && std::abs(y(0.01, false)) < 0.01);
+	path.SetSeconds(1, 4);
+	CHECK(path.points[1].time == 4 && path.points[2].time == 6 && path.points[3].time == 9);
+	path.Remove(1);
+	CHECK(path.points.size() == 3 && path.points[1].time == 2 && path.points[2].time == 5);
+	path.Remove(0);
+	CHECK(path.points[0].time == 0 && path.points[1].time == 3);
+	path.demo = true;
+	path.Remove(0);
+	CHECK(path.points[0].time == 3 && path.current == 0 && !path.Closed());
+}
+
+static void TestPath(const std::filesystem::path& file)
+{
+	std::filesystem::remove(file);
+	auto& cvars = fake.cvars;
+	demo_playing = 0;
+	RemoveCameras();
+	const auto old_time = params.frametime;
+	params.frametime = 0.1f;
+	const auto old_level = fake.level;
+	fake.level = "maps/c1a0.bsp";
+	const auto wait = [](double seconds) {
+		for (int i = 0; i < static_cast<int>(seconds * 10 + 0.5); ++i)
+			DrawFrame();
+	};
+	const auto printed = [](const char* text) {
+		const bool same = Printed(text);
+		fake.console.clear();
+		return same;
+	};
+	const auto at = [](float x) { return std::abs(drawn_origins.at(1) - x) < 1; };
+	const auto set = [](const char* x) { Command("bxt_camera_set", { x, "0", "0", "0", "0" }); };
+	fake.console.clear();
+	Command("bxt_camera_path_add");
+	CHECK(printed("There's no camera on this map"));
+	Command("bxt_camera_add", { "a" });
+	DrawFrame();
+	Command("bxt_camera_path");
+	CHECK(printed("needs a point"));
+	set("0");
+	Command("bxt_camera_path_add");
+	CHECK(printed("Point 1 is here. Fly the camera"));
+	Command("bxt_camera_path_play");
+	CHECK(printed("needs at least two points"));
+	set("1000");
+	Command("bxt_camera_path_add", { "4" });
+	CHECK(printed("Point 2: 4 seconds after point 1."));
+	set("1000");
+	cvars["bxt_camera_fov"] = "60";
+	Command("bxt_camera_path_add");
+	CHECK(printed("Point 3: 3 seconds after point 2."));
+	Command("bxt_camera_path_add", { "x" });
+	CHECK(printed("Usage: bxt_camera_path_add"));
+	wait(2);
+	CHECK(at(1000));
+
+	// It only moves in this game, and not while it's paused.
+	Command("bxt_camera_path_play");
+	DrawFrame();
+	CHECK(at(0));
+	wait(2);
+	CHECK(at(500) && seen_fov == 90);
+	params.paused = 1;
+	wait(1);
+	CHECK(at(500));
+	params.paused = 0;
+	wait(3);
+	CHECK(at(1000));
+	wait(3);
+	CHECK(at(1000));
+	fake.console.clear();
+	Command("bxt_camera_list");
+	CHECK(printed("path with 3 points"));
+	// The line is only in the player's view.
+	const auto draws = [] {
+		fake.lines.clear();
+		fake.events[BXT_EVENT_WORLD](nullptr, "", nullptr);
+		return fake.lines.size();
+	};
+	CHECK(draws() == 3 && fake.lines[0].size() == 2 * 16 * 6 && fake.lines[0][0] == 0 && fake.lines[0].end()[-3] == 1000);
+	cvars["bxt_camera_path_show"] = "0";
+	CHECK(draws() == 0);
+	cvars["bxt_camera_path_show"] = "1";
+	// The camera's picture only has it if the player wants that, and a video never.
+	const auto in_picture = [] {
+		fake_drawing.level.clear();
+		DrawFrame();
+		return fake_drawing.level.size();
+	};
+	CHECK(in_picture() == 0);
+	cvars["bxt_camera_path_show_in_picture"] = "1";
+	CHECK(in_picture() == 3 && fake_drawing.level[0].vertices.size() == 2 * 16 * 6);
+	cvars["bxt_camera_hide_hud"] = "1";
+	CHECK(in_picture() == 0);
+	cvars["bxt_camera_hide_hud"] = "0";
+	Command("bxt_camera_record", { "path" });
+	fake_video.steps.clear();
+	CHECK(in_picture() == 3);
+	const auto take = std::find(fake_video.steps.begin(), fake_video.steps.end(), "take");
+	CHECK(std::count(fake_video.steps.begin(), fake_video.steps.end(), "lines") == 1 && take != fake_video.steps.end() && take[1] == "lines");
+	cvars["bxt_camera_path_show_in_picture"] = "0";
+	fake_video.steps.clear();
+	CHECK(in_picture() == 0 && std::count(fake_video.steps.begin(), fake_video.steps.end(), "take") == 1);
+	Command("bxt_camera_record");
+	Command("bxt_camera_path_play");
+	wait(8);
+
+	// The speed, stopping, and starting again at the end.
+	cvars["bxt_camera_path_speed"] = "2";
+	Command("bxt_camera_path_play");
+	wait(1.1);
+	CHECK(at(500));
+	Command("bxt_camera_path_stop");
+	wait(1);
+	CHECK(at(500));
+	cvars["bxt_camera_path_speed"] = "1";
+	cvars["bxt_camera_path_repeat"] = "1";
+	Command("bxt_camera_path_play");
+	wait(9.1);
+	CHECK(at(500));
+	cvars["bxt_camera_path_repeat"] = "0";
+	// Changing the points.
+	fake.console.clear();
+	Command("bxt_camera_path_time", { "2", "2" });
+	CHECK(printed("Point 2: 2 seconds after point 1."));
+	Command("bxt_camera_path_time", { "1", "2" });
+	CHECK(printed("Usage: bxt_camera_path_time <point> <seconds after"));
+	Command("bxt_camera_path_go", { "3" });
+	DrawFrame();
+	CHECK(at(1000) && cvars["bxt_camera_fov"] == "60");
+	set("2000");
+	Command("bxt_camera_path_set", { "3" });
+	CHECK(printed("Point 3 is here now."));
+	for (const auto number : { "0", "4", "x" }) {
+		Command("bxt_camera_path_go", { number });
+		CHECK(printed("Usage: bxt_camera_path_go"));
+	}
+	Command("bxt_camera_path");
+	CHECK(printed("1. Start, at 0 0 0, field of view 90\n2. 2 seconds after point 1, at 1000 0 0, field of view 90\n3. 3 seconds after point 2, at 2000 0 0, field of view 60"));
+	Command("bxt_camera_lock");
+	Command("bxt_camera_path_add");
+	Command("bxt_camera_path_clear");
+	CHECK(printed("is locked"));
+	Command("bxt_camera_path_play");
+	wait(1.1);
+	CHECK(drawn_origins[1] > 100 && drawn_origins[1] < 900);
+	Command("bxt_camera_lock");
+
+	// It's saved with the camera. After selecting the camera, it starts by itself, and the next one can come at its end.
+	Command("bxt_camera_save_all");
+	Command("bxt_camera_path_clear");
+	CHECK(printed("has no path now"));
+	Command("bxt_camera_load_all");
+	Command("bxt_camera_path");
+	CHECK(printed("3. 3 seconds after point 2, at 2000 0 0, field of view 60"));
+	cvars["bxt_camera_auto_when"] = "4";
+	Command("bxt_camera_add", { "b" });
+	set("-500");
+	wait(6);
+	CHECK(at(-500));
+	fake.console.clear();
+	Command("bxt_camera_select", { "a" });
+	wait(4.5);
+	CHECK(drawn_origins[1] > 1000 && drawn_origins[1] < 2000);
+	wait(1);
+	CHECK(at(-500));
+	Command("bxt_camera_status");
+	CHECK(printed("\"a\" to \"b\" (end of its path)"));
+	Command("bxt_camera_select", { "a" });
+	cvars["bxt_camera_auto_when"] = "0";
+	cvars["bxt_camera_path_start"] = "0";
+	Command("bxt_camera_select", { "b" });
+	DrawFrame();
+	Command("bxt_camera_select", { "a" });
+	const float stands = (DrawFrame(), drawn_origins[1]);
+	wait(1);
+	CHECK(at(stands));
+	// The game loads a level.
+	cvars["bxt_camera_path_start"] = "1";
+	Detour<void __cdecl()>("client:HUD_VidInit")();
+	DrawFrame();
+	CHECK(at(0));
+	// A camera that moves behind the player can't have one, but one that looks at them can.
+	Command("bxt_camera_follow", { "player" });
+	Command("bxt_camera_path_play");
+	wait(2.1);
+	CHECK(at(1000));
+	Command("bxt_camera_follow", { "player", "behind" });
+	fake.console.clear();
+	Command("bxt_camera_path_play");
+	CHECK(printed("can't move along a path"));
+	CHECK(draws() == 0);
+	RemoveCameras();
+
+	// The page in the menu.
+	const auto key = [](int key) {
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+		fake.drawn.clear();
+		DrawFrame();
+	};
+	const auto drawn = [](const char* text) { return fake.drawn.find(text) != std::string::npos; };
+	Command("bxt_camera_add", { "m" });
+	set("0");
+	key('q'); // The last key before it would close it.
+	Command("bxt_camera_menu");
+	key(K_TAB);
+	CHECK(drawn("Path of \"m\"") && drawn("None yet") && drawn("New point after"));
+	key(K_INS);
+	CHECK(drawn("Point 1 is here.") && drawn("Start"));
+	set("100");
+	key(K_INS);
+	CHECK(drawn("Point 2: 3 seconds after point 1.") && drawn("Seconds to point 2") && drawn("Move point 2"));
+	set("200");
+	key(K_HOME);
+	CHECK(drawn("Point 2 is here now."));
+	set("100");
+	key(K_HOME);
+	for (int i = 0; i < 4; ++i)
+		key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	CHECK(drawn("Seconds to point 23.1"));
+	for (int i = 0; i < 2; ++i)
+		key(K_DOWNARROW);
+	CHECK(drawn("> Point 23.1 seconds after point 1"));
+	for (int i = 0; i < 3; ++i)
+		key(K_UPARROW);
+	key(K_UPARROW);
+	key(K_UPARROW);
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_auto_when"] == "4" && drawn("Next camera comes"));
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_auto_when"] == "0" && cvars["bxt_camera_path_repeat"] == "1" && drawn("Starts again"));
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_path_repeat"] == "0" && drawn("Play path"));
+	key('g');
+	CHECK(drawn("Stop path"));
+	key('g');
+	key('z');
+	CHECK(drawn("Removed point 2.") && !drawn("Point 2"));
+	key('o');
+	for (int i = 0; i < 10; ++i)
+		key(K_PGUP);
+	key(K_PGDN);
+	CHECK(drawn("Belongs to") && drawn("Steady in jumps"));
+	key(K_PGDN);
+	CHECK(drawn("Line in the picture"));
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_path_show_in_picture"] == "1");
+	key(K_TAB);
+	CHECK(drawn("Settings of \"m\""));
+	Command("bxt_camera_path_menu");
+	DrawFrame();
+	Command("bxt_camera_path_clear");
+	key(K_F1);
+	CHECK(drawn("Path of \"m\"") && drawn("None yet"));
+	Command("bxt_camera_path_menu");
+	fake.drawn.clear();
+	DrawFrame();
+	CHECK(!drawn("Path of"));
+	// The command for the menu opens the tab for cameras, also from another one.
+	Command("bxt_camera_path_menu");
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(drawn("Settings of \"m\""));
+	Command("bxt_camera_menu");
+	fake.drawn.clear();
+	DrawFrame();
+	CHECK(!drawn("Settings of"));
+	cvars["bxt_camera_path_show_in_picture"] = "0";
+	RemoveCameras();
+	fake.level = old_level;
+	params.frametime = old_time;
+	std::filesystem::remove(file);
+}
+
+// With the time of a demo.
+static void TestDemoPath()
+{
+	auto& cvars = fake.cvars;
+	const auto add_text = Detour<void __cdecl(const char*)>("engine:Cbuf_AddText");
+	const std::filesystem::path folder = "demos for the tests";
+	std::filesystem::create_directory(folder);
+	WriteDemo(folder / "path.dem", true);
+	RemoveCameras();
+	const auto old_time = params.frametime;
+	params.frametime = 0.01f;
+	add_text("playdemo path\n");
+	// This level starts at 10 seconds.
+	const auto run = [](double seconds) {
+		for (int i = 0; i < static_cast<int>(seconds * 100 + 0.5); ++i)
+			DemoFrame();
+	};
+	const auto start = [](bool second) {
+		fake.level = second ? "maps/tl_b.bsp" : "maps/tl_a.bsp";
+		demo_start = second ? 1 : 100;
+		StartDemo();
+	};
+	// Going back starts the demo again, and then it goes through the first level.
+	const auto back = [&](double time) {
+		CHECK(fake.ran == "playdemo \"path\"");
+		add_text(fake.ran.c_str());
+		start(false);
+		for (int i = 0; i < 3000 && (demo_start == 100 || std::abs(client_time - time) > 0.05); ++i) {
+			DemoFrame();
+			if (demo_start == 100 && client_time >= 109)
+				start(true);
+		}
+		run(0.1);
+		CHECK(std::abs(client_time - time) < 0.05);
+	};
+	const auto until = [&](double time) {
+		for (int i = 0; i < 1000 && client_time < time; ++i)
+			DemoFrame();
+	};
+	// The view needs real time to get there after the player put the camera somewhere else.
+	const auto place = [] {
+		const auto old = std::exchange(fake.console, "");
+		Command("bxt_camera_list");
+		const auto text = std::exchange(fake.console, old);
+		const auto selected = text.find("(selected)");
+		return std::stof(text.substr(text.rfind(" at ", selected) + 4));
+	};
+	const auto at = [&](float x) { return std::abs(place() - x) < 3; };
+	const auto set = [](const char* x) { Command("bxt_camera_set", { x, "0", "0", "0", "0" }); };
+	start(true);
+	until(3);
+	Command("bxt_camera_add", { "a" });
+	Command("bxt_camera_demo_pause");
+	set("0");
+	fake.console.clear();
+	Command("bxt_camera_path_add");
+	CHECK(Printed("Point 1 is here. Let the demo go on"));
+	set("50");
+	Command("bxt_camera_path_add");
+	CHECK(Printed("Point 1 is here now. Let the demo go on"));
+	set("0");
+	Command("bxt_camera_path_add");
+	Command("bxt_camera_demo_pause");
+	until(5);
+	Command("bxt_camera_demo_pause");
+	set("400");
+	Command("bxt_camera_path_add");
+	CHECK(Printed("Point 2: At 0:14"));
+	// It stays where the player puts it until the demo goes on.
+	run(0.5);
+	CHECK(at(400));
+	set("700");
+	run(0.5);
+	CHECK(at(700));
+	Command("bxt_camera_demo_pause");
+	run(1.5);
+	CHECK(at(400));
+
+	// To another place in the demo, also while it's paused.
+	Command("bxt_camera_demo_pause");
+	fake.ran.clear();
+	Command("bxt_camera_demo_goto", { "13" });
+	back(4);
+	CHECK(std::abs(place() - 200) < 15);
+	fake.ran.clear();
+	Command("bxt_camera_path_go", { "1" });
+	back(3);
+	CHECK(at(0));
+	// It moves evenly while the demo plays.
+	Command("bxt_camera_demo_pause");
+	run(0.2);
+	float last = place(), last_step = 0, most = 0;
+	for (int i = 0; i < 150; ++i) {
+		DemoFrame();
+		const float step = place() - last;
+		if (i > 0)
+			most = std::max(most, std::abs(step - last_step));
+		last = place();
+		last_step = step;
+	}
+	CHECK(last > 300 && last < 400 && most <= 1);
+	// Without the path, and back on it.
+	Command("bxt_camera_path_stop");
+	run(0.3);
+	CHECK(at(last));
+	Command("bxt_camera_path_play");
+	run(1);
+	CHECK(at(400));
+	fake.console.clear();
+	Command("bxt_camera_path_time", { "2", "0:12" });
+	CHECK(Printed("Another point already has this time."));
+	Command("bxt_camera_path_time", { "2", "0:18" });
+	CHECK(Printed("Point 2: At 0:18."));
+	run(0.1);
+	CHECK(place() < 390);
+
+	// The next camera comes when the demo gets to the last point.
+	cvars["bxt_camera_auto_when"] = "4";
+	Command("bxt_camera_add", { "b" });
+	set("-500");
+	Command("bxt_camera_select", { "a" });
+	until(8.9);
+	CHECK(!at(-500));
+	until(9.2);
+	CHECK(at(-500));
+	RemoveCameras();
+	std::filesystem::remove_all(folder);
+	add_text("playdemo test\n");
+	fake.level = "maps/c1a0.bsp";
+	demo_start = 100;
+	StartDemo();
+	run(0.2);
+	params.frametime = old_time;
+	demo_playing = 0;
 }
 
 static void TestSaved(const std::filesystem::path& file)
@@ -683,18 +3355,2211 @@ static void TestSaved(const std::filesystem::path& file)
 	const std::string text((std::istreambuf_iterator<char>(stream)), {});
 	CHECK(text.find("my notes") != std::string::npos && text.find("c1a0 broken 1 2") != std::string::npos);
 	stream.close();
+
+	// All of them at once, with the ones that are already there.
+	Command("bxt_camera_add", { "second" });
+	Command("bxt_camera_set", { "1", "2", "3", "4", "5" });
+	fake.cvars["bxt_camera_fov"] = "33";
+	fake.console.clear();
+	Command("bxt_camera_save_all");
+	CHECK(Printed("Saved all cameras of c1a0: 1, second\n"));
+	const auto together = SavedCameras(file).All();
+	CHECK(together.size() == 4 && together[2].name == "1" && together[2].values[0] == 9 && together[3].values[5] == 33);
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	fake.cvars["bxt_camera_fov"] = "90";
+	Command("bxt_camera_previous");
+	Command("bxt_camera_remove");
+	fake.console.clear();
+	Command("bxt_camera_load_all");
+	CHECK(Printed("Loaded all cameras of c1a0: big door, 1, second\n") && fake.cvars["bxt_camera_fov"] == "33");
+	fake.console.clear();
+	Command("bxt_camera_list");
+	CHECK(Printed("1. second at 1 2 3, field of view 33 (selected)\n2. big door at 9 9 9") && Printed("3. 1 at 9 9 9"));
+	for (int i = 0; i < 3; ++i)
+		Command("bxt_camera_remove");
+	Command("bxt_camera_load_all");
+	fake.console.clear();
+	Command("bxt_camera_list");
+	CHECK(Printed("1. big door at 9 9 9, field of view 45 (selected)"));
+	fake.level = "maps/c2a1.bsp";
+	fake.console.clear();
+	Command("bxt_camera_save_all");
+	Command("bxt_camera_load_all");
+	CHECK(Printed("There's no camera on this map") && Printed("There are no saved cameras for c2a1."));
+	fake.level = "maps/c1a0.bsp";
+	for (int i = 0; i < 2; ++i)
+		Command("bxt_camera_remove");
 	std::filesystem::remove(file);
 
-	CHECK(!SavedCameras(file.parent_path() / "no such folder" / "cameras.txt").Save(all[0]));
+	// Every camera has its own settings, and they are saved.
+	auto& cvars = fake.cvars;
+	RemoveCameras();
+	std::filesystem::remove(file);
+	Command("bxt_camera_add", { "one" });
+	CHECK(cvars["bxt_camera_follow_distance"] == "150" && cvars["bxt_camera_follow_steady"] == "0");
+	cvars["bxt_camera_follow_distance"] = "300";
+	cvars["bxt_camera_follow_steady"] = "0.5";
+	cvars["bxt_camera_default_height"] = "60";
+	Command("bxt_camera_add", { "two" });
+	CHECK(cvars["bxt_camera_follow_distance"] == "150" && cvars["bxt_camera_follow_height"] == "60"
+		&& cvars["bxt_camera_follow_steady"] == "0");
+	cvars["bxt_camera_follow_smooth"] = "0.125";
+	Command("bxt_camera_follow", { "player", "behind" });
+	Command("bxt_camera_previous");
+	CHECK(cvars["bxt_camera_follow_distance"] == "300" && cvars["bxt_camera_follow_height"] == "40"
+		&& cvars["bxt_camera_follow_steady"] == "0.5");
+	Command("bxt_camera_save_all");
+	Command("bxt_camera_remove");
+	Command("bxt_camera_remove");
+	Command("bxt_camera_load_all");
+	CHECK(cvars["bxt_camera_follow_distance"] == "300" && cvars["bxt_camera_follow_steady"] == "0.5");
+	Command("bxt_camera_next");
+	CHECK(cvars["bxt_camera_follow_smooth"] == "0.125" && cvars["bxt_camera_follow_height"] == "60");
+	fake.console.clear();
+	Command("bxt_camera_list");
+	CHECK(Printed("(selected), moves behind the player"));
+	Command("bxt_camera_load", { "one" });
+	CHECK(cvars["bxt_camera_follow_distance"] == "300" && cvars["bxt_camera_follow_height"] == "40");
+	fake.console.clear();
+	Command("bxt_camera_list");
+	CHECK(!Printed("moves behind"));
+	fake.console.clear();
+	Command("bxt_camera_rename", { "ONE" });
+	Command("bxt_camera_rename");
+	Command("bxt_camera_rename", { "the", "lab" });
+	CHECK(Printed("There's already a camera with the name \"ONE\"") && Printed("Usage: bxt_camera_rename")
+		&& Printed("Renamed the camera \"two\" to \"the lab\"."));
+	Command("bxt_camera_remove");
+	Command("bxt_camera_remove");
+	cvars["bxt_camera_default_height"] = "40";
+	Command("bxt_camera_set", { "1", "2", "3", "4", "5" });
+	Command("bxt_camera_lock");
+	Command("bxt_camera_save_all");
+	Command("bxt_camera_save", { "other" });
+	Command("bxt_camera_lock");
+	Command("bxt_camera_set", { "9", "9", "9", "9", "9" });
+	Command("bxt_camera_lock");
+	fake.console.clear();
+	Command("bxt_camera_load", { "other" });
+	Command("bxt_camera_load_all");
+	Command("bxt_camera_list");
+	CHECK(Printed("is locked.") && Printed("The locked ones stayed as they were.") && Printed("1. 1 at 9 9 9")
+		&& Printed("other at 1 2 3, field of view"));
+	RemoveCameras();
+
+	// Files from before that, and ones with mistakes.
+	std::ofstream(file) << "c1a0 old 1 2 3 4 5 60\n"
+		"c1a0 some 1 2 3 4 5 60 height 99999 new 5 follow behind 8 \"models/big zombie.mdl\"\n"
+		"c1a0 wrong 1 2 3 4 5 60 distance far smooth\nc1a0 bad 1 2 3 4 5 60 follow around\nc1a0 bad2 1 2 3 4 5 60 follow look -5 x\n";
+	const auto read = SavedCameras(file).All();
+	CHECK(read.size() == 5);
+	if (read.size() == 5) {
+		CHECK(read[0].settings.empty() && !read[0].follow);
+		CHECK(read[1].settings.at("height") == 99999 && read[1].follow && read[1].follow->entity == 8
+			&& read[1].follow->model == "models/big zombie.mdl" && read[1].follow->mode == Follow::Mode::BEHIND);
+		CHECK(read[2].settings.empty() && !read[3].follow && !read[4].follow);
+	}
+	Command("bxt_camera_load_all");
+	Command("bxt_camera_select", { "some" });
+	CHECK(cvars["bxt_camera_follow_height"] == "5000");
+	// The entity isn't there, so it stays.
+	DrawFrame();
+	CHECK(DrawFrame() == 3 && drawn_origins[1] == 1);
+	Command("bxt_camera_save", { "again" });
+	CHECK(SavedCameras(file).All().back().follow->model == "models/big zombie.mdl");
+	for (int i = 0; i < 5; ++i)
+		Command("bxt_camera_remove");
+	std::filesystem::remove(file);
+
+	CHECK(!SavedCameras(file.parent_path() / "no such folder" / "cameras.txt").Save(all));
+}
+
+// The menu without the game, with many demos.
+static void TestLists()
+{
+	struct Actions : MenuActions
+	{
+		std::vector<std::string> Cameras() override { return std::vector<std::string>(30, "camera"); }
+		int selected = 0;
+		int Selected() override { return selected; }
+		void Select(int camera) override { selected = camera; }
+		std::vector<Setting> Settings(MenuTab tab, MenuPage) override
+		{
+			std::vector<Setting> demos(tab == MenuTab::DEMOS ? 1000 : 0);
+			for (size_t i = 0; i < demos.size(); ++i) {
+				demos[i].name = "demo " + std::to_string(i);
+				demos[i].slider = false;
+			}
+			return demos;
+		}
+		int played = -1;
+		std::string Set(MenuTab, MenuPage, int setting, float) override { played = setting; return ""; }
+		std::string PlayFolder(int) override { return ""; }
+		bool Enabled(MenuAction) override { return true; }
+		std::string Text(MenuAction) override { return ""; }
+		std::string Run(MenuAction) override { return ""; }
+		DemoOrder order;
+		DemoOrder Order() override { return order; }
+		void SetOrder(const DemoOrder& new_order) override { order = new_order; }
+		Timeline timeline;
+		Timeline DemoTimeline() override { return timeline; }
+		double moved = -1;
+		std::string MoveDemo(double position) override { moved = position; return ""; }
+		std::string Rename(const std::string&) override { return ""; }
+		size_t LongestName() override { return 32; }
+		std::string SaveKind(const std::string&) override { return ""; }
+		std::string RemoveKind(int) override { return ""; }
+		bool KeysInGame() override { return false; }
+		void SetKeysInGame(bool) override {}
+		std::string keys;
+		std::string Keys() override { return keys; }
+		void SetKeys(const std::string& new_keys) override { keys = new_keys; }
+		double time = 100;
+		double Time() override { return time; }
+		std::string open_keys[TAB_COUNT] = { "f8", "", "f9", "" };
+		std::string OpenKey(MenuTab tab) override { return open_keys[static_cast<int>(tab)]; }
+		void SetOpenKey(MenuTab tab, const std::string& key) override { open_keys[static_cast<int>(tab)] = key; }
+		std::string Position() override { return "0 0"; }
+		void SetPosition(const std::string&) override {}
+		std::string buttons;
+		std::string ButtonsPosition() override { return buttons; }
+		void SetButtonsPosition(const std::string& position) override { buttons = position; }
+		float MenuTransparency() override { return 0; }
+		float ButtonsTransparency() override { return 0; }
+		std::vector<std::string> player_keys;
+		std::vector<std::string> PlayerKeys() override { return player_keys; }
+		MenuAction run = MenuAction::NONE;
+		void RunInGame(MenuAction action) override { run = action; }
+	} actions;
+	struct : Canvas
+	{
+		std::string drawn;
+		void Fill(const Area&, const Color&) override {}
+		void Text(int, int, const std::string& text, const Color&) override { drawn += text + "\n"; }
+		int TextWidth(const std::string& text) override { return static_cast<int>(text.size()) * 7; }
+	} canvas;
+	Menu menu(actions);
+	menu.Open();
+	const auto draw = [&] {
+		canvas.drawn.clear();
+		menu.Draw(canvas, nullptr);
+	};
+	const auto shows = [&](int demo) { return canvas.drawn.find("demo " + std::to_string(demo) + "\n") != std::string::npos; };
+	const auto point = [&](float x, float y) {
+		menu.MoveMouse(-1000, -1000);
+		menu.MoveMouse(x, y);
+	};
+	const auto key = [&](int key) {
+		menu.KeyDown(key, false);
+		menu.KeyUp(key);
+		draw();
+	};
+	draw();
+	// The menu is 624 x 458 at 0 0. The keys that open it also change the tab.
+	key(K_F1 + 8);
+	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0));
+	key(K_F1 + 7);
+	CHECK(menu.Tab() == MenuTab::CAMERAS && !shows(0));
+	point(90, 20);
+	key(K_MOUSE1);
+	CHECK(menu.Tab() == MenuTab::PATH && !shows(0));
+	point(140, 20);
+	key(K_MOUSE1);
+	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(6) && !shows(7));
+
+	// Dragging the bar, which is at the right side of the list. It doesn't select anything.
+	point(614, 70);
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(0, 120);
+	draw();
+	CHECK(!shows(0) && shows(830));
+	menu.MoveMouse(-300, 1000);
+	draw();
+	CHECK(shows(999) && actions.played == -1);
+	menu.KeyUp(K_MOUSE1);
+	menu.MoveMouse(0, -1000);
+	draw();
+	CHECK(shows(999));
+	// A click next to the bar goes there, and the wheel scrolls.
+	point(614, 66);
+	key(K_MOUSE1);
+	CHECK(shows(0));
+	point(300, 200);
+	key(K_MWHEELDOWN);
+	CHECK(!shows(2) && shows(3) && shows(9) && !shows(10));
+	key(K_MWHEELUP);
+	key(K_MWHEELUP);
+	CHECK(shows(0));
+	// The keys go on from the selected one.
+	key(K_PGDN);
+	CHECK(shows(7) && !shows(0));
+	key(K_ENTER);
+	CHECK(actions.played == 7);
+	point(100, 64 + 3 * 24 + 5);
+	key(K_MOUSE1);
+	CHECK(actions.played == 3 || shows(actions.played));
+
+	// The headings sort the list, and the second click is for the other way around.
+	key(K_PGDN);
+	point(20, 50);
+	key(K_MOUSE1);
+	CHECK(actions.order.column == DemoOrder::NAME && !actions.order.reversed && shows(0) && actions.played != 0);
+	key(K_MOUSE1);
+	CHECK(actions.order.column == DemoOrder::NAME && actions.order.reversed);
+	point(580, 50);
+	key(K_MOUSE1);
+	CHECK(actions.order.column == DemoOrder::DATE && !actions.order.reversed);
+
+	// The timeline is above the buttons. The demo only moves when the mouse button is up.
+	const auto drawn = [&](const char* text) { return canvas.drawn.find(text) != std::string::npos; };
+	const float middle = 312, timeline_y = 272;
+	point(middle, timeline_y);
+	key(K_MOUSE1);
+	CHECK(actions.moved == -1);
+	actions.timeline = { 60, 600, { { 0, "c1a0" }, { 200, "c1a1" }, { 400, "c1a2" } } };
+	draw();
+	CHECK(drawn("1:00\n") && drawn("10:00\n") && drawn("  c1a1\n"));
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(150, -100);
+	draw();
+	CHECK(actions.moved == -1 && drawn("  c1a2\n") && !drawn("1:00\n"));
+	menu.MoveMouse(1000, 0);
+	menu.KeyUp(K_MOUSE1);
+	CHECK(actions.moved == 600);
+	menu.KeyUp(K_MOUSE1);
+	point(middle, timeline_y);
+	actions.moved = -1;
+	key(K_MOUSE1);
+	CHECK(std::abs(actions.moved - 300) < 5);
+	// Nothing happens if the page changes first.
+	actions.moved = -1;
+	menu.KeyDown(K_MOUSE1, false);
+	key('o');
+	CHECK(menu.Tab() == MenuTab::OPTIONS && drawn("New cameras"));
+	menu.KeyUp(K_MOUSE1);
+	CHECK(actions.moved == -1);
+	key('o');
+	CHECK(menu.Tab() == MenuTab::DEMOS);
+	draw();
+	menu.KeyDown(K_MOUSE1, false);
+	actions.timeline = {};
+	draw();
+	menu.KeyUp(K_MOUSE1);
+	CHECK(actions.moved == -1);
+
+	// The list of cameras has a bar, too.
+	key(K_TAB);
+	key(K_TAB);
+	point(184, 200);
+	key(K_MOUSE1);
+	CHECK(actions.selected == 0);
+	key(K_PGDN);
+	CHECK(actions.selected == 1);
+
+	// Holding Esc removes a key, and a short press keeps it.
+	const auto has = [&](const char* text) { return canvas.drawn.find(text) != std::string::npos; };
+	menu.Close();
+	menu.Open();
+	key('o');
+	key(K_PGDN);
+	CHECK(has("New cameras") && !has("These keys work"));
+	for (int i = 0; i < 10; ++i)
+		key(K_PGDN);
+	CHECK(has("These keys work") && has("On every tab"));
+	// How many times to press the key from the first row. The names for the tabs are skipped.
+	const auto row = [&](int presses) {
+		for (int i = 0; i < 60; ++i)
+			key(K_UPARROW);
+		for (int i = 0; i < presses; ++i)
+			key(K_DOWNARROW);
+	};
+	row(17);
+	key(K_ENTER);
+	CHECK(has("Press a key") && has("Hold Esc"));
+	key(K_ESCAPE);
+	CHECK(menu.IsOpen() && actions.keys.empty() && !has("Press a key"));
+	key(K_ENTER);
+	menu.KeyDown(K_ESCAPE, false);
+	actions.time += 0.5;
+	// The system repeats the key.
+	menu.KeyDown(K_ESCAPE, false);
+	draw();
+	CHECK(has("Keep holding Esc") && actions.keys.empty());
+	actions.time += 0.4;
+	draw();
+	menu.KeyUp(K_ESCAPE);
+	CHECK(menu.IsOpen() && actions.keys == "add=NONE" && has("\"New camera\" has no key now.") && has("None"));
+	key('n');
+	CHECK(!has("Kind of the new camera"));
+	// Another button's key, which has none after that.
+	key(K_ENTER);
+	key('f');
+	CHECK(actions.keys == "add=F fly=NONE" && has("\"Fly it\" has no key anymore."));
+	// The same button on another tab has none either.
+	key(K_TAB);
+	key(K_TAB);
+	CHECK(menu.Tab() == MenuTab::PATH && menu.GameAction('f', false) == MenuAction::ADD && menu.GameAction('n', false) == MenuAction::NONE);
+	CHECK(menu.GameAction(K_INS, false) == MenuAction::PATH_ADD && menu.GameAction('g', false) == MenuAction::PATH_PLAY
+		&& menu.GameAction('q', true) == MenuAction::PREVIOUS_DEMO && menu.GameAction(K_TAB, false) == MenuAction::NONE);
+	// Taking the key of a button that's also on another tab. The one that has the old key there gets the new one.
+	actions.keys = "play_folder=Y";
+	key('o');
+	row(34);
+	key(K_ENTER);
+	key('v');
+	CHECK(actions.keys == "path_play=V play_folder=Y record=G" && !has("no key"));
+	key(K_ENTER);
+	key('g');
+	CHECK(actions.keys == "play_folder=Y");
+	actions.keys.clear();
+	key(K_ENTER);
+	key(K_SPACE);
+	CHECK(actions.keys == "demo_pause=G path_play=SPACE play_folder=SPACE");
+	actions.keys.clear();
+	// Clicks don't do anything on the names of the tabs.
+	row(0);
+	point(300, 48 + 5 * 24 + 5);
+	key(K_MOUSE1);
+	CHECK(!has("Press a key") && has("On every tab"));
+	// The key that opens the tab.
+	row(2);
+	key(K_ENTER);
+	key(K_F1 + 8);
+	CHECK(has("F9 already opens the menu with the tab \"Demos\".") && actions.open_keys[1].empty());
+	key(K_ENTER);
+	key(K_F1 + 6);
+	CHECK(actions.open_keys[1] == "F7" && has("Open the tab Path"));
+	key(K_ENTER);
+	menu.KeyDown(K_ESCAPE, false);
+	actions.time += 1;
+	draw();
+	menu.KeyUp(K_ESCAPE);
+	CHECK(actions.open_keys[1].empty() && has("No key opens this now.") && menu.IsOpen());
+	key(K_ESCAPE);
+	CHECK(!menu.IsOpen());
+	// It opens with the same page, and the button in the corner closes it.
+	menu.Open();
+	draw();
+	CHECK(menu.Tab() == MenuTab::OPTIONS && has("These keys work"));
+	point(605, 20);
+	key(K_MOUSE1);
+	CHECK(!menu.IsOpen());
+	menu.Open();
+	menu.ShowTab(MenuTab::CAMERAS);
+	draw();
+	actions.keys.clear();
+	// Every tab has these.
+	for (int i = 0; i < TAB_COUNT; ++i) {
+		CHECK(has("Fly it") && has("Record video") && has("Pause") && has("Hide HUD"));
+		CHECK(has("Save all") == (menu.Tab() == MenuTab::CAMERAS || menu.Tab() == MenuTab::PATH));
+		key(K_TAB);
+	}
+	CHECK(menu.Tab() == MenuTab::CAMERAS && !has("Switch now"));
+	key('a');
+	CHECK(has("Switch now") && has("Camera settings") && !has("Move it here"));
+	key('a');
+	CHECK(!has("Switch now") && has("New camera"));
+
+	// The buttons can leave the menu. They're at the bottom then, and the menu gets smaller and makes room for them.
+	CHECK(!menu.Detached() && menu.Buttons().height == 0 && has("Detach"));
+	point(600, 440);
+	key(K_MOUSE1);
+	CHECK(menu.Detached() && actions.buttons == "0.500 1.000" && has("Attach") && !has("Detach\n") && has("To click them in the game, choose a key"));
+	CHECK(menu.Buttons().x == 8 && menu.Buttons().y == 290 && menu.Buttons().height == 190);
+	key(K_TAB);
+	CHECK(menu.Tab() == MenuTab::PATH && has("New point") && !has("New camera"));
+	// Its tabs change the one of the menu, and the options keep the buttons of the tab before them.
+	point(30, 310);
+	key(K_MOUSE1);
+	CHECK(menu.Tab() == MenuTab::CAMERAS && has("New camera"));
+	key('o');
+	CHECK(menu.Tab() == MenuTab::OPTIONS && has("New camera") && has("Fly it"));
+	key('n');
+	CHECK(menu.Tab() == MenuTab::CAMERAS && has("Kind of the new camera") && has("Add this kind"));
+	menu.Close();
+	// Without the menu, only the buttons are there, and a click tells the game what to do.
+	draw();
+	CHECK(has("New camera") && has("Fly it") && !has("Settings of") && !has("Options") && !has("Add this kind"));
+	menu.KeyDown(K_MOUSE1, false);
+	CHECK(actions.run == MenuAction::NONE);
+	menu.Point(true);
+	point(30, 430);
+	key(K_MOUSE1);
+	CHECK(actions.run == MenuAction::CONTROL && !menu.IsOpen());
+	point(170, 310);
+	key(K_MOUSE1);
+	CHECK(has("Play folder") && has("Record demo") && !menu.IsOpen());
+	point(30, 340);
+	key(K_MOUSE1);
+	CHECK(actions.run == MenuAction::PLAY);
+	// Dragging it, and it stays on the screen.
+	point(300, 310);
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(0, -145);
+	draw();
+	CHECK(menu.Buttons().y == 145 && actions.buttons == "0.500 1.000");
+	menu.KeyUp(K_MOUSE1);
+	CHECK(actions.buttons == "0.500 0.500");
+	menu.KeyDown(K_MOUSE1, false);
+	menu.MoveMouse(0, -1000);
+	// Letting go of the pointer's key also ends it.
+	menu.Point(false);
+	draw();
+	CHECK(menu.Buttons().y == 0 && actions.buttons == "0.500 0.000");
+	menu.MoveMouse(0, 1000);
+	draw();
+	CHECK(menu.Buttons().y == 0);
+	// Its keys work in the game, except for the ones that the player needs.
+	CHECK(menu.DetachedAction(K_ENTER, false) == MenuAction::PLAY && menu.DetachedAction('n', false) == MenuAction::NONE
+		&& menu.DetachedAction('f', false) == MenuAction::CONTROL && menu.DetachedAction(K_SPACE, false) == MenuAction::NONE
+		&& menu.DetachedAction(K_SPACE, true) == MenuAction::DEMO_PAUSE && menu.DetachedAction('b', true) == MenuAction::NONE);
+	CHECK(has("ENTER\n"));
+	actions.player_keys = { "ENTER" };
+	draw();
+	CHECK(!has("ENTER\n") && has("Play\n"));
+	actions.player_keys.clear();
+	// The keys for the pointer and for the buttons themselves.
+	actions.keys = "pointer=MOUSE3 detach=Y";
+	CHECK(menu.IsPointerKey(K_MOUSE1 + 2) && !menu.IsPointerKey('n') && menu.DetachedAction('y', false) == MenuAction::DETACH);
+	menu.Open();
+	draw();
+	key('y');
+	CHECK(!menu.Detached() && actions.buttons.empty() && has("The buttons are in the menu again.") && has("Detach\n"));
+	// They go back to their last place.
+	key('y');
+	CHECK(actions.buttons == "0.500 0.000" && has("Hold MOUSE3 to use them."));
+	key('y');
+	menu.Close();
+	draw();
+	CHECK(canvas.drawn.empty());
+}
+
+static void TestMenu()
+{
+	auto& cvars = fake.cvars;
+	const auto key = [](int key, int down = 2) {
+		if (down)
+			Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		if (down != 1)
+			Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+	};
+	const auto draw = [] {
+		fake.drawn.clear();
+		DrawFrame();
+	};
+	const auto drawn = [](const char* text) { return fake.drawn.find(text) != std::string::npos; };
+
+	const auto move = reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)]);
+
+	RemoveCameras();
+	cvars["bxt_camera_fov"] = "90";
+	cvars["bxt_camera_position"] = "topleft";
+	cvars["bxt_camera_size"] = "0.3";
+	// The key that opens it also closes it, and the others don't get to the game.
+	key('x');
+	Command("bxt_camera_menu");
+	draw();
+	CHECK(drawn("There's no camera on this map yet."));
+	key_saw_demo = -1;
+	key('r');
+	CHECK(key_saw_demo == -1);
+	key('x');
+	draw();
+	CHECK(!drawn("Cameras") && key_saw_demo == -1);
+	key('x');
+	CHECK(key_saw_demo != -1);
+
+	Command("bxt_camera_menu");
+	Command("bxt_camera_add");
+	Command("bxt_camera_add");
+	draw();
+	CHECK(drawn("Settings of \"2\""));
+	key('p');
+	draw();
+	CHECK(drawn("Placed the camera \"2\".") && !drawn("To put it here again"));
+	key(K_PGUP);
+	draw();
+	CHECK(drawn("Settings of \"1\""));
+
+	// Settings with the keys.
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_fov"] == "91");
+	key(K_LEFTARROW);
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	draw();
+	CHECK(drawn("Belongs to") && drawn("The map") && drawn("This only works while a demo plays."));
+	key(K_UPARROW);
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	draw();
+	CHECK(drawn("The camera looks at the player."));
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	draw();
+	CHECK(drawn("Moves behind it"));
+	fake.console.clear();
+	Command("bxt_camera_list");
+	CHECK(Printed("1. 1") && Printed("(selected), moves behind the player"));
+	// There's no monster to choose, so it goes back to the start.
+	key(K_UPARROW);
+	key(K_RIGHTARROW);
+	draw();
+	CHECK(drawn("The camera doesn't follow anything now.") && drawn("Nothing"));
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_follow_distance"] == "155");
+	key('m');
+	CHECK(cvars["bxt_camera_default_distance"] == "155");
+	key(K_PGDN);
+	draw();
+	CHECK(cvars["bxt_camera_follow_distance"] == "150");
+	key('d');
+	draw();
+	CHECK(cvars["bxt_camera_follow_distance"] == "155");
+	cvars["bxt_camera_default_distance"] = "150";
+
+	// A new name.
+	key('r');
+	key(K_BACKSPACE);
+	key('1');
+	key(K_ENTER);
+	draw();
+	CHECK(drawn("There's already a camera with the name \"1\""));
+	key(K_BACKSPACE);
+	key(K_SHIFT, 1);
+	key('x');
+	key(K_SHIFT, 0);
+	key(' ');
+	key('n');
+	key(K_ENTER);
+	draw();
+	CHECK(drawn("Settings of \"X n\""));
+
+	// The mouse moves the pointer and not the player. The settings are the ones in TestDemo().
+	game_turns = false;
+	usercmd_t cmd;
+	static float turn[2];
+	const auto point = [&](float x, float y) {
+		// The same as the game does with the mouse.
+		turn[0] = y * 0.02f * 3;
+		turn[1] = -x * 0.022f * 3;
+		game_turns_by = turn;
+		move(0.01f, &cmd, 1);
+		game_turns_by = nullptr;
+	};
+	fake.angles[0] = 7;
+	fake.angles[1] = 8;
+	keys = {};
+	keys.forwardmove = 100;
+	draw();
+	// To the top left corner of the screen, and then to the slider of the distance in the sixth row.
+	point(-1000, -1000);
+	CHECK(fake.angles[0] == 7 && fake.angles[1] == 8 && cmd.viewangles[1] == 8 && cmd.forwardmove == 100 && mouse_look.state == 4);
+	// The picture is at the top left, so the menu is at the bottom right: 604 x 452, from 28 20.
+	point(400, 64 + 5 * 24 + 10);
+	key(K_MWHEELUP);
+	CHECK(cvars["bxt_camera_follow_distance"] == "160");
+	key(K_MOUSE1, 1);
+	const float middle = std::strtof(cvars["bxt_camera_follow_distance"].c_str(), nullptr);
+	CHECK(middle > 50 && middle < 950);
+	point(20, 200);
+	CHECK(std::strtof(cvars["bxt_camera_follow_distance"].c_str(), nullptr) > middle + 50);
+	point(1000, 0);
+	CHECK(cvars["bxt_camera_follow_distance"] == "1000");
+	key(K_MOUSE1, 0);
+	point(-100, 0);
+	CHECK(cvars["bxt_camera_follow_distance"] == "1000");
+	// The first camera in the list.
+	point(-1000, -1000);
+	point(60, 70);
+	key(K_MOUSE1);
+	draw();
+	CHECK(drawn("Settings of \"1\""));
+	// The last button.
+	point(1000, 1000);
+	point(-60, -70);
+	key(K_MOUSE1);
+	CHECK(cvars["bxt_camera_hide_hud"] == "1");
+	key(K_MOUSE1);
+	CHECK(cvars["bxt_camera_hide_hud"] == "0");
+
+	// The options.
+	key('o');
+	draw();
+	CHECK(drawn("New cameras") && drawn("Flying speed"));
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera"] == "0");
+	key(K_LEFTARROW);
+	CHECK(cvars["bxt_camera"] == "1");
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_LEFTARROW);
+	CHECK(cvars["bxt_camera_position"] == "bottomright");
+	cvars["bxt_camera_position"] = "topleft";
+
+	// Other keys for the buttons.
+	for (int i = 0; i < 10; ++i)
+		key(K_PGDN);
+	draw();
+	CHECK(drawn("Open the tab Cameras") && drawn("Only in the menu"));
+	// How many times to press the key from the first row.
+	const auto row = [&](int presses) {
+		for (int i = 0; i < 60; ++i)
+			key(K_UPARROW);
+		for (int i = 0; i < presses; ++i)
+			key(K_DOWNARROW);
+		draw();
+	};
+	row(17);
+	key(K_ENTER);
+	draw();
+	CHECK(drawn("Press a key"));
+	key(K_ENTER);
+	draw();
+	CHECK(drawn("ENTER always does the same in the menu.") && drawn("Press a key"));
+	// Two keys are swapped if the new one is already used.
+	key('p');
+	CHECK(cvars["bxt_camera_menu_keys"] == "add=P place=N");
+	key(K_DOWNARROW);
+	key(K_ENTER);
+	key(K_F1);
+	CHECK(cvars["bxt_camera_menu_keys"] == "add=P place=F1");
+	key(K_ENTER);
+	key(K_ESCAPE);
+	draw();
+	CHECK(!drawn("Press a key") && cvars["bxt_camera_menu_keys"] == "add=P place=F1");
+	key('o');
+	key(K_F1);
+	draw();
+	CHECK(drawn("Placed the camera"));
+	key('o');
+	row(60);
+	key(K_ENTER);
+	draw();
+	CHECK(cvars["bxt_camera_menu_keys"].empty() && drawn("The buttons have their normal keys again."));
+	// The key for the next tab works on all tabs, and can't be used by another button there.
+	row(14);
+	key(K_ENTER);
+	key('b');
+	CHECK(cvars["bxt_camera_menu_keys"] == "record_demo=TAB tab=B");
+	key('b');
+	key('b');
+	draw();
+	CHECK(drawn("Path of"));
+	key('b');
+	draw();
+	CHECK(drawn("Demos in the folder of the game"));
+	key('b');
+	key('b');
+	cvars["bxt_camera_menu_keys"] = "";
+	cvars["bxt_camera_menu_keys"] = "place=ESCAPE nothing add= what=G add=NOTHING";
+	key('p');
+	draw();
+	CHECK(drawn("Placed the camera"));
+	// A button that the player didn't change has no key if they gave it to another one.
+	cvars["bxt_camera_menu_keys"] = "place=J";
+	draw();
+	key('j');
+	draw();
+	CHECK(drawn("Placed the camera"));
+	cvars["bxt_camera_menu_keys"] = "";
+	// The key that opens it.
+	key('o');
+	row(1);
+	CHECK(drawn("Open the tab Cameras") && drawn("None"));
+	key(K_ENTER);
+	key('s');
+	draw();
+	CHECK(drawn("S is already used in the menu."));
+	key(K_ENTER);
+	key(K_F1 + 8);
+	CHECK(fake.ran == "bind \"F9\" \"bxt_camera_menu\"");
+	key('o');
+	key(K_F1 + 8);
+	draw();
+	CHECK(!drawn("Cameras"));
+	// The key for the tab with the demos first shows that tab.
+	const auto old_binding = fake.client.Key_LookupBinding;
+	fake.client.Key_LookupBinding = [](const char* command) -> const char* {
+		return command == std::string("bxt_camera_menu") ? "F9" : command == std::string("bxt_camera_demo_menu") ? "F10" : nullptr;
+	};
+	Command("bxt_camera_menu");
+	draw();
+	CHECK(drawn("Settings of"));
+	key(K_F1 + 9);
+	draw();
+	CHECK(drawn("Demos in the folder of the game"));
+	key(K_F1 + 9);
+	draw();
+	CHECK(!drawn("Cameras"));
+	Command("bxt_camera_demo_menu");
+	draw();
+	CHECK(drawn("Demos in the folder of the game"));
+	Command("bxt_camera_demo_menu");
+	draw();
+	CHECK(!drawn("Cameras"));
+	// The first key always goes to the cameras, and closes the menu there.
+	Command("bxt_camera_demo_menu");
+	key(K_F1 + 8);
+	draw();
+	CHECK(drawn("Settings of"));
+	key(K_F1 + 8);
+	draw();
+	CHECK(!drawn("Cameras"));
+	Command("bxt_camera_menu");
+	draw();
+	CHECK(drawn("Settings of"));
+	fake.client.Key_LookupBinding = old_binding;
+
+	// Locked cameras stay there.
+	Command("bxt_camera_set", { "1", "2", "3", "0", "50" });
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	draw();
+	CHECK(drawn("Locked the camera \"1\"."));
+	fake.console.clear();
+	key('p');
+	key('f');
+	key(K_DEL);
+	Command("bxt_camera_follow", { "player", "behind" });
+	Command("bxt_camera_set", { "9", "9", "9", "9", "9" });
+	draw();
+	CHECK(drawn("Settings of \"1\"") && !drawn("Controlling"));
+	fake.console.clear();
+	Command("bxt_camera_list");
+	CHECK(Printed("1. 1 at 1 2 3") && Printed("(selected), locked"));
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	draw();
+	CHECK(drawn("This camera is locked, so it can only look at something."));
+	// After looking at something, it looks where it did before.
+	key(K_UPARROW);
+	key(K_RIGHTARROW);
+	draw();
+	draw();
+	Command("bxt_camera_follow", { "off" });
+	Command("bxt_camera_lock");
+	fake.console.clear();
+	Command("bxt_camera_control");
+	Command("bxt_camera_control");
+	CHECK(Printed("bxt_camera_set 1.00 2.00 3.00 0.00 50.00"));
+	Command("bxt_camera_follow", { "player", "behind" });
+	fake.console.clear();
+	Command("bxt_camera_lock");
+	CHECK(Printed("can't be locked"));
+	Command("bxt_camera_follow", { "off" });
+
+	// Flying closes it. Opening it again stops the player and the camera, and closing it goes on with flying.
+	key('f');
+	draw();
+	CHECK(!drawn("Cameras") && drawn("Controlling the camera"));
+	Command("bxt_camera_menu");
+	draw();
+	fake.console.clear();
+	point(10, 0);
+	CHECK(cmd.forwardmove == 0);
+	key(K_ESCAPE);
+	draw();
+	CHECK(!drawn("Cameras") && drawn("Controlling the camera"));
+	Command("bxt_camera_control");
+
+	// The console is more important, and without a HUD the game has the keys.
+	console_open = true;
+	fake.console.clear();
+	Command("bxt_camera_menu");
+	CHECK(Printed("Close the console to use the menu."));
+	key_saw_demo = -1;
+	key('n');
+	CHECK(key_saw_demo != -1);
+	console_open = false;
+	for (int i = 0; i < 40; ++i)
+		DrawFrame(false);
+	key_saw_demo = -1;
+	key('n');
+	CHECK(key_saw_demo != -1);
+	// The key for the console closes it.
+	Command("bxt_camera_menu");
+	key('`');
+	CHECK(console_open);
+	key('`');
+	draw();
+	CHECK(!console_open && !drawn("Cameras"));
+
+	// Moving the menu by its title. It stays there.
+	Command("bxt_camera_menu");
+	draw();
+	point(-1000, -1000);
+	point(500, 45);
+	key(K_MOUSE1, 1);
+	point(-10, -6);
+	key(K_MOUSE1, 0);
+	point(100, 100);
+	draw();
+	CHECK(cvars["bxt_camera_menu_position"] == "0.000 0.364");
+	key(K_ESCAPE);
+	Command("bxt_camera_menu");
+	draw();
+	point(-1000, -1000);
+	point(100, 5);
+	key(K_MOUSE1);
+	CHECK(cvars["bxt_camera_menu_position"] == "0.000 0.364");
+	key('o');
+	key(K_PGUP);
+	draw();
+	CHECK(drawn("Pointer speed") && drawn("Yours"));
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_menu_position"].empty());
+	key('o');
+	key(K_ESCAPE);
+
+	// The list of demos.
+	const std::filesystem::path demos = "demos for the tests";
+	std::filesystem::remove_all(demos);
+	std::filesystem::create_directory(demos);
+	const auto write = [&](const char* name, const char* map, std::vector<float> parts, int age) {
+		std::vector<char> data(544);
+		std::memcpy(data.data(), "HLDEMO", 6);
+		std::strcpy(&data[16], map);
+		const auto number = [&](size_t at, auto value) { std::memcpy(&data[at], &value, sizeof(value)); };
+		if (!parts.empty()) {
+			number(540, 544);
+			data.resize(548 + 92 * parts.size());
+			number(544, static_cast<int>(parts.size()));
+			for (size_t i = 0; i < parts.size(); ++i)
+				number(548 + 92 * i + 76, parts[i]);
+		}
+		std::ofstream(demos / name, std::ios::binary).write(data.data(), static_cast<std::streamsize>(data.size()));
+		std::filesystem::last_write_time(demos / name, std::filesystem::file_time_type::clock::now() - std::chrono::hours(age));
+	};
+	write("old run.dem", "c1a0", { 0, 60, 25 }, 3);
+	write("new.DEM", "c1a4b", {}, 1);
+	write("bad;name.dem", "c1a4b", {}, 0);
+	std::ofstream(demos / "broken.dem") << "nothing";
+	std::filesystem::last_write_time(demos / "broken.dem", std::filesystem::file_time_type::clock::now() - std::chrono::hours(9));
+	std::ofstream(demos / "notes.txt") << "nothing";
+	std::filesystem::create_directories(demos / "runs/easy");
+	std::filesystem::create_directories(demos / "empty");
+	write("runs/run_1.dem", "c0a0", { 5 }, 20);
+	write("runs/run_2.dem", "c0a0", { 5 }, 19);
+	write("runs/easy/run_3.dem", "c0a0", { 5 }, 21);
+	const auto found = FindDemos(demos);
+	CHECK(found.size() == 6 && found[0].name == "new" && found[0].map == "c1a4b" && found[0].seconds == 0);
+	CHECK(found.size() == 6 && found[1].name == "old run" && found[1].seconds == 85 && found[2].name == "broken" && found[2].map.empty());
+	CHECK(FindDemos("no such folder").empty());
+	// Noon of 26 December 2026, wherever the test runs.
+	std::tm noon{};
+	noon.tm_year = 126;
+	noon.tm_mon = 11;
+	noon.tm_mday = 26;
+	noon.tm_hour = 12;
+	const auto today = std::mktime(&noon);
+	constexpr int HOUR = 3600;
+	CHECK(DayText(today - 11 * HOUR, today) == "today" && DayText(today - 13 * HOUR, today) == "yesterday");
+	CHECK(DayText(today - 48 * HOUR, today) == "24 Dec" && DayText(today - 365 * 24 * HOUR, today) == "Dec 2025");
+	CHECK(found.size() == 6 && std::abs(std::difftime(std::time(nullptr), found[0].Time()) - HOUR) < 60);
+	CHECK(found.size() == 6 && found[3].name == "runs/run_2" && found[4].name == "runs/run_1" && found[5].name == "runs/easy/run_3");
+	const auto tree = [&](const std::set<std::string>& open) {
+		std::string text;
+		for (const auto& row : DemoTree(found, open))
+			text += std::string(row.depth, ' ') + row.name + (row.file ? "" : "/" + std::to_string(row.count)) + "\n";
+		return text;
+	};
+	CHECK(tree({}) == "runs/3\nnew\nold run\nbroken\n");
+	const auto sorted = [](const char* order) {
+		std::vector<DemoFile> demos(5);
+		const char* const names[] = { "run_10", "Run_2", "a", "run_2b", "run_02" };
+		const char* const maps[] = { "c1a0", "c1a0", "", "c2a1", "c1a0d" };
+		for (int i = 0; i < 5; ++i) {
+			demos[i].name = names[i];
+			demos[i].map = maps[i];
+			demos[i].seconds = i % 3;
+			demos[i].time += std::chrono::seconds(i * i % 7);
+		}
+		SortDemos(demos, ReadOrder(order));
+		std::string text;
+		for (const auto& demo : demos)
+			text += demo.name + " ";
+		return text;
+	};
+	CHECK(sorted("name") == "a Run_2 run_02 run_2b run_10 " || sorted("name") == "a run_02 Run_2 run_2b run_10 ");
+	CHECK(sorted("-name") == "run_10 run_2b run_02 Run_2 a " || sorted("-name") == "run_10 run_2b Run_2 run_02 a ");
+	CHECK(sorted("map") == "a Run_2 run_10 run_02 run_2b " && sorted("LENGTH") == "a Run_2 run_02 run_2b run_10 ");
+	CHECK(sorted("-length") == "run_2b run_10 Run_2 run_02 a " && sorted("date") == "a run_02 run_2b Run_2 run_10 ");
+	CHECK(sorted("-date") == "run_10 Run_2 run_02 run_2b a " && sorted("what") == sorted("date") && sorted("") == sorted("date"));
+	CHECK(OrderText(ReadOrder("-map")) == "-map" && OrderText(ReadOrder("-")) == "date");
+	CHECK(tree({ "runs" }) == "runs/3\n easy/1\n run_2\n run_1\nnew\nold run\nbroken\n");
+	CHECK(tree({ "runs", "runs/easy" }) == "runs/3\n easy/1\n  run_3\n run_2\n run_1\nnew\nold run\nbroken\n");
+	CHECK(tree({ "runs/easy" }) == tree({}));
+
+	// The files are read again when the page was closed for some time.
+	std::this_thread::sleep_for(std::chrono::milliseconds(600));
+	cvars["bxt_camera_demo_everything"] = "0";
+	Command("bxt_camera_demo_menu");
+	draw();
+	CHECK(drawn("Demos in the folder of the game") && drawn("+ runs/") && drawn("3 demos") && !drawn("run_1") && drawn("old run") && drawn("c1a0") && drawn("1:25") && drawn("Open folder"));
+	std::filesystem::remove_all(demos);
+	fake.ran.clear();
+	key(K_ENTER);
+	draw();
+	CHECK(drawn("- runs/") && drawn("    + easy/") && drawn("    run_1") && drawn("Close folder"));
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_ENTER);
+	key(K_ENTER);
+	CHECK(fake.ran == "playdemo \"runs/run_2\"");
+	fake.ran.clear();
+	key(K_UPARROW);
+	key(K_UPARROW);
+	key(K_ENTER);
+	draw();
+	CHECK(drawn("+ runs/") && !drawn("run_1"));
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_ENTER);
+	draw();
+	CHECK(fake.ran.empty() && drawn("Click again to play \"old run\". This ends the game") && drawn("Play"));
+	key(K_ENTER);
+	CHECK(fake.ran == "playdemo \"old run\"");
+	Detour<void __cdecl(const char*)>("engine:Cbuf_AddText")("playdemo \"old run\"\n");
+	// Left and right only open and close folders.
+	fake.ran.clear();
+	key(K_RIGHTARROW);
+	key(K_LEFTARROW);
+	CHECK(fake.ran.empty());
+	key(K_UPARROW);
+	key(K_UPARROW);
+	key(K_LEFTARROW);
+	draw();
+	CHECK(drawn("+ runs/"));
+	key(K_RIGHTARROW);
+	key(K_RIGHTARROW);
+	draw();
+	CHECK(drawn("- runs/"));
+	key(K_LEFTARROW);
+	// The page stays the same while another tab is open.
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_TAB);
+	key(K_TAB);
+	key(K_TAB);
+	key(K_TAB);
+	fake.ran.clear();
+	key(K_ENTER);
+	key(K_ENTER);
+	CHECK(fake.ran == "playdemo \"old run\"");
+	// A whole folder, and from a demo on.
+	fake.ran.clear();
+	draw();
+	CHECK(drawn("Play from here"));
+	key('g');
+	draw();
+	CHECK(fake.ran.empty() && drawn("Click again to play 2 demos from \"old run\" on. This ends"));
+	key('g');
+	draw();
+	CHECK(fake.ran == "playdemo \"old run\"" && drawn("Playing 2 demos.") && drawn("Stop folder"));
+	key('e');
+	CHECK(fake.ran == "playdemo \"broken\"");
+	key('q');
+	CHECK(fake.ran == "playdemo \"old run\"");
+	// One click too many doesn't stop it, and holding the key neither.
+	key('g', 1);
+	key('g', 1);
+	key('g');
+	draw();
+	CHECK(drawn("Click again to stop the folder") && drawn("Stop folder"));
+	key('g');
+	draw();
+	CHECK(drawn("The folder stops after this demo.") && drawn("Play from here"));
+	key(K_UPARROW);
+	key(K_UPARROW);
+	draw();
+	CHECK(drawn("Play folder"));
+	key('g');
+	draw();
+	CHECK(drawn("Click again to play the 3 demos in \"runs\"."));
+	key('g');
+	draw();
+	CHECK(fake.ran == "playdemo \"runs/easy/run_3\"" && drawn("1 of 3"));
+	key('g');
+	key('g');
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	Detour<void __cdecl(const char*)>("engine:Cbuf_AddText")("playdemo \"old run\"\n");
+	key('u');
+	draw();
+	CHECK(cvars["bxt_camera_hide_hud"] == "1" && drawn("Show HUD") && drawn("The HUD is hidden."));
+	key('u');
+	key('w');
+	draw();
+	CHECK(cvars["bxt_camera_demo_everything"] == "1" && drawn("Whole level: On"));
+	key('w');
+	CHECK(cvars["bxt_camera_demo_everything"] == "0");
+	// The buttons for demos, and the menu stays open when a demo loads a level.
+	key(K_SPACE);
+	draw();
+	CHECK(!drawn("Resume"));
+	demo_playing = 1;
+	Detour<void __cdecl()>("client:HUD_VidInit")();
+	for (int i = 0; i < 40; ++i)
+		DrawFrame(false);
+	draw();
+	CHECK(drawn("Playing") && drawn("1:25") && drawn("Pause"));
+	fake.ran.clear();
+	fake.console.clear();
+	key('b');
+	Command("bxt_camera_demo_record");
+	CHECK(fake.ran.empty() && Printed("A demo is playing now."));
+	key(K_ESCAPE);
+	demo_playing = 0;
+
+	// The timeline of a demo that plays.
+	std::filesystem::create_directory(demos);
+	WriteDemo(demos / "long.dem", true);
+	Detour<void __cdecl(const char*)>("engine:Cbuf_AddText")("playdemo long\n");
+	fake.level = "maps/tl_b.bsp";
+	demo_start = 1;
+	StartDemo();
+	for (int i = 0; i < 150; ++i)
+		DemoFrame();
+	Command("bxt_camera_demo_menu");
+	draw();
+	CHECK(drawn("0:11") && drawn("0:30"));
+	key(K_ESCAPE);
+	fake.level = "maps/c1a0.bsp";
+	demo_start = 100;
+	demo_playing = 0;
+	DemoFrame();
+	Command("bxt_camera_demo_menu");
+	draw();
+	CHECK(!drawn("0:30"));
+	key(K_ESCAPE);
+	std::filesystem::remove_all(demos);
+
+	// A demo that the menu starts. The commands of plugins don't go through the function that has the name.
+	std::filesystem::create_directory(demos);
+	WriteDemo(demos / "other.dem", true);
+	std::this_thread::sleep_for(std::chrono::milliseconds(600));
+	Command("bxt_camera_demo_menu");
+	key(K_PGUP);
+	key(K_ENTER);
+	key(K_ENTER);
+	CHECK(fake.ran == "playdemo \"other\"");
+	const auto level = [&](bool second) {
+		fake.level = second ? "maps/tl_b.bsp" : "maps/tl_a.bsp";
+		demo_start = second ? 1 : 100;
+		StartDemo();
+	};
+	level(false);
+	for (int i = 0; i < 150; ++i)
+		DemoFrame();
+	draw();
+	CHECK(drawn("0:01") && drawn("0:30") && drawn("Playing"));
+	// It stops before the end while the menu is open, and starts again after that.
+	level(true);
+	for (int i = 0; i < 2100; ++i)
+		DemoFrame();
+	draw();
+	CHECK(client_time > 20.75 && client_time < 20.95 && drawn("0:29") && drawn("Play again") && drawn("This is the end of the demo"));
+	fake.ran.clear();
+	key(K_SPACE);
+	CHECK(fake.ran == "playdemo \"other\"");
+	level(false);
+	for (int i = 0; i < 100; ++i)
+		DemoFrame();
+	draw();
+	CHECK(client_time > 100.5 && client_time < 101.1 && drawn("Pause") && !drawn("This is the end"));
+	// Without the menu, it goes on to the end.
+	key(K_ESCAPE);
+	level(true);
+	for (int i = 0; i < 2100; ++i)
+		DemoFrame();
+	CHECK(client_time > 21.9);
+	fake.level = "maps/c1a0.bsp";
+	demo_start = 100;
+	demo_playing = 0;
+	DemoFrame();
+	std::filesystem::remove_all(demos);
+
+	// Sorting.
+	Command("bxt_camera_options_menu");
+	key(K_PGUP);
+	draw();
+	CHECK(drawn("Sort demos") && drawn("Newest first"));
+	key(K_UPARROW);
+	key(K_RIGHTARROW);
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_demo_sort"] == "name");
+	key(K_LEFTARROW);
+	CHECK(cvars["bxt_camera_demo_sort"] == "-date");
+	key(K_RIGHTARROW);
+	key(K_LEFTARROW);
+	key(K_LEFTARROW);
+	CHECK(cvars["bxt_camera_demo_sort"] == "date");
+	Command("bxt_camera_options_menu");
+	// Recording demos, which have their own folder.
+	Command("bxt_camera_demo_menu");
+	key('b');
+	CHECK(fake.ran.find("record \"demos/") == 0 && std::filesystem::is_directory(demos / "demos"));
+	fake.recording_demo = true;
+	draw();
+	CHECK(drawn("Stop demo") && drawn("Recording the demo demos/"));
+	key('b');
+	CHECK(fake.ran == "stop");
+	fake.recording_demo = false;
+	draw();
+	CHECK(drawn("Record demo"));
+	Command("bxt_camera_demo_record", { "my", "run" });
+	CHECK(fake.ran == "record \"demos/my run\"");
+	write("demos/my run.dem", "c1a0", { 5 }, 0);
+	fake.ran.clear();
+	fake.console.clear();
+	Command("bxt_camera_demo_record", { "my run" });
+	CHECK(fake.ran.empty() && Printed("already a demo with this name"));
+	fake.console.clear();
+	Command("bxt_camera_demo_record", { "../run" });
+	CHECK(fake.ran.empty() && Printed("Usage: bxt_camera_demo_record"));
+	std::this_thread::sleep_for(std::chrono::milliseconds(600));
+	draw();
+	CHECK(drawn("- demos/") && drawn("    my run"));
+	std::filesystem::remove_all(demos);
+
+	// The other buttons.
+	key(K_TAB);
+	key(K_TAB);
+	key('h');
+	draw();
+	CHECK(cvars["bxt_camera"] == "0" && drawn("Show picture"));
+	key('h');
+	CHECK(cvars["bxt_camera"] == "1");
+	key('k');
+	draw();
+	CHECK(drawn("Locked the camera"));
+	key('k');
+	draw();
+	CHECK(drawn("isn't locked anymore"));
+	key('c');
+	draw();
+	fake.console.clear();
+	Command("bxt_camera_switch");
+	CHECK(Printed("The whole screen shows the player's view."));
+	draw();
+	key(K_ESCAPE);
+
+	// In a demo, where this game doesn't use the mouse.
+	demo_playing = 1;
+	key('x');
+	Command("bxt_camera_menu");
+	draw();
+	key(K_UPARROW);
+	DrawFrame();
+	mouse_x = mouse_y = -1000;
+	DrawFrame();
+	mouse_x = 60;
+	mouse_y = 64 + 24 + 10;
+	DrawFrame();
+	key(K_MOUSE1);
+	draw();
+	CHECK(drawn("Settings of \"X n\""));
+	demo_playing = 0;
+	DrawFrame();
+
+	Detour<void __cdecl()>("client:HUD_VidInit")();
+	draw();
+	CHECK(!drawn("Cameras"));
+	game_turns = true;
+	Command("bxt_camera_remove");
+	Command("bxt_camera_remove");
+	DrawFrame();
+}
+
+static void TestVideo()
+{
+	// The top row is white, and the video is two pixels wide.
+	std::vector<uint8_t> pixels(3 * 3 * 4), converted;
+	std::fill(pixels.begin() + 3 * 4, pixels.end(), static_cast<uint8_t>(255));
+	VideoFormat format;
+	format.width = format.height = 2;
+	ToNv12(pixels, 3, format, converted);
+	CHECK((converted == std::vector<uint8_t>{ 235, 235, 235, 235, 128, 128 }));
+	// Red.
+	pixels.assign(3 * 3 * 4, 0);
+	for (size_t i = 2; i < pixels.size(); i += 4)
+		pixels[i] = 255;
+	ToNv12(pixels, 3, format, converted);
+	CHECK(Near(converted[0], 63) && Near(converted[4], 102) && Near(converted[5], 240));
+
+	for (const double game_fps : { 20.0, 59.9, 60.0, 100.0, 1000.0 }) {
+		FrameClock clock(60);
+		CHECK(clock.Advance(5) == 1);
+		int frames = 1;
+		for (int i = 0; i < game_fps * 10; ++i)
+			frames += clock.Advance(1 / game_fps);
+		CHECK(std::abs(frames - 601) <= 1);
+	}
+	// Every frame of the game is one of the video.
+	FrameClock clock(60);
+	bool same = true;
+	for (int i = 0; i < 600; ++i)
+		same &= clock.Advance(0.016667) == 1;
+	CHECK(same);
+	CHECK(clock.Advance(0) == 0 && clock.Advance(-1) == 0);
+	CHECK(clock.Advance(100) == 60);
+}
+
+static void TestRecording(const std::filesystem::path& folder)
+{
+	const auto videos = folder / "videos";
+	Command("bxt_camera_remove");
+	DrawFrame();
+	fake.console.clear();
+	Command("bxt_camera_record");
+	CHECK(Printed("There's no camera on this map"));
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	fake.cvars["bxt_camera_size"] = "0.5";
+	fake.cvars["bxt_camera_position"] = "topleft";
+	DrawFrame();
+	for (const auto name : { "a/b", "..\\up", "what?" }) {
+		fake.console.clear();
+		Command("bxt_camera_record", { name });
+		CHECK(Printed("Usage: bxt_camera_record"));
+	}
+
+	// At 120 frames in a second, every second one is for the video.
+	params.frametime = 1.0f / 120;
+	fake.console.clear();
+	Command("bxt_camera_record", { "test" });
+	CHECK(Printed("Recording the camera's view."));
+	fake.drawn.clear();
+	auto& steps = fake_video.steps;
+	const std::string corner = "draw 10 230 320 240";
+	CHECK(DrawFrame() == 3);
+	CHECK((steps == std::vector<std::string>{ "save", "take", corner }));
+	CHECK(fake.drawn == "Recording 0:00");
+	CHECK(params.vieworg[0] == 11 && fake.entities[2].model == &fake.model);
+	steps.clear();
+	CHECK(DrawFrame() == 1);
+	CHECK((steps == std::vector<std::string>{ corner }));
+	CHECK(DrawFrame() == 3);
+	// The game waits in the menu, and so does the video.
+	params.paused = 1;
+	for (int i = 0; i < 10; ++i)
+		CHECK(DrawFrame() == 1);
+	params.paused = 0;
+	// Without the picture in the corner.
+	fake.cvars["bxt_camera"] = "0";
+	DrawFrame();
+	steps.clear();
+	DrawFrame();
+	DrawFrame();
+	CHECK((steps == std::vector<std::string>{ "save", "take" }));
+	// Slower than the video.
+	params.frametime = 0.1f;
+	for (int i = 0; i < 10; ++i)
+		CHECK(DrawFrame() == 3);
+	fake.console.clear();
+	Command("bxt_camera_record");
+	CHECK(Printed("Saved the video, 0:01: ") && Printed("test.mp4"));
+	CHECK(fake_video.finished && std::abs(fake_video.frames - 63) <= 1 && fake_video.fps == 60);
+	CHECK(fake_video.width == 640 && fake_video.height == 480);
+	CHECK(fake_video.encoder == 0 && !fake_video.h265 && fake_video.quality == 0 && fake_video.bitrate == 20000000);
+	DrawFrame();
+	CHECK(DrawFrame() == 1);
+	fake.cvars["bxt_camera"] = "1";
+	DrawFrame();
+	steps.clear();
+	CHECK(DrawFrame() == 3 && steps.empty());
+
+	// It doesn't replace old videos.
+	std::ofstream(videos / "test.mp4") << "old";
+	fake.console.clear();
+	Command("bxt_camera_record", { "test" });
+	CHECK(Printed("There's already a video with this name"));
+	std::filesystem::remove(videos / "test.mp4");
+
+	// Another camera is in the same video, and going there takes the time of the video.
+	params.frametime = 1.0f / 60;
+	fake.cvars["bxt_camera_select_time"] = "0.5";
+	Command("bxt_camera_add", { "second" });
+	CHECK(fake.cvars["bxt_camera_select_time"] == "0");
+	Command("bxt_camera_set", { "5000", "0", "0", "0", "0" });
+	fake.console.clear();
+	Command("bxt_camera_record");
+	DrawFrame();
+	Command("bxt_camera_next");
+	int frames_until = 0;
+	for (float last = 0; frames_until < 100; ++frames_until) {
+		DrawFrame();
+		const float now = drawn_origins[1];
+		if (now < 4000 && now == last)
+			break;
+		last = now;
+	}
+	CHECK(frames_until >= 29 && frames_until <= 33);
+	Command("bxt_camera_record");
+	CHECK(Printed("Saved the video, 0:00: ") && std::abs(fake_video.frames - frames_until) <= 3);
+	fake.cvars["bxt_camera_select_time"] = "0";
+	// The menu doesn't keep the cameras from switching in a video.
+	fake.cvars["bxt_camera_auto_when"] = "1";
+	fake.cvars["bxt_camera_auto_seconds"] = "1";
+	const auto selected = [](const char* camera) {
+		fake.console.clear();
+		Command("bxt_camera_status");
+		return Printed(camera);
+	};
+	for (const bool records : { false, true }) {
+		if (records)
+			Command("bxt_camera_record");
+		Command("bxt_camera_menu");
+		for (int i = 0; i < 90; ++i)
+			DrawFrame();
+		CHECK(selected("\"second\" of 2") == records);
+		Command("bxt_camera_menu");
+	}
+	Command("bxt_camera_record");
+	Command("bxt_camera_select", { "1" });
+	fake.cvars["bxt_camera_auto_when"] = "0";
+	DrawFrame();
+	Command("bxt_camera_select", { "second" });
+	Command("bxt_camera_remove");
+
+	// Other settings.
+	fake.cvars["bxt_camera_record_encoder"] = "NVENC";
+	fake.cvars["bxt_camera_record_codec"] = "h265";
+	fake.cvars["bxt_camera_record_quality"] = "70";
+	fake.cvars["bxt_camera_record_height"] = "271";
+	const auto short_video = [&] {
+		fake.console.clear();
+		Command("bxt_camera_record");
+		for (int i = 0; i < 5; ++i)
+			DrawFrame();
+		Command("bxt_camera_record");
+	};
+	short_video();
+	CHECK(Printed("The video is 360x270, H.265, made by a test.") && Printed("Saved the video"));
+	CHECK(fake_video.width == 360 && fake_video.height == 270 && fake_video.frames > 0);
+	CHECK(fake_video.encoder == 2 && fake_video.h265 && fake_video.quality == 70);
+	// It never gets bigger.
+	fake.cvars["bxt_camera_record_height"] = "1080";
+	fake.cvars["bxt_camera_record_codec"] = "h264";
+	short_video();
+	CHECK(fake_video.width == 640 && fake_video.height == 480);
+	CHECK(Printed("The video is 640x480, H.264, made by a test."));
+	fake.cvars["bxt_camera_record_encoder"] = "fast";
+	short_video();
+	CHECK(Printed("bxt_camera_record_encoder can be auto, gpu, nvenc or cpu.") && !Printed("Recording"));
+	fake.cvars["bxt_camera_record_encoder"] = "auto";
+	CHECK(fake_video.ffmpeg);
+	fake.cvars["bxt_camera_record_codec"] = "mpeg";
+	short_video();
+	CHECK(Printed("bxt_camera_record_codec can be h264 or h265.") && !Printed("Recording"));
+	fake.cvars["bxt_camera_record_codec"] = "h264";
+	fake.cvars["bxt_camera_record_quality"] = "0";
+	fake.cvars["bxt_camera_record_height"] = "0";
+
+	// Problems stop it, and the camera still works.
+	const auto fails = [&](bool& possible, const char* text) {
+		possible = false;
+		fake.console.clear();
+		Command("bxt_camera_record");
+		for (int i = 0; i < 1000 && !Printed("The recording stopped"); ++i) {
+			DrawFrame();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		possible = true;
+		CHECK(Printed(text));
+		DrawFrame();
+		CHECK(DrawFrame() == 3);
+	};
+	fails(fake_video.can_capture, "The recording stopped because the test says so.");
+	fails(fake_video.can_encode, "The recording stopped because there is no encoder.");
+	fails(fake_video.can_write, "The recording stopped because the video couldn't be written");
+
+	// Another map without a camera, and then the game loads its library again.
+	Command("bxt_camera_record");
+	DrawFrame();
+	fake.level = "maps/c1a1.bsp";
+	fake.drawn.clear();
+	DrawFrame();
+	CHECK(fake.drawn == "Recording waits, there's no camera on this map");
+	CHECK(DrawFrame() == 1);
+	fake.level = "maps/c1a0.bsp";
+	DrawFrame();
+	CHECK(DrawFrame() == 3);
+	fake.console.clear();
+	Detour<void __cdecl()>("client:HUD_Init")();
+	CHECK(Printed("Saved the video"));
+	fake.console.clear();
+	Command("bxt_camera_record");
+	Command("bxt_camera_record");
+	// Closing the game also stops it.
+	Command("bxt_camera_record");
+	fake.console.clear();
+	Detour<void __cdecl()>("client:HUD_Shutdown")();
+	CHECK(Printed("The recording stopped") || Printed("Saved the video"));
+	CHECK(Printed("The recording stopped because the camera's view was never drawn."));
+	std::filesystem::remove(videos);
+}
+
+struct FakeSounds : Mixer::Game
+{
+	std::map<std::string, std::vector<uint8_t>> files;
+	std::map<int, Vec3> origins;
+
+	bool LoadFile(const std::string& path, std::vector<uint8_t>& file) override
+	{
+		if (!files.count(path))
+			return false;
+		file = files[path];
+		return true;
+	}
+	bool EntityOrigin(int entity, Vec3& origin) override
+	{
+		if (!origins.count(entity))
+			return false;
+		origin = origins[entity];
+		return true;
+	}
+};
+
+static void TestSound()
+{
+	Wave wave;
+	CHECK(ParseWave(MakeWave(11025, 1, 8, { 128, 255, 0 }, 1), wave));
+	CHECK(wave.rate == 11025 && wave.loop == 1 && (wave.samples == std::vector<int16_t>{ 0, 32512, -32768 }));
+	CHECK(ParseWave(MakeWave(44100, 2, 16, { 100, 300, -100, -300 }), wave));
+	CHECK(wave.loop == -1 && (wave.samples == std::vector<int16_t>{ 200, -200 }));
+	auto file = MakeWave(44100, 1, 16, { 1, 2, 3 });
+	for (size_t size = 0; size < file.size(); ++size)
+		ParseWave(std::vector<uint8_t>(file.begin(), file.begin() + size), wave);
+	CHECK(!ParseWave({}, wave));
+
+	Sentences sentences;
+	sentences.Load("// comment\r\nHG_ONE hgrunt/clik(p120) squad, go(v50 t30)! \r\n\nC1A0 (p90) one two(p80 e50).\n");
+	auto words = sentences.Find("!hg_one");
+	CHECK(words.size() >= 4 && words[0].file == "hgrunt/clik.wav" && words[0].pitch == 120 && words[1].pitch == 100);
+	CHECK(words[2].file == "hgrunt/_comma.wav" && words[3].file == "hgrunt/go.wav" && words[3].volume == 50);
+	words = sentences.Find("!1");
+	CHECK(words.size() == 3 && words[0].file == "vox/one.wav" && words[0].pitch == 90 && words[1].pitch == 80 && words[1].end == 50);
+	CHECK(sentences.Find("!2").empty() && sentences.Find("!nothing").empty());
+
+	FakeSounds game;
+	game.files["sound/a.wav"] = MakeWave(44100, 1, 16, std::vector<int>(1000, 10000));
+	game.files["sound/loop.wav"] = MakeWave(44100, 1, 16, std::vector<int>(50, 10000), 10);
+	game.files["sound/vox/one.wav"] = game.files["sound/a.wav"];
+	game.files["sound/sentences.txt"] = { 'S', ' ', 'o', 'n', 'e', ' ', 'o', 'n', 'e' };
+	Mixer mixer(game);
+	std::vector<int16_t> out;
+	const Vec3 here{ 0, 0, 0 };
+	const auto mix = [&](int count, double now = 0) {
+		out.clear();
+		mixer.Mix(here, here, count, now, out);
+		CHECK(out.size() == static_cast<size_t>(count) * 2);
+	};
+	const auto sound = [](int entity, int channel, const char* name, Vec3 origin, float attenuation = 0.8f, int flags = 0) {
+		SoundStart start;
+		start.entity = entity; start.channel = channel; start.name = name; start.origin = origin;
+		start.attenuation = attenuation; start.flags = flags;
+		return start;
+	};
+	const auto is = [](int value, int wanted) { return std::abs(value - wanted) <= 2; };
+
+	// Nothing plays before the start.
+	mixer.ServerSound(sound(3, 1, "a.wav", here), 0);
+	mixer.Begin();
+	mix(10);
+	CHECK(out[0] == 0);
+	// In front, then too far away, then on the left side, which is +y.
+	mixer.ServerSound(sound(3, 1, "A.wav", { 625, 0, 0 }), 0);
+	mix(10);
+	CHECK(is(out[0], 3500) && is(out[1], 3500));
+	mixer.ServerSound(sound(3, 1, "a.wav", { 1300, 0, 0 }), 0);
+	mix(10);
+	CHECK(out[0] == 0 && out[1] == 0);
+	mixer.ServerSound(sound(3, 1, "a.wav", { 0, 625, 0 }), 0);
+	mix(10);
+	CHECK(is(out[0], 7000) && out[1] == 0);
+	// The same one again from the client isn't new, but the next is, and replaces it.
+	for (int i = 0; i < 3; ++i)
+		mixer.ClientSound(sound(3, 1, "a.wav", { 0, -625, 0 }), 0.1);
+	mixer.ClientSound(sound(3, 1, "a.wav", { 0, -625, 0 }), 0.1);
+	mix(1000);
+	CHECK(out[0] == 0 && is(out[1], 7000) && is(out[1999], 7000));
+	mix(10);
+	CHECK(out[1] == 0);
+	// It follows the entity without a jump.
+	game.origins[4] = { 0, 625, 0 };
+	mixer.ServerSound(sound(4, 1, "a.wav", here), 0);
+	mix(10);
+	game.origins[4] = { 625, 0, 0 };
+	mix(100);
+	CHECK(out[0] > 6900 && is(out[198], 3500) && is(out[199], 3500));
+	mixer.ServerSound(sound(4, 1, "a.wav", here, 0.8f, 1 << 5), 0);
+	mix(10);
+	CHECK(out[0] == 0);
+	// Many loud sounds don't overflow.
+	for (int i = 0; i < 300; ++i)
+		mixer.ServerSound(sound(5, 0, "a.wav", here, 0), 0);
+	mix(1000);
+	CHECK(out[0] == 32767);
+	// Speech is one word after the other.
+	mixer.ServerSound(sound(5, 2, "!S", here, 0), 0);
+	mix(2010);
+	CHECK(is(out[0], 7000) && is(out[3990], 7000) && out[4018] == 0);
+	// Sounds in the background repeat, start with the recording, and stop with the map.
+	mixer.End();
+	mixer.ServerSound(sound(6, 6, "loop.wav", here, 0, 1 << 8), 0);
+	mixer.ServerSound(sound(6, 6, "a.wav", here, 0), 0);
+	mixer.Begin();
+	mix(5000, 100);
+	CHECK(is(out[0], 7000) && is(out[9999], 7000));
+	mixer.Restart();
+	mix(10, 100);
+	CHECK(is(out[0], 7000));
+	mixer.ServerSound(sound(7, 1, "a.wav", here, 0), 100);
+	mixer.Reset();
+	mix(10, 100);
+	CHECK(out[0] == 0);
+	// Old short sounds from while the video waited.
+	mixer.ServerSound(sound(7, 1, "a.wav", here, 0), 100);
+	mix(10, 105);
+	CHECK(out[0] == 0);
+}
+
+template<typename T>
+static T* Hooked(T* target)
+{
+	const auto it = fake.hooks.find(reinterpret_cast<void*>(target));
+	return it == fake.hooks.end() ? target : reinterpret_cast<T*>(it->second);
+}
+
+static void TestGameSounds()
+{
+	const auto start = Detour<void __cdecl(int, int, void*, float*, float, float, int, int)>("engine:S_StartDynamicSound");
+	const auto emit = Hooked(GameEmitSound);
+	CHECK(emit != GameEmitSound && Hooked(GameEmitAmbient) != GameEmitAmbient && Hooked(GameStopEvent) != GameStopEvent);
+	CHECK(Hooked(GamePlayEvent) == GamePlayEvent);
+	auto* monster = &fake.edicts[7];
+
+	heard.clear();
+	emit(monster, 1, "test/beep.wav", 0.5f, 0.8f, 0, 100);
+	CHECK((heard == std::vector<std::string>{ "near test/beep.wav" }));
+
+	// All sounds go into the demo as data, and nothing in the game's own messages changes.
+	char name[64] = "test/beep.wav";
+	float origin[3] = {};
+	DrawFrame();
+	demo_data.clear();
+	Hooked(GameEmitAmbient)(monster, origin, "test/beep.wav", 1, 0.8f, 0, 100);
+	CHECK(demo_data.empty());
+	fake.cvars["bxt_camera_demo_everything"] = "1";
+	fake.recording_demo = true;
+	DrawFrame();
+	CHECK(demo_data.size() == 2 && demo_data[0].size() == 5);
+	heard.clear();
+	monster->v.origin[0] = 100;
+	emit(monster, 1, "test/beep.wav", 0.5f, 0.8f, 0, 95);
+	CHECK(demo_data.size() == 3 && (heard == std::vector<std::string>{ "near test/beep.wav" }));
+	SoundStart sound;
+	CHECK(UnpackSound(demo_data[1].data(), static_cast<int>(demo_data[1].size()), sound) == PackedSound::SOUND);
+	CHECK(sound.channel == 6 && sound.volume == 1);
+	CHECK(UnpackSound(demo_data[2].data(), static_cast<int>(demo_data[2].size()), sound) == PackedSound::SOUND);
+	CHECK(sound.entity == 7 && sound.channel == 1 && sound.name == "test/beep.wav" && sound.origin.x == 100 && sound.origin.y == 0);
+	CHECK(sound.volume == 0.5f && sound.attenuation == 0.8f && sound.flags == 0 && sound.pitch == 95);
+	// Another map in the same demo starts again.
+	DrawFrame();
+	CHECK(demo_data.size() == 3);
+	fake.events[BXT_EVENT_MAP](nullptr, "c1a0", nullptr);
+	emit(monster, 1, "test/beep.wav", 1, 0, 0, 100);
+	CHECK(demo_data.size() == 3);
+	DrawFrame();
+	CHECK(demo_data.size() == 4 && demo_data[3].size() == 5);
+	emit(monster, 1, "test/beep.wav", 1, 0, 0, 100);
+	emit(monster, 1, "!HEV_A1", 1, 0, 0, 100);
+	CHECK(demo_data.size() == 5);
+	fake.recording_demo = false;
+	DrawFrame();
+	emit(monster, 1, "test/beep.wav", 1, 0, 0, 100);
+	CHECK(demo_data.size() == 5);
+	fake.cvars["bxt_camera_demo_everything"] = "0";
+
+	// In a video.
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	DrawFrame();
+	bool from_demo = false;
+	const auto record = [&](bool with_sound) {
+		params.frametime = 1.0f / 60;
+		Command("bxt_camera_record", { "sound" });
+		if (from_demo)
+			for (auto data : demo_data)
+				Hooked(GameReadBuffer)(static_cast<int>(data.size()), data.data());
+		else if (with_sound)
+			start(7, 1, name, origin, 1, 0, 0, 100);
+		for (int i = 0; i < 10; ++i)
+			DrawFrame();
+		Command("bxt_camera_record");
+	};
+	record(true);
+	CHECK(fake_video.sound_rate == 44100 && !fake_video.sound_late && fake_video.loudest > 5000);
+	CHECK(fake_video.sound == static_cast<size_t>(fake_video.frames) * 735 * 2);
+	record(false);
+	CHECK(fake_video.loudest == 0 && fake_video.sound > 0);
+	from_demo = true;
+	record(true);
+	CHECK(fake_video.loudest > 5000);
+	from_demo = false;
+	heard.clear();
+	unsigned char other[] = { 1, 0, 0, 0, 5, 6, 7, 8 };
+	Hooked(GameReadBuffer)(sizeof(other), other);
+	Hooked(GameReadBuffer)(2, other);
+	CHECK((heard == std::vector<std::string>{ "other data", "other data" }));
+	fake.cvars["bxt_camera_record_sound"] = "0";
+	record(true);
+	CHECK(fake_video.sound_rate == 0 && fake_video.sound == 0);
+	fake.cvars["bxt_camera_record_sound"] = "1";
+	fake.events[BXT_EVENT_MAP](nullptr, "c1a0", nullptr);
+	fake_video = {};
+}
+
+static void TestDemo()
+{
+	const auto send = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");
+	const auto sent = [&] {
+		send(nullptr, 1, nullptr, &fake.edicts[1], 0, 1, player_pvs);
+		return send(nullptr, 7, nullptr, &fake.edicts[1], 0, 0, player_pvs);
+	};
+	const auto key = reinterpret_cast<void*>(GameMessageBegin);
+	Command("bxt_camera_remove");
+	DrawFrame();
+	fake.recording_demo = true;
+	CHECK(!sent() && !fake.hooks.count(key));
+	fake.cvars["bxt_camera_demo_everything"] = "1";
+	DrawFrame();
+	CHECK(sent() && fake.hooks.count(key));
+	const auto begin = reinterpret_cast<decltype(&GameMessageBegin)>(fake.hooks[key]);
+	const auto goes_to = [&](int destination) {
+		begin(destination, 23, nullptr, nullptr);
+		return fake.destination;
+	};
+	CHECK(goes_to(MSG_PVS) == MSG_BROADCAST && goes_to(MSG_PAS) == MSG_BROADCAST);
+	CHECK(goes_to(MSG_PVS_R) == MSG_ALL && goes_to(MSG_PAS_R) == MSG_ALL);
+	CHECK(goes_to(MSG_ONE) == MSG_ONE && goes_to(MSG_ONE_UNRELIABLE) == MSG_ONE_UNRELIABLE);
+	fake.recording_demo = false;
+	CHECK(!sent() && goes_to(MSG_PVS) == MSG_PVS);
+}
+
+namespace camera
+{
+	extern std::vector<PlacedCamera> unused_cameras;
+}
+
+// Cameras that are only there for a demo or a folder.
+static void TestBelongs(const std::filesystem::path& file)
+{
+	std::filesystem::remove(file);
+	const auto add_text = Detour<void __cdecl(const char*)>("engine:Cbuf_AddText");
+	const auto play = [&](const char* name, const char* map) {
+		if (name)
+			add_text((std::string("playdemo \"") + name + "\"\n").c_str());
+		fake.level = std::string("maps/") + map + ".bsp";
+		StartDemo();
+		for (int i = 0; i < 5; ++i)
+			DemoFrame();
+	};
+	const auto stop = [] {
+		demo_playing = 0;
+		fake.level = "maps/c1a0.bsp";
+		Detour<void __cdecl()>("client:HUD_VidInit")();
+		DrawFrame();
+	};
+	const auto list = [] {
+		fake.console.clear();
+		Command("bxt_camera_list");
+		return fake.console;
+	};
+	const auto has = [&](const char* text) { return list().find(text) != std::string::npos; };
+	const auto count = [&] {
+		const auto text = list();
+		return std::count(text.begin(), text.end(), '\n') - 1;
+	};
+	RemoveCameras();
+	Command("bxt_camera_set", { "1", "1", "1", "0", "0" });
+	fake.console.clear();
+	Command("bxt_camera_belongs_to", { "demo" });
+	CHECK(Printed("This only works while a demo plays."));
+	Command("bxt_camera_belongs_to");
+	CHECK(Printed("Usage: bxt_camera_belongs_to") && Printed("belongs to the map."));
+
+	// One for a demo, and one for its folder that's used on all maps.
+	play("runs/easy/run_1", "c1a0");
+	CHECK(count() == 1);
+	Command("bxt_camera_add", { "door" });
+	Command("bxt_camera_set", { "2", "2", "2", "0", "0" });
+	fake.console.clear();
+	Command("bxt_camera_belongs_to", { "demo" });
+	CHECK(Printed("The camera \"door\" belongs to the demo runs/easy/run_1 now."));
+	Command("bxt_camera_add", { "me" });
+	Command("bxt_camera_belongs_to", { "folder" });
+	Command("bxt_camera_follow", { "player", "behind" });
+	CHECK(count() == 3 && has("belongs to the folder runs/easy") && has("belongs to the demo runs/easy/run_1"));
+	stop();
+	CHECK(count() == 1 && has("1. 1 at 1 1 1"));
+	play("runs/easy/run_2.dem", "c1a1");
+	CHECK(count() == 1 && has("1. me") && has("(selected), moves behind the player"));
+	CHECK(std::abs(drawn_origins[1] - params.vieworg[0]) > 50 && std::abs(drawn_origins[1] - params.vieworg[0]) < 200);
+	play("runs/run_3", "c1a0");
+	CHECK(count() == 1 && has("1. 1 at 1 1 1"));
+	play("RUNS\\EASY\\RUN_1", "c1a0");
+	CHECK(count() == 3 && has("door at 2 2 2"));
+	Command("bxt_camera_select", { "door" });
+	// The next level of the same demo, and back.
+	play(nullptr, "c1a1");
+	CHECK(count() == 1 && has("1. me"));
+	play(nullptr, "c1a0");
+	CHECK(count() == 3 && has("door at 2 2 2"));
+
+	// Saving also has the ones that aren't used now, and starting the game again loads them with the demo.
+	stop();
+	fake.console.clear();
+	Command("bxt_camera_save_all");
+	CHECK(Printed("door (the demo runs/easy/run_1)") && Printed("me (the folder runs/easy)"));
+	auto all = SavedCameras(file).All();
+	CHECK(all.size() == 3 && all[1].map == "c1a0" && all[2].map == "c1a0" && all[1].belongs.to != all[2].belongs.to);
+	unused_cameras.clear();
+	play("runs/easy/run_1", "c1a0");
+	CHECK(count() == 3 && has("door at 2 2 2, field of view 60 (selected)"));
+	// Loading them again changes nothing, and other names don't leave the old ones in the file.
+	Command("bxt_camera_load_all");
+	CHECK(count() == 3);
+	Command("bxt_camera_select", { "door" });
+	Command("bxt_camera_rename", { "gate" });
+	play("runs/easy/run_1", "c1a0");
+	CHECK(count() == 3 && has("gate") && !has("door"));
+	Command("bxt_camera_save_all");
+	all = SavedCameras(file).All();
+	CHECK(all.size() == 3 && std::none_of(all.begin(), all.end(), [](const SavedCamera& camera) { return camera.name == "door"; }));
+	// The same for removing it.
+	Command("bxt_camera_select", { "gate" });
+	fake.console.clear();
+	Command("bxt_camera_remove");
+	CHECK(Printed("It's still in the file for the demo runs/easy/run_1"));
+	stop();
+	play("runs/easy/run_1", "c1a0");
+	CHECK(count() == 2 && SavedCameras(file).All().size() == 3);
+	Command("bxt_camera_save_all");
+	CHECK(SavedCameras(file).All().size() == 2);
+	// On another map, the place on its own map stays in the file.
+	const auto before = SavedCameras(file).All();
+	play(nullptr, "c1a1");
+	Command("bxt_camera_save_all");
+	const auto after = SavedCameras(file).All();
+	CHECK(before.size() == 2 && after.size() == 2 && after[1].name == "me" && after[1].map == "c1a0" && after[1].values[0] == before[1].values[0]);
+	// Then it stays on this map.
+	Command("bxt_camera_follow", { "off" });
+	DrawFrame();
+	Command("bxt_camera_save_all");
+	CHECK(SavedCameras(file).All().size() == 2 && SavedCameras(file).All().back().map == "c1a1");
+	play(nullptr, "c1a0");
+	CHECK(count() == 1);
+	play(nullptr, "c1a1");
+	Command("bxt_camera_belongs_to", { "map" });
+	Command("bxt_camera_save_all");
+	CHECK(SavedCameras(file).All().size() == 2 && SavedCameras(file).All().back().belongs.to == Belongs::To::MAP);
+	RemoveCameras();
+
+	// The demos in the main folder, and new cameras that belong there.
+	fake.cvars["bxt_camera_default_belongs_to"] = "folder";
+	play("run_9", "c1a0");
+	Command("bxt_camera_add", { "all" });
+	CHECK(has("belongs to all demos"));
+	stop();
+	Command("bxt_camera_add", { "here" });
+	CHECK(count() == 2 && has("2. here") && !has("belongs"));
+	play("runs/run_1", "c1a0");
+	CHECK(count() == 3);
+	fake.cvars["bxt_camera_default_belongs_to"] = "map";
+	RemoveCameras();
+	stop();
+	CHECK(unused_cameras.empty());
+	std::filesystem::remove(file);
+}
+
+// The kinds of cameras, and the keys of the menu while it's closed.
+static void TestKinds(const std::filesystem::path& file)
+{
+	auto& cvars = fake.cvars;
+	const auto key = [](int key, int down = 2) {
+		game_key = 0;
+		if (down)
+			Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		if (down != 1)
+			Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+	};
+	const auto drawn = [](const char* text) {
+		fake.drawn.clear();
+		DrawFrame();
+		return fake.drawn.find(text) != std::string::npos;
+	};
+	const auto command = [](const char* name, std::vector<const char*> args = {}) {
+		fake.console.clear();
+		Command(name, args);
+	};
+	const auto list = [&] {
+		command("bxt_camera_list");
+		return fake.console;
+	};
+	const auto has = [&](const char* text) { return list().find(text) != std::string::npos; };
+	demo_playing = 0;
+	console_open = false;
+	tells_game = true;
+	std::filesystem::remove(file);
+	RemoveCameras();
+	cvars["bxt_camera_fov"] = "90";
+	cvars["bxt_camera_default_distance"] = "150";
+
+	command("bxt_camera_add_kind");
+	CHECK(Printed("Usage: bxt_camera_add_kind <kind>") && Printed("Third person: Follows behind you") && Printed("Free camera that follows: Stands and looks at you"));
+	command("bxt_camera_add_kind", { "third", "PERSON" });
+	CHECK(Printed("Added the camera \"Third person\". Your mouse turns it while the menu is closed."));
+	CHECK(has("1. Third person") && has("moves behind the player"));
+	command("bxt_camera_orbit");
+	CHECK(Printed("The mouse is for the player again"));
+	command("bxt_camera_add_kind", { "third person" });
+	command("bxt_camera_add_kind", { "free camera that follows" });
+	CHECK(has("2. Third person 2") && has("3. Free camera that follows") && has("(selected), looks at the player"));
+	command("bxt_camera_add_kind", { "nothing" });
+	CHECK(Printed("There's no kind of camera with the name \"nothing\"."));
+
+	// Your own ones.
+	command("bxt_camera_select", { "1" });
+	cvars["bxt_camera_follow_distance"] = "80";
+	cvars["bxt_camera_follow_side"] = "45";
+	cvars["bxt_camera_fov"] = "70";
+	command("bxt_camera_save_kind", { "Third person" });
+	CHECK(Printed("is always the same"));
+	command("bxt_camera_save_kind", { "from the side" });
+	CHECK(Printed("Saved the kind of camera \"from the side\".") && std::filesystem::exists(file));
+	RemoveCameras();
+	cvars["bxt_camera_fov"] = "90";
+	command("bxt_camera_add_kind", { "from the side" });
+	CHECK(cvars["bxt_camera_follow_distance"] == "80" && cvars["bxt_camera_follow_side"] == "45" && cvars["bxt_camera_fov"] == "70");
+	CHECK(has("moves behind the player"));
+	command("bxt_camera_remove_kind", { "free camera" });
+	CHECK(Printed("This kind is always there."));
+
+	// The wheel, while the key for it is held. Up is closer.
+	key(K_MWHEELUP);
+	CHECK(cvars["bxt_camera_follow_distance"] == "80" && game_key == K_MWHEELUP);
+	key(K_ALT, 1);
+	CHECK(game_key == K_ALT);
+	key(K_MWHEELUP);
+	CHECK(cvars["bxt_camera_follow_distance"] == "70" && game_key == 0 && drawn("Distance: 70"));
+	for (int i = 0; i < 9; ++i)
+		key(K_MWHEELUP);
+	CHECK(cvars["bxt_camera_follow_distance"] == "0");
+	key(K_MWHEELDOWN);
+	CHECK(cvars["bxt_camera_follow_distance"] == "10");
+	command("bxt_camera_follow", { "off" });
+	key(K_MWHEELDOWN);
+	CHECK(cvars["bxt_camera_fov"] == "75" && drawn("Field of view: 75"));
+	key(K_ALT, 0);
+	key(K_MWHEELDOWN);
+	CHECK(cvars["bxt_camera_fov"] == "75" && game_key == K_MWHEELDOWN);
+
+	// The other keys only work in the game if the player wants that.
+	key('f');
+	CHECK(game_key == 'f');
+	Command("bxt_camera_menu");
+	CHECK(drawn("Settings of"));
+	key('o');
+	for (int i = 0; i < 10; ++i)
+		key(K_PGDN);
+	for (int i = 0; i < 60; ++i)
+		key(K_UPARROW);
+	key(K_ENTER);
+	CHECK(cvars["bxt_camera_game_keys"] == "1" && drawn("In the menu and the game"));
+	key('o');
+	key(K_ESCAPE);
+	CHECK(!drawn("These keys work"));
+	fake.console.clear();
+	key('f');
+	CHECK(game_key == 0 && Printed("You control the camera.") && drawn("Controlling the camera"));
+	key('f');
+	CHECK(game_key == 0 && Printed("You control the player again.") && !drawn("Controlling the camera"));
+	key('p');
+	CHECK(drawn("Placed the camera"));
+	// The player still walks, and other keys do the same as before.
+	key('d');
+	CHECK(game_key == 'd');
+	key('y');
+	CHECK(game_key == 'y');
+	key(K_TAB);
+	CHECK(game_key == K_TAB);
+	// Demo keys only while a demo plays.
+	key(',');
+	CHECK(game_key == ',');
+	console_open = true;
+	key('p');
+	CHECK(game_key == 0 && !Printed("Placed the camera\nPlaced"));
+	console_open = false;
+
+	// A new camera, with the number of the kind.
+	RemoveCameras();
+	key('l', 2);
+	key('k');
+	CHECK(drawn("There's no camera on this map."));
+	key('n');
+	CHECK(drawn("Kind of the new camera") && drawn("Third person") && drawn("Yours: Follows behind you") && !drawn("Another kind"));
+	key('2');
+	CHECK(!drawn("Kind of the new camera") && has("1. Free camera at") && !has("follows"));
+	key('n');
+	CHECK(drawn("Another kind"));
+	key(K_MWHEELDOWN);
+	key(K_ENTER);
+	CHECK(has("2. Third person") && !drawn("Kind of the new camera"));
+	command("bxt_camera_orbit");
+
+	// In the menu it goes on with the settings of the new one.
+	key('y');
+	Command("bxt_camera_menu");
+	key('n');
+	key('n');
+	CHECK(drawn("Settings of \"Third person 2\"") && drawn("Your mouse turns it while the"));
+	key('n');
+	key('5');
+	CHECK(drawn("New name: ") && drawn("Enter saves it as a kind"));
+	for (const char letter : std::string("mine"))
+		key(letter);
+	key(K_ENTER);
+	CHECK(drawn("mine") && drawn("Kind of the new camera") && !drawn("New name"));
+	// Removing one of the player's own.
+	for (int i = 0; i < 4; ++i)
+		key(K_UPARROW);
+	key(K_DEL);
+	CHECK(drawn("This kind is always there."));
+	for (int i = 0; i < 4; ++i)
+		key(K_DOWNARROW);
+	key(K_DEL);
+	CHECK(drawn("Removed the kind of camera \"mine\".") && !drawn("mine\n"));
+	key(K_ESCAPE);
+	CHECK(!drawn("Kind of the new camera"));
+	// The mouse turned it, which is saved too.
+	command("bxt_camera_save_kind", { "turns" });
+	RemoveCameras();
+	command("bxt_camera_add_kind", { "turns" });
+	CHECK(Printed("Your mouse turns it"));
+
+	cvars["bxt_camera_game_keys"] = "0";
+	RemoveCameras();
+	command("bxt_camera_add_kind", { "free camera" });
+
+	// The detached buttons stay without the menu, and their keys work in the game.
+	const float* const old_turn = game_turns_by;
+	float turn[2] = {};
+	usercmd_t cmd = {};
+	const auto point = [&](float x, float y) {
+		turn[0] = y * 0.02f * 3;
+		turn[1] = -x * 0.022f * 3;
+		game_turns_by = turn;
+		reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)])(0.01f, &cmd, 1);
+		game_turns_by = old_turn;
+	};
+	key('h');
+	CHECK(game_key == 'h' && !drawn("Fly it"));
+	cvars["bxt_camera_buttons_position"] = "0.5 1";
+	key('h');
+	CHECK(game_key == 0 && cvars["bxt_camera"] == "0" && drawn("Show picture") && !drawn("Settings of"));
+	key('h');
+	CHECK(cvars["bxt_camera"] == "1" && drawn("Hide picture"));
+	key('d');
+	CHECK(game_key == 'd');
+	key('y');
+	CHECK(game_key == 'y');
+	// This needs the menu.
+	key('n');
+	CHECK(drawn("Kind of the new camera") && drawn("Attach"));
+	key(K_ESCAPE);
+	CHECK(!drawn("Kind of the new camera") && drawn("Attach"));
+
+	// With a key for the pointer, the game has the mouse and the keys until the player holds it.
+	const int POINTER = K_MOUSE1 + 2;
+	const auto turns_player = [&] {
+		const float yaw = fake.angles[1];
+		point(100, 0);
+		return std::exchange(fake.angles[1], yaw) != yaw;
+	};
+	cvars["bxt_camera_menu_keys"] = "pointer=MOUSE3";
+	key('h');
+	CHECK(game_key == 'h' && cvars["bxt_camera"] == "1");
+	key(K_MOUSE1);
+	CHECK(game_key == K_MOUSE1 && turns_player());
+	key(POINTER, 1);
+	CHECK(game_key == 0);
+	key('h');
+	CHECK(game_key == 0 && cvars["bxt_camera"] == "0");
+	key('h');
+	for (const int walks : { 'w', 'd' }) {
+		key(walks);
+		CHECK(game_key == walks);
+	}
+	const float yaw = fake.angles[1];
+	point(-10, 0);
+	CHECK(fake.angles[1] == yaw && cmd.viewangles[1] == yaw);
+	// To the right end of the lowest row, where the button for the HUD is.
+	point(-2000, 2000);
+	point(2000, 0);
+	point(-60, -20);
+	key(K_MOUSE1);
+	CHECK(game_key == 0 && cvars["bxt_camera_hide_hud"] == "1" && !drawn("Fly it"));
+	// The mouse is for the game again while they can't be seen, but the key brings them back.
+	CHECK(turns_player());
+	key('u');
+	CHECK(cvars["bxt_camera_hide_hud"] == "0" && drawn("Fly it"));
+	key(POINTER, 0);
+	CHECK(turns_player());
+
+	// The same while the menu is open.
+	cvars["bxt_camera_buttons_position"] = "";
+	Command("bxt_camera_menu");
+	key('h');
+	CHECK(game_key == 'h' && cvars["bxt_camera"] == "1" && drawn("Settings of") && drawn("Hold MOUSE3 to use the menu.") && turns_player());
+	for (const int other : { K_MOUSE1, K_ESCAPE, K_DOWNARROW, K_MWHEELUP }) {
+		key(other);
+		CHECK(game_key == other && drawn("Settings of"));
+	}
+	key(POINTER, 1);
+	CHECK(game_key == 0 && !drawn("Hold MOUSE3 to use the menu.") && !turns_player());
+	key('h');
+	CHECK(game_key == 0 && cvars["bxt_camera"] == "0");
+	key('h');
+	key(K_DOWNARROW);
+	CHECK(game_key == 0);
+	// These aren't on a button, or the player walks with them.
+	for (const int other : { 'y', 'w', 'd' }) {
+		key(other);
+		CHECK(game_key == other);
+	}
+	// Flying doesn't need to close it, and works while the pointer is there.
+	key('f');
+	CHECK(drawn("Settings of") && drawn("Stop flying") && drawn("Controlling the camera"));
+	const auto flown = [&] {
+		const float before = drawn_origins.at(1);
+		keys.forwardmove = 400;
+		for (int i = 0; i < 20; ++i)
+			point(0, 0);
+		keys.forwardmove = 0;
+		drawn_origins.clear();
+		DrawFrame();
+		return cmd.forwardmove == 0 && std::abs(drawn_origins.at(1) - before) > 1;
+	};
+	drawn_origins.clear();
+	DrawFrame();
+	CHECK(flown());
+	key(POINTER, 0);
+	CHECK(flown());
+	key(POINTER, 1);
+	key('f');
+	CHECK(!drawn("Controlling the camera") && drawn("Fly it"));
+	// A name can have every letter, also after letting go of the key.
+	key('r');
+	key(POINTER, 0);
+	for (int i = 0; i < 40; ++i)
+		key(K_BACKSPACE);
+	key('w');
+	key('h');
+	CHECK(game_key == 0 && drawn("wh_"));
+	key(K_ENTER);
+	CHECK(drawn("Settings of \"wh\""));
+	key('h');
+	CHECK(game_key == 'h');
+	// Opening the console doesn't close it, and loading a map doesn't either.
+	console_open = true;
+	key('p');
+	CHECK(drawn("Settings of"));
+	console_open = false;
+	Detour<void __cdecl()>("client:HUD_VidInit")();
+	key('y');
+	CHECK(drawn("Settings of"));
+	key(POINTER, 1);
+	key(K_ESCAPE);
+	key(POINTER, 0);
+	CHECK(!drawn("Settings of"));
+
+	cvars["bxt_camera_menu_keys"] = "";
+	key('h');
+	CHECK(game_key == 'h' && !drawn("Fly it"));
+	RemoveCameras();
+	std::filesystem::remove(file);
+}
+
+// How the plugin starts ffmpeg. camera_video.cpp makes videos with it.
+static void TestFfmpeg()
+{
+	using Kind = VideoFormat::Encoder;
+	CHECK(FfmpegEncoders(Kind::AUTO).size() == 4 && FfmpegEncoders(Kind::GPU).size() == 3);
+	CHECK(FfmpegEncoders(Kind::NVENC).size() == 1 && FfmpegEncoders(Kind::CPU).size() == 1);
+
+	VideoFormat format;
+	format.width = 640;
+	format.height = 360;
+	const auto text = [&](Kind kind) {
+		std::string all;
+		for (const auto& one : FfmpegArguments(format, FfmpegEncoders(kind)[0], "a b.mp4"))
+			all += one + "|";
+		return all;
+	};
+	const auto has = [&](Kind kind, const char* part) { return text(kind).find(part) != std::string::npos; };
+	CHECK(has(Kind::AUTO, "|-c:v|h264_nvenc|") && has(Kind::AUTO, "|-b:v|20000000|") && !has(Kind::AUTO, "aac") && has(Kind::AUTO, "|-y|a b.mp4|"));
+	format.sound_rate = 44100;
+	format.h265 = true;
+	format.quality = 100;
+	CHECK(has(Kind::NVENC, "|-c:v|hevc_nvenc|") && has(Kind::NVENC, "|-cq|12|") && has(Kind::NVENC, "|aac|") && has(Kind::NVENC, "|hvc1|"));
+	CHECK(has(Kind::CPU, "|-c:v|libx265|") && has(Kind::CPU, "|-crf|12|"));
+
+	// The size of everything after its number and size, which is only unknown for the whole video.
+	const auto start = VideoStart(format);
+	CHECK(start.size() > 100 && start[0] == 0x1A && start[1] == 0x45);
+	const auto part = VideoPart(VideoTrack::SOUND, 1.5, 1000);
+	const auto size = [&](size_t at) { return part[at + 6] << 8 | part[at + 7]; };
+	CHECK(part[4] == 1 && size(4) == static_cast<int>(part.size() - 12 + 1000));
+	CHECK(part[12] == 0xE7 && part[29] == 0xA3 && size(30) == 1004 && part[38] == 0x82);
+
+	CHECK(FfmpegError("[h264_nvenc @ 000001] [x @ 2] Too old.\r\n\r\n[a @ 3] Too old\nUpdate it.\nMore\n") == "Too old, Update it");
+	CHECK(FfmpegError("") == "" && FfmpegError("[") == "[");
 }
 
 int main(int, char** argv)
 {
+	TestFfmpeg();
 	TestCameraViews();
+	TestDemoEverything();
 	TestPlugin();
 	TestZoom();
 	TestControl();
+	TestCameras();
+	TestFollow();
+	TestDemo();
+	TestClockFinder();
+	TestTimes();
+	TestPlayback();
+	TestLists();
+	TestMenu();
+	TestVideo();
+	TestSound();
+	TestGameSounds();
+	TestRecording(std::filesystem::absolute(argv[0]).parent_path());
+	TestAuto();
+	TestPathPoints();
+	TestPath(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
+	TestDemoPath();
 	TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
+	TestBelongs(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
+	TestKinds(std::filesystem::absolute(argv[0]).parent_path() / "kinds.txt");
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;
 }
