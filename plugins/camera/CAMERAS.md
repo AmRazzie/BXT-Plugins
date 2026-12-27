@@ -128,8 +128,8 @@ Every camera has its own values of the next ones, and they are saved with it. Th
 | --- | --- | --- | --- |
 | `bxt_camera_auto_when` | `0` | When the next camera comes after this one: `0` never, `1` after some seconds, `2` some seconds after it first sees you, `3` when it doesn't see you. | `bxt_camera_default_auto_when` |
 | `bxt_camera_auto_seconds` | `5` | How many seconds that is with `1` and `2`. | `bxt_camera_default_auto_seconds` |
-| `bxt_camera_auto_lost` | `1` | With `3`, how many seconds you have to be out of its view. | `bxt_camera_default_auto_lost` |
-| `bxt_camera_auto_shortest` | `2` | How many seconds it stays at least before the next one comes. | `bxt_camera_default_auto_shortest` |
+| `bxt_camera_auto_wait` | `10` | With `2`, how many seconds it waits for you at most. If it didn't see you by then, the nearest camera that sees you comes, or else the next one. With `0` it waits forever. | `bxt_camera_default_auto_wait` |
+| `bxt_camera_auto_lost` | `1` | With `3`, how many seconds you have to be out of its view. A camera that moves behind you stays at least that long. | `bxt_camera_default_auto_lost` |
 | `bxt_camera_auto_random` | `0` | `1` selects any other camera after this one, instead of the next one in the list. | `bxt_camera_default_auto_random` |
 | `bxt_camera_auto_use` | `1` | `0` skips this camera. You can still select it yourself. | |
 | `bxt_camera_select_time` | `0` | How many seconds the view takes to go to this camera when it gets selected, up to `60`. With `0` it jumps there right away. | `bxt_camera_default_select_time` |
@@ -212,12 +212,14 @@ The plugin can select the next camera for you, while you play, while a demo play
 | --- | --- |
 | `0` Never | This camera stays until you select another one. |
 | `1` After some seconds | After `bxt_camera_auto_seconds`. |
-| `2` After it first sees you | The same, but the time starts when the camera sees you for the first time. Until then it waits for you. |
+| `2` After it first sees you | The same, but the time starts when the camera sees you for the first time. Until then it waits for you, but not longer than `bxt_camera_auto_wait`. |
 | `3` When it doesn't see you | When you were out of the camera's view for `bxt_camera_auto_lost` seconds. Then it's the nearest camera that sees you, like on TV. If none does, it's one that moves behind you, and otherwise the camera stays. |
 
 In a demo, you can also choose the exact [moments](#at-moments-of-a-demo).
 
 - When a demo starts, or starts again because you went back to an earlier place, the first camera in the list gets selected, so it looks the same every time. This only happens if one of the cameras switches by itself or has a moment. While you have the menu open on the tab for cameras, it only happens at the start of the demo.
+- If it stops at one camera, that one is probably set to **Never**, which is the default for new cameras. `bxt_camera_status` tells what the selected camera waits for.
+- The page only shows the settings that the selected camera uses. Below the buttons is what the setting under the pointer does.
 - **Use for all cameras** on the page gives the settings of the selected camera to the other ones. **Use defaults** and **Make default** are only for the settings of this page while it's open.
 - A camera sees you if you are in its picture and there's no wall in between. A camera that looks at you turns to you, so only walls count.
 - `bxt_camera_select_time` is for a smooth move to the next camera instead of a cut.

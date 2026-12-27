@@ -38,6 +38,7 @@ namespace camera
 		// For the list of demos, instead of the value.
 		std::vector<std::string> columns;
 		enum class Folder { NO, CLOSED, OPEN } folder = Folder::NO;
+		std::string help; // Shown below the buttons if there's no message.
 	};
 
 	// How far the demo is that plays now, in seconds.
@@ -230,6 +231,7 @@ namespace camera
 		int row_height = 1;
 		int screen_width = 0, screen_height = 0;
 		float mouse_x = -1, mouse_y = -1;
+		bool points = false; // The mouse was used after the last key.
 	};
 
 	// The game's own function for this can't draw dark colors.

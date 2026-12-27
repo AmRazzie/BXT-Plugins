@@ -54,6 +54,7 @@ namespace camera
 					setting.slider = row.values.empty();
 					setting.columns = row.columns;
 					setting.folder = row.folder;
+					setting.help = row.help;
 					if (setting.slider) {
 						setting.value = api->cvar_float(plugin, row.cvar);
 						setting.text = NumberText(setting.value);

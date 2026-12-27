@@ -155,7 +155,7 @@ namespace camera
 				+ ", keys from the game: " + (ever_got_key ? "yes" : "no")
 				+ ", ground: " + std::to_string(player_ground.value) + " of " + std::to_string(player_ground.least) + " to "
 				+ std::to_string(player_ground.most) + ", feet: " + NumberText(player_feet)
-				+ "\n" + CrosshairStatus());
+				+ "\n" + CrosshairStatus() + "\nSwitching: " + auto_switch::Status());
 		}
 
 		std::vector<Command> Commands()
@@ -210,13 +210,13 @@ namespace camera
 				&& cvar(cvars.auto_use, "bxt_camera_auto_use", "1")
 				&& cvar(cvars.auto_when, "bxt_camera_auto_when", "0")
 				&& cvar(cvars.auto_seconds, "bxt_camera_auto_seconds", "5")
+				&& cvar(cvars.auto_wait, "bxt_camera_auto_wait", "10")
 				&& cvar(cvars.auto_lost, "bxt_camera_auto_lost", "1")
-				&& cvar(cvars.auto_shortest, "bxt_camera_auto_shortest", "2")
 				&& cvar(cvars.auto_random, "bxt_camera_auto_random", "0")
 				&& cvar(cvars.default_auto_when, "bxt_camera_default_auto_when", "0")
 				&& cvar(cvars.default_auto_seconds, "bxt_camera_default_auto_seconds", "5")
+				&& cvar(cvars.default_auto_wait, "bxt_camera_default_auto_wait", "10")
 				&& cvar(cvars.default_auto_lost, "bxt_camera_default_auto_lost", "1")
-				&& cvar(cvars.default_auto_shortest, "bxt_camera_default_auto_shortest", "2")
 				&& cvar(cvars.default_auto_random, "bxt_camera_default_auto_random", "0")
 				&& cvar(cvars.default_select_time, "bxt_camera_default_select_time", "0")
 				&& cvar(cvars.default_belongs, "bxt_camera_default_belongs_to", "map")

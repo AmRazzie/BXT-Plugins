@@ -22,6 +22,7 @@ namespace camera
 		std::vector<std::string> columns = {};
 		Setting::Folder folder = Setting::Folder::NO;
 		std::function<std::string()> play_folder = {};
+		std::string help = {}; // What it does, while the mouse is over it or it's selected.
 	};
 
 	// Returns what the command prints.

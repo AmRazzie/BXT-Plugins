@@ -159,33 +159,69 @@ namespace camera
 			std::vector<Row> Auto() override
 			{
 				using namespace auto_switch;
+				std::vector<Row> rows;
+				const auto add = [&](Row row, const std::string& help) {
+					row.help = help;
+					rows.push_back(row);
+				};
 				auto on = Switch("All cameras", cvars.auto_on, "Stay until you choose", "Switch by themselves");
 				on.value = On();
-				std::vector<Row> rows = { on };
+				add(on, "Turns switching on or off for every camera, also the moments of demos.");
 				const auto placed = Selected();
 				if (!placed)
 					return rows;
-				const auto add = [&](const Row& row) { rows.push_back(row); };
+				const auto when = static_cast<When>(placed->settings.auto_when);
 				add({ "The next one comes", cvars.auto_when, 0, 0, 1, { "Never", "After some seconds", "After it first sees you", "When it doesn't see you" },
-					static_cast<int>(placed->settings.auto_when), [](int value) {
+					static_cast<int>(when), [](int value) {
 						SetNumber(cvars.auto_when, static_cast<float>(value));
 						UpdateSettings();
-						return std::string(value ? "This starts when you close the menu." : "");
-					} });
-				add({ "Seconds", cvars.auto_seconds, 0.5f, 60, 0.5f });
-				add({ "Seconds out of view", cvars.auto_lost, 0, 10, 0.25f });
-				add({ "Shortest time", cvars.auto_shortest, 0, 30, 0.5f });
-				add(Switch("The next one is", cvars.auto_random, "Next in the list", "Any other one"));
-				add(Switch("Other cameras", cvars.auto_use, "Skip this one", "Can switch to this"));
-				add({ "Glide seconds", cvars.select_time, 0, 10, 0.25f });
-				add({ "These settings", nullptr, 0, 0, 1, { "Use for all cameras" }, 0, [](int) { return RunCommand(CopyCommand); } });
+						return std::string();
+					} }, WhenHelp(*placed));
+				// Only the ones that this camera uses.
+				if (when == When::TIME)
+					add({ "Seconds", cvars.auto_seconds, 0.5f, 60, 0.5f }, "How long this camera stays.");
+				if (when == When::SEEN) {
+					add({ "Seconds", cvars.auto_seconds, 0.5f, 60, 0.5f }, "How long this camera stays after you first come into its view.");
+					add({ "Longest wait", cvars.auto_wait, 0, 60, 0.5f },
+						"If it doesn't see you for so many seconds, a camera that sees you comes, or the next one. With 0 it waits forever.");
+				}
+				if (when == When::VIEW)
+					add({ "Seconds out of view", cvars.auto_lost, 0, 10, 0.25f }, "How long you have to be out of its view. One that moves behind you stays at least that long.");
+				if (when != When::NEVER)
+					add(Switch("The next one is", cvars.auto_random, "Next in the list", "Any other one"),
+						when == When::VIEW ? "\"Next in the list\" is the nearest camera that sees you here, and \"Any other one\" is any camera that does."
+							: "Which camera comes after this one.");
+				add(Switch("Other cameras", cvars.auto_use, "Skip this one", "Can switch to this"),
+					"Whether this camera can come after another one. You can always select it yourself.");
+				add({ "Glide seconds", cvars.select_time, 0, 10, 0.25f }, "How long the view takes to move to this camera. With 0 it's a cut.");
+				add({ "These settings", nullptr, 0, 0, 1, { "Use for all cameras" }, 0, [](int) { return RunCommand(CopyCommand); } },
+					"Copies the settings for switching to all other cameras on this map, but not whether they are skipped.");
 				for (const auto moment : placed->moments)
 					add({ "At " + MomentText(moment), nullptr, 0, 0, 1, { "Remove this moment" }, 0, [moment](int) {
 						if (const auto placed = Selected())
 							RemoveMoment(*placed, moment, 0);
 						return std::string();
-					} });
+					} }, "At this time of a demo, this camera gets selected.");
 				return rows;
+			}
+
+			static std::string WhenHelp(const PlacedCamera& camera)
+			{
+				using auto_switch::When;
+				static const char* const HELP[] = {
+					"Stays until you choose another camera, or until a moment of the demo.",
+					"The time starts when this camera gets selected.",
+					"The time starts when you first come into its view.",
+					"Changes when you leave its view, to the nearest camera that sees you.",
+				};
+				const std::string text = HELP[static_cast<int>(camera.settings.auto_when)];
+				if (static_cast<When>(camera.settings.auto_when) == When::NEVER)
+					return text;
+				// New cameras never switch, so it's easy to miss.
+				for (const auto& other : cameras[Map()].All())
+					if (other.settings.auto_use != 0 && static_cast<When>(other.settings.auto_when) == When::NEVER)
+						return text + " It stops at \"" + other.name + "\", which is set to \"Never\".";
+				return text + " This starts when you close the menu.";
 			}
 
 			// The ones for following or for switching.

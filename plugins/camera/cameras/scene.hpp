@@ -156,6 +156,8 @@ namespace camera
 		void DemoStarted();
 		// In every frame, also on maps without cameras. Then the first camera of every map is selected.
 		void CheckStart();
+		// What it waits for, for bxt_camera_status.
+		std::string Status();
 		// Gives the settings of the selected camera to the other ones of the map.
 		void BXT_CALL CopyCommand(bxt_plugin*, int, const char* const*, void*);
 

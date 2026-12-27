@@ -2684,9 +2684,26 @@ static void TestAuto()
 
 	// The time starts when it sees the player, which only a and c do.
 	Command("bxt_camera_select", { "b" });
+	cvars["bxt_camera_auto_wait"] = "0";
 	all("2");
-	wait(10);
+	wait(20);
 	CHECK(name() == "b");
+	fake.console.clear();
+	Command("bxt_camera_status");
+	CHECK(Printed("Switching: \"b\" didn't see you yet"));
+	// It doesn't wait forever, and the nearest one that sees the player comes instead of the next one, which is c.
+	cvars["bxt_camera_auto_use"] = "1";
+	cvars["bxt_camera_auto_wait"] = "4";
+	DrawFrame();
+	Command("bxt_camera_select", { "a" });
+	Command("bxt_camera_select", { "b" });
+	wait(3.5);
+	CHECK(name() == "b");
+	wait(1);
+	CHECK(name() == "a");
+	Command("bxt_camera_select", { "b" });
+	DrawFrame();
+	cvars["bxt_camera_auto_wait"] = "0";
 	Command("bxt_camera_set", { "-300", "0", "0", "0", "0" });
 	wait(2);
 	Command("bxt_camera_set", { "-300", "0", "0", "0", "180" });
@@ -2697,7 +2714,6 @@ static void TestAuto()
 
 	// Only when the player is out of its view, and then the nearest one that sees them.
 	cvars["bxt_camera_auto_lost"] = "1";
-	cvars["bxt_camera_auto_shortest"] = "2";
 	all("3");
 	wait(20);
 	CHECK(name() == "a");
@@ -2705,7 +2721,7 @@ static void TestAuto()
 	DrawFrame();
 	cvars["bxt_camera_auto_use"] = "1";
 	Command("bxt_camera_select", { "b" });
-	wait(1.5);
+	wait(0.5);
 	CHECK(name() == "b");
 	wait(1);
 	CHECK(name() == "c");
@@ -2718,7 +2734,7 @@ static void TestAuto()
 	all("3");
 	Command("bxt_camera_select", { "c" });
 	Command("bxt_camera_select", { "behind" });
-	wait(1.5);
+	wait(0.5);
 	CHECK(name() == "behind");
 	wait(1);
 	CHECK(name() == "c");
@@ -2796,7 +2812,9 @@ static void TestAuto()
 	CHECK(cvars["bxt_camera_auto"] == "1");
 	key(K_DOWNARROW);
 	key(K_RIGHTARROW);
-	CHECK(cvars["bxt_camera_auto_when"] == "1" && drawn("This starts when you close the menu."));
+	CHECK(cvars["bxt_camera_auto_when"] == "1" && drawn("The time starts when this camera gets selected."));
+	CHECK(drawn("It stops at \"b\""));
+	CHECK(drawn("Seconds") && !drawn("Longest wait"));
 	// The buttons for the defaults are only for these settings here.
 	cvars["bxt_camera_follow_distance"] = "222";
 	key('m');
