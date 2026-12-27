@@ -33,6 +33,7 @@ namespace debugger
 		char time[32] = {};
 		const char* about = ""; // The version of the game and the plugins.
 		const char* lines = ""; // The last lines of the console.
+		const char* commands = "bxt_plugins_"; // How the commands of the plugin system start.
 	};
 
 	// The place that most likely has the mistake, or null.
@@ -55,5 +56,6 @@ namespace debugger
 	// Remembers where a plugin was, for when the game still calls it later.
 	void PluginUnloads(const std::filesystem::path& library, const std::string& name);
 	void SetAbout(const std::string& about);
+	void SetCommands(const std::string& start);
 	void AddConsoleLine(const std::string& line);
 }

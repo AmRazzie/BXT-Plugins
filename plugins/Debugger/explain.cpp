@@ -10,6 +10,8 @@ namespace debugger
 {
 	namespace
 	{
+		std::string commands = NEW_COMMANDS;
+
 		bool Has(const std::string& text, const char* part)
 		{
 			return text.find(part) != std::string::npos;
@@ -289,7 +291,7 @@ namespace debugger
 				e.why = "The name of its folder has a space or another character that isn't allowed.";
 				e.fix = "Rename the folder. It can have the letters a to z, digits, - and _.";
 			} else if (Has(error, "use this name for all plugins")) {
-				e.why = "Its folder is called \"all\", and bxt_plugin_load all means every plugin.";
+				e.why = "Its folder is called \"all\", and " + Command("load all") + " means every plugin.";
 				e.fix = "Rename the folder.";
 			} else if (Has(error, "only differs in upper and lower case")) {
 				e.why = "Two folders have the same name.";
@@ -306,8 +308,8 @@ namespace debugger
 				e.what = "The plugins " + Quoted(plugin) + " and " + Quoted(other) + " can't be loaded together.";
 				e.why = "Both add " + name + ", and a command or variable can only belong to one plugin. One of them may be an older "
 					"plugin that is now included in the other.";
-				e.fix = "Keep the one you want, and turn off the other with bxt_plugin_unload " + plugin + " or bxt_plugin_unload " + other
-					+ ". Then load the first one with bxt_plugin_load.";
+				e.fix = "Keep the one you want, and turn off the other with " + Command("unload ") + plugin + " or " + Command("unload ") + other
+					+ ". Then load the first one with " + Command("load") + ".";
 				return true;
 			}
 			if (Has(error, "the game or Bunnymod XT already uses this name")) {
@@ -335,6 +337,24 @@ namespace debugger
 			const auto start = text.find_first_not_of(" \t");
 			return start == std::string::npos ? "" : text.substr(start, text.find_first_of(" \t;\r\n", start) - start);
 		}
+	}
+
+	std::string FindCommands(const std::filesystem::path& library)
+	{
+		std::string contents;
+		const bool old = ReadWhole(library, contents) && Has(contents, (std::string(OLD_COMMANDS) + "load").c_str())
+			&& !Has(contents, (std::string(NEW_COMMANDS) + "load").c_str());
+		return old ? OLD_COMMANDS : NEW_COMMANDS;
+	}
+
+	void UseCommands(const std::string& start)
+	{
+		commands = start;
+	}
+
+	std::string Command(const std::string& name)
+	{
+		return commands + name;
 	}
 
 	std::string Explanation::Text() const
@@ -462,7 +482,7 @@ namespace debugger
 			const auto plugin = folder.FindName(command);
 			e.what = "The command " + command + " did nothing.";
 			e.why = plugin.empty() ? "It belongs to a plugin that isn't loaded anymore." : "It belongs to the plugin " + Quoted(plugin) + ", which isn't loaded.";
-			e.fix = plugin.empty() ? "Run bxt_debug to see your plugins." : "Load it with bxt_plugin_load " + plugin + ". If it doesn't load, run bxt_debug.";
+			e.fix = plugin.empty() ? "Run bxt_debug to see your plugins." : "Load it with " + Command("load ") + plugin + ". If it doesn't load, run bxt_debug.";
 			e.plugin = plugin;
 			return e;
 		}
@@ -472,6 +492,19 @@ namespace debugger
 			// Other names are typing mistakes or belong to mods, and the game's own message is enough for them.
 			const auto lower = Lower(command);
 			const bool bxt = StartsWith(lower, "bxt_") || StartsWith(lower, "_bxt_") || StartsWith(lower, "+bxt_") || StartsWith(lower, "-bxt_");
+
+			for (const char* const name : { "load", "unload", "reset", "list" }) {
+				const auto now = Command(name);
+				if (lower == now || (lower != NEW_COMMANDS + std::string(name) && lower != OLD_COMMANDS + std::string(name)))
+					continue;
+				e.what = "Your Bunnymod XT doesn't have the command " + command + ".";
+				e.why = commands == NEW_COMMANDS ? "It was renamed. All commands for plugins start with bxt_plugins_ now."
+					: "It's the name in newer versions, and your BunnymodXT-Plugin.dll is older.";
+				e.fix = "Use " + now + " instead" + (commands == NEW_COMMANDS ? ", also in your configs and key binds."
+					: ", or download the newest BunnymodXT-Plugin.dll.");
+				return e;
+			}
+
 			const auto plugin = command.size() > 3 ? folder.FindName(command) : "";
 			if (!bxt && plugin.empty())
 				return std::nullopt;
@@ -483,7 +516,7 @@ namespace debugger
 				e.fix = "Check the spelling, and your autoexec.cfg if you didn't type it yourself.";
 			} else {
 				e.why = "It's in the files of the plugin " + Quoted(plugin) + ", which isn't loaded or doesn't use this name anymore.";
-				e.fix = "Run bxt_debug to see if the plugin has a problem, or load it with bxt_plugin_load " + plugin
+				e.fix = "Run bxt_debug to see if the plugin has a problem, or load it with " + Command("load ") + plugin
 					+ ". If this happens only when the game starts, a config runs the command before the plugins are loaded.";
 			}
 			return e;
@@ -494,8 +527,8 @@ namespace debugger
 			const auto similar = folder.Similar(plugin);
 			e.what = "There's no plugin called " + Quoted(plugin) + ".";
 			e.why = "The name has to be the same as the plugin's folder in bxt_plugins.";
-			e.fix = similar.empty() ? "Run bxt_plugin_list to see your plugins. A zip file has to be extracted first."
-				: "Did you mean " + similar + "? bxt_plugin_list shows all of them.";
+			e.fix = similar.empty() ? "Run " + Command("list") + " to see your plugins. A zip file has to be extracted first."
+				: "Did you mean " + similar + "? " + Command("list") + " shows all of them.";
 			return e;
 		}
 
@@ -510,7 +543,7 @@ namespace debugger
 			e.plugin = Between(line, "settings of ", ", so");
 			e.what = "The settings of the plugin " + Quoted(e.plugin) + " are damaged.";
 			e.why = "Its settings.json isn't valid. This can happen when the game crashes while saving, or after editing the file.";
-			e.fix = "Correct the file, or run bxt_plugin_reset " + e.plugin + " to start with the default settings.";
+			e.fix = "Correct the file, or run " + Command("reset ") + e.plugin + " to start with the default settings.";
 			return e;
 		}
 
@@ -542,15 +575,16 @@ namespace debugger
 		if (type == std::string::npos)
 			return std::nullopt;
 
-		Listed listed{ line.substr(2, type - 2), "", Listed::NOT_LOADED, "" };
+		Listed listed{ line.substr(2, type - 2), "", Listed::NOT_LOADED, "", false };
 		const auto state = line.substr(type + 11);
 		if (state == "loaded") {
 			listed.state = Listed::LOADED;
-		} else if (StartsWith(state, "unloaded, ")) {
-			listed.state = Listed::UNLOADED;
+		} else if (state == "will be loaded in a moment") {
+			listed.state = Listed::SOON;
 		} else if (StartsWith(state, "can't be loaded, ") || StartsWith(state, "error, ")) {
 			listed.state = Listed::FAILED;
 			listed.error = Between(state, ", ");
+			listed.unusable = StartsWith(state, "can't");
 		}
 		// Only a name that isn't allowed can have spaces, and then there's nothing after it.
 		if (!Has(listed.error, "folder name can only have")) {

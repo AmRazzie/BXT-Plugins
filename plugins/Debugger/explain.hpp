@@ -22,6 +22,15 @@ namespace debugger
 		std::string Text() const;
 	};
 
+	// Bunnymod XT's own commands for plugins were called "bxt_plugin_load" and so on before they became "bxt_plugins_load".
+	constexpr char NEW_COMMANDS[] = "bxt_plugins_", OLD_COMMANDS[] = "bxt_plugin_";
+	// Finds out which names a BunnymodXT-Plugin.dll has. They are new if it can't be read.
+	std::string FindCommands(const std::filesystem::path& library);
+	// Which of the names the explanations use.
+	void UseCommands(const std::string& start);
+	// The full name of a command, such as "load".
+	std::string Command(const std::string& name);
+
 	// Returns nothing if the line isn't an error, or if it's already clear.
 	std::optional<Explanation> Explain(const std::string& line, const PluginFolder& folder);
 
@@ -34,12 +43,14 @@ namespace debugger
 	// For a command that a demo has run. Returns nothing if it doesn't change how the game is controlled.
 	std::optional<Explanation> ExplainDemoCommand(const std::string& command);
 
-	// A line of bxt_plugin_list.
+	// A line of the list of plugins.
 	struct Listed
 	{
 		std::string name, version;
-		enum { LOADED, UNLOADED, NOT_LOADED, FAILED } state;
+		enum { LOADED, SOON, NOT_LOADED, FAILED } state;
 		std::string error;
+		// Whether the error is in its files, so that the plugin system didn't try to load it.
+		bool unusable = false;
 	};
 	std::optional<Listed> ReadListLine(const std::string& line);
 }

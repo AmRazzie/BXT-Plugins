@@ -1,7 +1,7 @@
 // Reads what is printed to the console, explains the errors in it, and checks the plugins when it's asked to.
 //
 // The name of the folder starts with an upper case letter, so that it's loaded before the others and sees their errors
-// and crashes. What was printed before it was loaded is still found with bxt_plugin_list.
+// and crashes. What was printed before it was loaded is still found in the list of plugins.
 
 #include <algorithm>
 #include <cstdlib>
@@ -60,7 +60,7 @@ namespace
 	std::set<std::string> all_missing_features;
 	bool inside_demo;
 
-	// The list of plugins, which bxt_plugin_list prints.
+	// The list of plugins, which bxt_plugins_list prints.
 	enum class For { START, CHECK, REPORT };
 	For list_for = For::START;
 	bool reading_list;
@@ -193,7 +193,7 @@ namespace
 	{
 		std::string text = "Version of the game: " + BuildNumber() + "\nVersion of the plugin system: " + std::to_string(api->version) + "\nPlugins:\n";
 		for (const auto& listed : list) {
-			static const char* const states[] = { "loaded", "turned off by the player", "not loaded", "error: " };
+			static const char* const states[] = { "loaded", "loaded in a moment", "not loaded", "error: " };
 			text += "  " + listed.name + (listed.version.empty() ? "" : " " + listed.version) + ", " + states[listed.state] + listed.error + '\n';
 		}
 		return text;
@@ -216,15 +216,16 @@ namespace
 	void AskForList(For reason)
 	{
 		list_for = reason;
-		api->run(plugin, "_bxt_debug_list 1;bxt_plugin_list;_bxt_debug_list 0");
+		api->run(plugin, ("_bxt_debug_list 1;" + Command("list") + ";_bxt_debug_list 0").c_str());
 	}
 
-	std::vector<Explanation> Problems()
+	// Plugins with unusable files can be ones that the player never tried to load, so they are only in the checks.
+	std::vector<Explanation> Problems(bool with_unusable)
 	{
 		std::vector<Explanation> problems;
 		for (const auto& listed : list) {
 			// Conflicts have their own explanation.
-			if (listed.state != Listed::FAILED || std::any_of(conflicts.begin(), conflicts.end(), [&](const auto& conflict) {
+			if (listed.state != Listed::FAILED || (listed.unusable && !with_unusable) || std::any_of(conflicts.begin(), conflicts.end(), [&](const auto& conflict) {
 					return conflict.plugin == listed.name;
 				}))
 				continue;
@@ -277,22 +278,22 @@ namespace
 	{
 		std::string text = "Version of the game: " + BuildNumber() + ". Version of the plugin system: " + std::to_string(api->version) + ".\n";
 
-		std::string loaded, off, waiting_plugins;
+		std::string loaded, soon, not_loaded;
 		for (const auto& listed : list) {
-			auto& names = listed.state == Listed::LOADED ? loaded : listed.state == Listed::UNLOADED ? off : waiting_plugins;
+			auto& names = listed.state == Listed::LOADED ? loaded : listed.state == Listed::SOON ? soon : not_loaded;
 			if (listed.state != Listed::FAILED)
 				names += (names.empty() ? "" : ", ") + listed.name + (listed.version.empty() ? "" : " " + listed.version);
 		}
 		if (list.empty())
-			text += "The list of plugins couldn't be read. bxt_plugin_list shows it.\n";
+			text += "The list of plugins couldn't be read. " + Command("list") + " shows it.\n";
 		if (!loaded.empty())
 			text += "Working: " + loaded + '\n';
-		if (!off.empty())
-			text += "You turned these off: " + off + '\n';
-		if (!waiting_plugins.empty())
-			text += "Not loaded yet: " + waiting_plugins + '\n';
+		if (!soon.empty())
+			text += "Loaded in a moment: " + soon + '\n';
+		if (!not_loaded.empty())
+			text += "Not loaded: " + not_loaded + ". Load one with " + Command("load") + " <name>.\n";
 
-		const auto problems = Problems();
+		const auto problems = Problems(true);
 		for (const auto& problem : problems)
 			text += "\nPROBLEM: " + problem.Text();
 
@@ -318,7 +319,7 @@ namespace
 	{
 		// The ones that aren't already in the check.
 		std::string earlier;
-		const auto problems = Problems();
+		const auto problems = Problems(true);
 		for (const auto& old : history)
 			if (std::none_of(problems.begin(), problems.end(), [&](const auto& problem) { return SameProblem(old, problem); }))
 				earlier += '\n' + old.Text();
@@ -343,7 +344,7 @@ namespace
 		SetAbout(About());
 		if (list_for == For::START) {
 			// Everything that went wrong before this plugin was loaded.
-			for (auto& problem : Problems()) {
+			for (auto& problem : Problems(false)) {
 				const bool known = std::any_of(history.begin(), history.end(), [&](const auto& old) { return SameProblem(old, problem); });
 				if (!known)
 					Explained(std::move(problem), true);
@@ -464,19 +465,20 @@ namespace
 		StopWatching();
 	}
 
-	fs::path Folder()
+	// The file that a function is in.
+	fs::path FileOf(const void* function)
 	{
 		#ifdef _WIN32
 		HMODULE module = nullptr;
 		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-			reinterpret_cast<LPCWSTR>(&Folder), &module);
+			static_cast<LPCWSTR>(function), &module);
 		std::wstring path(32768, L'\0');
 		path.resize(GetModuleFileNameW(module, &path[0], static_cast<DWORD>(path.size())));
-		return fs::path(path).parent_path();
+		return fs::path(path);
 		#else
 		Dl_info info = {};
-		dladdr(reinterpret_cast<void*>(&Folder), &info);
-		return fs::path(info.dli_fname ? info.dli_fname : "").parent_path();
+		dladdr(function, &info);
+		return fs::path(info.dli_fname ? info.dli_fname : "");
 		#endif
 	}
 
@@ -529,7 +531,7 @@ namespace
 		const auto text = "Last time the game crashed while it was starting, and the plugin \"" + name + "\" is the most likely cause.\n\n"
 			"If it crashes again after this message:\n"
 			"1. Start the game again. Plugins may be off then.\n"
-			"2. Type bxt_plugin_unload " + name + " in the console.\n"
+			"2. Type " + Command("unload ") + name + " in the console.\n"
 			"3. Type bxt_plugins_enable 1.\n\n"
 			"If the game doesn't start at all, move the folder \"" + name + "\" out of bxt_plugins.\n\n"
 			"The report is in bxt_plugins\\Debugger\\crashes.";
@@ -548,7 +550,10 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	api = bxt;
 	plugin = self;
 	main_thread = std::this_thread::get_id();
-	own_folder = Folder();
+	own_folder = FileOf(reinterpret_cast<const void*>(&FileOf)).parent_path();
+	const auto commands = FindCommands(FileOf(reinterpret_cast<const void*>(api->print)));
+	UseCommands(commands);
+	SetCommands(commands);
 	plugins = std::make_unique<PluginFolder>(own_folder.parent_path());
 	first_frame = plugins_changed = true;
 	crash_is_new = false;

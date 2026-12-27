@@ -43,7 +43,7 @@ namespace debugger
 		std::atomic<size_t> library_count;
 		Range unloaded[32];
 		std::atomic<size_t> unloaded_count;
-		char about[8192], lines[8192];
+		char about[8192], lines[8192], commands[32] = "bxt_plugins_";
 		std::deque<std::string> last_lines;
 		std::atomic<bool> starting;
 
@@ -233,6 +233,7 @@ namespace debugger
 			crash.starting = starting;
 			crash.about = about;
 			crash.lines = lines;
+			crash.commands = commands;
 			const auto length = WriteCrash(crash, report, sizeof(report));
 
 			// Older versions of Notepad need both characters at the end of a line.
@@ -342,6 +343,11 @@ namespace debugger
 		Copy(about, sizeof(about), text.c_str(), text.size());
 	}
 
+	void SetCommands(const std::string& start)
+	{
+		Copy(commands, sizeof(commands), start.c_str(), start.size());
+	}
+
 	void AddConsoleLine(const std::string& line)
 	{
 		constexpr size_t MOST = 30, LONGEST = 250;
@@ -368,6 +374,7 @@ namespace debugger
 	void SetLibrary(CrashInfo::Place::Owner, const void*, size_t) {}
 	void PluginUnloads(const std::filesystem::path&, const std::string&) {}
 	void SetAbout(const std::string&) {}
+	void SetCommands(const std::string&) {}
 	void AddConsoleLine(const std::string&) {}
 }
 

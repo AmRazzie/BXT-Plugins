@@ -117,7 +117,7 @@ namespace game
 			const auto name = line.substr(0, space);
 			const auto argument = space == std::string::npos ? "" : line.substr(space + 1);
 			const char* const argv[] = { argument.c_str() };
-			if (name == "bxt_plugin_list")
+			if (name == debugger::Command("list"))
 				print_list();
 			else if (commands.count(name))
 				commands[name].first(nullptr, !argument.empty(), argv, commands[name].second);
@@ -303,12 +303,25 @@ static void TestOther(const fs::path& path)
 	CHECK(Has(Explained("Unknown command: +zoomer", folder), "the plugin \"zoomer\""));
 	CHECK(Has(Explained("Unknown command: bxt_zoomer", folder), "Neither your Bunnymod XT nor a plugin"));
 	CHECK(Explained("Unknown command: hello", folder).empty());
-	CHECK(Has(Explained("The plugin with the command bxt_zoomer_in isn't loaded.", folder), "bxt_plugin_load zoomer"));
+	CHECK(Has(Explained("The plugin with the command bxt_zoomer_in isn't loaded.", folder), "bxt_plugins_load zoomer"));
 	CHECK(Has(Explained("There's no plugin zomer in C:\\Half-Life\\bxt_plugins", folder), "Did you mean zoomer?"));
 	CHECK(Has(Explained("Cbuf_AddText: overflow", folder), "harmless"));
 	CHECK(Explained("Loaded plugin zoomer 1.0.", folder).empty());
 	CHECK(Explained("Plugins are off. Turn them on with bxt_plugins_enable 1.", folder).empty());
 	CHECK(Explained("", folder).empty());
+
+	Write(path / "old.dll", std::string("x\0bxt_plugins_enable\0bxt_plugin_load\0", 38));
+	Write(path / "new.dll", std::string("x\0bxt_plugins_enable\0bxt_plugins_load\0", 39));
+	CHECK(FindCommands(path / "old.dll") == OLD_COMMANDS);
+	CHECK(FindCommands(path / "new.dll") == NEW_COMMANDS);
+	CHECK(FindCommands(path / "none.dll") == NEW_COMMANDS);
+	text = Explained("Unknown command: bxt_plugin_unload", folder);
+	CHECK(Has(text, "It was renamed") && Has(text, "Use bxt_plugins_unload instead"));
+	UseCommands(OLD_COMMANDS);
+	text = Explained("Unknown command: bxt_plugins_list", folder);
+	CHECK(Has(text, "is older") && Has(text, "Use bxt_plugin_list instead"));
+	CHECK(Has(Explained("There's no plugin zomer in x", folder), "bxt_plugin_list shows"));
+	UseCommands(NEW_COMMANDS);
 
 	CHECK(MissingFeature("[hw dll] Loading big maps on the fly is not available.") == "Loading big maps on the fly");
 	CHECK(MissingFeature("bxt_novis has no effect.") == "bxt_novis");
@@ -328,7 +341,8 @@ static void TestPlugin()
 {
 	game::print_list = [] {
 		game::print("Plugins are on. Folder: x\n- Debugger 1.0 (native): loaded\n- early (script): error, main.lua:1: stack overflow\n");
-		game::print("- resting (script): unloaded, load it with bxt_plugin_load resting\n");
+		game::print("- resting (script): not loaded, load it with bxt_plugins_load resting\n- soon (native): will be loaded in a moment\n");
+		game::print("- stray (script): can't be loaded, there's no main.lua or plugin.dll in its folder\n");
 	};
 	game::Start();
 	game::Frame();
@@ -336,6 +350,7 @@ static void TestPlugin()
 	CHECK(!Has(game::console, "Plugins are on"));
 	game::Frame();
 	CHECK(Has(game::console, "\"early\" doesn't work"));
+	CHECK(!Has(game::console, "stray")); // Nobody tried to load it.
 
 	// Text can come in pieces, and the explanation comes after everything else.
 	game::console.clear();
@@ -374,7 +389,9 @@ static void TestPlugin()
 	auto text = game::Typed("bxt_debug");
 	CHECK(Has(text, "Version of the game: 6153"));
 	CHECK(Has(text, "Working: Debugger 1.0\n"));
-	CHECK(Has(text, "You turned these off: resting"));
+	CHECK(Has(text, "Not loaded: resting. Load one with bxt_plugins_load <name>."));
+	CHECK(Has(text, "Loaded in a moment: soon\n"));
+	CHECK(Has(text, "PROBLEM: The plugin \"stray\""));
 	CHECK(Has(text, "PROBLEM: The plugin \"early\"") && Has(text, "Error: main.lua:1: stack overflow"));
 	CHECK(!Has(text, "Plugins are on"));
 
@@ -389,6 +406,13 @@ static void TestPlugin()
 	CHECK(Has(report, "PROBLEM: The plugin \"early\"") && Has(report, "\"late\"") && Has(report, "Next line"));
 	CHECK(!Has(report, "secret"));
 	fs::remove("report.txt");
+	game::Send(BXT_EVENT_UNLOAD);
+
+	// With an older Bunnymod XT.
+	game::Start();
+	UseCommands(OLD_COMMANDS);
+	CHECK(Has(game::Typed("bxt_debug"), "Load one with bxt_plugin_load <name>."));
+	UseCommands(NEW_COMMANDS);
 	game::Send(BXT_EVENT_UNLOAD);
 
 	// Without the function for the console the commands still work.
@@ -426,7 +450,7 @@ static void TestCrashText()
 	CHECK(Has(write(), "In the game's engine. No DLL plugin"));
 	add(Place::PLUGIN, "camera");
 	auto text = write();
-	CHECK(Has(text, "the plugin \"camera\" was probably running") && Has(text, "null pointer") && Has(text, "bxt_plugin_unload camera"));
+	CHECK(Has(text, "the plugin \"camera\" was probably running") && Has(text, "null pointer") && Has(text, "bxt_plugins_unload camera"));
 	CHECK(CrashedAtStart(text) == "camera");
 	CHECK(Has(CrashSummary(text), "What to do") && !Has(CrashSummary(text), "For the author"));
 

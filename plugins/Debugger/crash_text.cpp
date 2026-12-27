@@ -142,7 +142,7 @@ namespace debugger
 
 		w.Add("  What to do: ");
 		if (owner == Place::PLUGIN)
-			w.Add("Turn it off with bxt_plugin_unload %s and see if the crash is gone. Then send this file to its author.\n", culprit->name);
+			w.Add("Turn it off with %sunload %s and see if the crash is gone. Then send this file to its author.\n", crash.commands, culprit->name);
 		else if (owner == Place::UNLOADED_PLUGIN)
 			w.Add("Restart the game instead of unloading this plugin while playing, and send this file to its author. It has to undo "
 				"its changes in BXT_EVENT_UNLOAD.\n");
