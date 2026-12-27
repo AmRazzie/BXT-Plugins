@@ -722,6 +722,7 @@ namespace camera
 
 	void Menu::KeyDown(int key, bool shift)
 	{
+		points = key == K_MOUSE1 || key == K_MWHEELUP || key == K_MWHEELDOWN;
 		if (changed_key >= 0) {
 			ChangeKey(key);
 			return;
@@ -813,6 +814,7 @@ namespace camera
 	{
 		if (mouse_x < 0 || (x == 0 && y == 0))
 			return;
+		points = true;
 		mouse_x = std::min(std::max(mouse_x + x, 0.0f), static_cast<float>(screen_width - 1));
 		mouse_y = std::min(std::max(mouse_y + y, 0.0f), static_cast<float>(screen_height - 1));
 		if (dragged >= 0)
@@ -1156,7 +1158,11 @@ namespace camera
 			canvas.Text(left, bottom + line, !message.empty() ? message
 				: naming_kind ? "Enter saves it as a kind, and Esc cancels." : "Enter renames it, and Esc cancels.", GRAY);
 		} else {
-			DrawWrapped(canvas, left, bottom, inside, message, WHITE);
+			// The setting under the pointer, or otherwise the selected one.
+			const auto over = std::find_if(rows.begin(), rows.end(), [&](const Row& row) { return points && row.area.Has(mouse_x, mouse_y); });
+			const int shown = dragged >= 0 ? dragged : over != rows.end() ? over->setting : setting;
+			const bool help = message.empty() && shown < static_cast<int>(settings.size());
+			DrawWrapped(canvas, left, bottom, inside, help ? settings[shown].help : message, help ? GRAY : WHITE);
 		}
 		DrawPointer(canvas);
 	}

@@ -103,8 +103,9 @@ namespace camera
 			{
 				const auto& selected = *list.Selected();
 				if (MovesBehindPlayer(selected)) {
-					// This is only for when no other camera sees the player.
-					SelectSeeing(list);
+					// This is only for when no other camera sees the player, but it also stays for a moment.
+					if (now.selected >= selected.settings.auto_lost)
+						SelectSeeing(list);
 					return;
 				}
 				if (now.lost < selected.settings.auto_lost || SelectSeeing(list))
@@ -193,12 +194,15 @@ namespace camera
 						now.since_seen += passed;
 					now.seen |= sees;
 				}
-				if (now.selected < settings.auto_shortest)
-					return;
-				if (when == When::VIEW)
+				if (when == When::VIEW) {
 					SelectForView(list);
-				else if ((when == When::TIME ? now.selected : now.seen ? now.since_seen : -1) >= settings.auto_seconds && !SelectNext(list))
+				} else if (when == When::SEEN && !now.seen) {
+					// The player may never come here, for example because they were here before.
+					if (settings.auto_wait > 0 && now.selected >= settings.auto_wait && !SelectSeeing(list) && !SelectNext(list))
+						now = {};
+				} else if ((when == When::TIME ? now.selected : now.since_seen) >= settings.auto_seconds && !SelectNext(list)) {
 					now = {};
+				}
 			}
 		}
 
@@ -229,6 +233,31 @@ namespace camera
 			const int steps = std::min(static_cast<int>(passed / STEP) + 1, MOST_STEPS);
 			for (int i = 0; i < steps; ++i)
 				Step(passed / steps);
+		}
+
+		std::string Status()
+		{
+			const auto placed = Selected();
+			if (!placed)
+				return "no camera";
+			if (!On())
+				return "off for all cameras";
+			const auto& settings = placed->settings;
+			const auto name = "\"" + placed->name + "\" ";
+			std::string text;
+			if (Waits())
+				text = "stands still while you fly a camera or change its settings. ";
+			const auto after = [](double time, float whole) { return NumberText(static_cast<float>(time)) + " of " + NumberText(whole) + " seconds"; };
+			switch (static_cast<When>(settings.auto_when)) {
+			case When::NEVER: return text + name + "never switches";
+			case When::TIME: return text + name + "switches after its time, " + after(now.selected, settings.auto_seconds);
+			case When::SEEN:
+				return text + name + (now.seen ? "saw you, " + after(now.since_seen, settings.auto_seconds)
+					: "didn't see you yet, " + after(now.selected, settings.auto_wait));
+			case When::VIEW:
+				return text + name + (now.lost > 0 ? "doesn't see you, " + after(now.lost, settings.auto_lost) : "sees you");
+			}
+			return text;
 		}
 
 		void BXT_CALL CopyCommand(bxt_plugin*, int, const char* const*, void*)
