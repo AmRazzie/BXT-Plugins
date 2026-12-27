@@ -32,3 +32,13 @@ target_link_libraries(presets-tests PRIVATE sdk)
 # The plugin finds the other plugins next to its own folder.
 set_target_properties(presets-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_BINARY_DIR}/presets-game/presets>")
 add_test(NAME presets COMMAND presets-tests)
+
+set(raw_input "${CMAKE_SOURCE_DIR}/plugins/raw-input")
+add_executable(raw-input-tests raw_input.cpp)
+target_include_directories(raw-input-tests PRIVATE ${raw_input})
+target_link_libraries(raw-input-tests PRIVATE sdk)
+if (WIN32)
+	target_sources(raw-input-tests PRIVATE ${raw_input}/plugin.cpp)
+	target_link_libraries(raw-input-tests PRIVATE user32)
+endif()
+add_test(NAME raw-input COMMAND raw-input-tests)
