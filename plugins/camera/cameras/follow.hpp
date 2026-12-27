@@ -29,7 +29,14 @@ namespace camera
 
 		// The next step doesn't start from the last one.
 		void Reset() { started = false; }
-		void Step(Follow::Mode mode, const Target& target, const FollowSettings& settings, double passed, const Trace& trace, Place& place);
+		// With an orbit, the player turns the camera. After that it turns back. The real time also goes on while a demo is paused.
+		void Step(Follow::Mode mode, const Target& target, const FollowSettings& settings, double passed, const Trace& trace, Place& place,
+			const Orbit* orbit = nullptr, double real_passed = 0);
+
+		// From where the camera saw the target in the last step.
+		Orbit Angles() const { return { false, false, static_cast<float>(last_yaw), static_cast<float>(last_tilt) }; }
+		// The direction of the target.
+		double TargetYaw() const { return yaw.second; }
 
 	private:
 		// A value that follows another one smoothly. It isn't late when the other one moves steadily.
@@ -46,6 +53,9 @@ namespace camera
 		bool started = false;
 		Vec3 last;
 		Smooth center[3], yaw;
+		// How far the player turned it away from its own angle, and how much of that is left.
+		double turned_yaw = 0, turned_tilt = 0, turned = 0;
+		double last_yaw = 0, last_tilt = 0;
 		double reach = 1; // How much of the distance is used, because of walls.
 		double ground = 0, floor = 0; // Where the target stood, and the same with smooth steps up.
 		double middle = 0; // Above the floor.

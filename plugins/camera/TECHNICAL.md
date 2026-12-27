@@ -160,6 +160,8 @@ The engine calls `CL_CreateMove` to turn keys and mouse into a command for the s
 3. It moves the camera with the movement from the command.
 4. It removes the movement and the buttons from the command, except for ducking, before the server gets it.
 
+Turning a camera with `bxt_camera_orbit` uses the first two steps for the angle of the camera around its target. The command keeps its movement and buttons. If there are any and `bxt_camera_orbit_player` is `1`, the player gets the angles of the camera too, the same way as if the mouse had turned them. The camera is a bit higher than the player and looks down, and that part is left out, so that the player looks straight ahead.
+
 ### The menu
 
 The pointer of the menu uses the same trick. The game's own function turns something that looks straight ahead, and the plugin divides the angles by the mouse settings to get the movement of the mouse. So it works with every way in which the versions of the game read the mouse, and the player's angles stay the same.

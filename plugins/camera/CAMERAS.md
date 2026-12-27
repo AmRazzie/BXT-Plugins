@@ -31,8 +31,10 @@ bind KP_MINUS "bxt_camera_zoom_out"
 
 - **On the left** are the cameras of the map. Click one to select it, or use Page Up and Page Down.
 - **On the right** are the settings of the selected camera. Drag the sliders, turn the mouse wheel over them, or use the arrow keys. The camera's picture shows the change right away.
-- **Position** locks the camera, so that it can't be moved by accident.
+- **Position** locks the camera, so that it can't be moved by accident. The key K does the same.
 - **Belongs to** chooses if the camera is for the map, or for [a demo or a folder](#cameras-for-demos-and-folders). You can change it while a demo plays.
+- **Turn with mouse** lets you [turn a camera](#turning-it-with-the-mouse) that moves behind you with your mouse. The menu closes, and the same button stops it. **After turning** chooses if the camera goes back behind you then, or keeps the angle.
+- **Angle sideways** and **Angle up, down** are from where the camera sees its target.
 - **Switch view** shows the camera on the whole screen, and your own view again after that. **Hide picture** hides the camera's picture.
 - **Follows** goes from nothing to you, and then to the monster or object in the middle of your screen, if there is one. So look at it before you open the menu.
 - **Out of view** is what the camera does when it can't see its target anymore: it keeps following, stays where it is, or goes back to where it started. **Seconds until then** is how long it waits before that.
@@ -51,6 +53,7 @@ While you fly a camera, opening the menu stops it until you close the menu. The 
 | `bxt_camera_set <x> <y> <z> <pitch> <yaw>` | Places the camera at an exact position. `bxt_camera_place` prints this command, so you can copy it to a config file. |
 | `bxt_camera_remove` | Removes the selected camera, and selects the one before it. |
 | `bxt_camera_control` | Lets you fly the camera around instead of moving the player. Use it again to stop. |
+| `bxt_camera_orbit` | Lets you [turn the camera with your mouse](#turning-it-with-the-mouse) while it follows behind something and you keep playing. Use it again to stop. |
 | `bxt_camera_speed_up`, `bxt_camera_speed_down` | Makes flying the camera faster or slower by one step. |
 | `bxt_camera_switch` | Shows the camera's view on the whole screen instead of the player's view. Use it again to switch back. |
 | `bxt_camera_zoom_in`, `bxt_camera_zoom_out` | Zooms in and out by one step. |
@@ -95,6 +98,7 @@ While you fly a camera, opening the menu stops it until you close the menu. The 
 | `bxt_camera_fov` | `90` | Field of view of the selected camera, from `10` to `150`. |
 | `bxt_camera_fov_step` | `5` | How much one step of zooming changes `bxt_camera_fov`. |
 | `bxt_camera_speed` | `1` | How fast the camera flies, from `0.1` to `20`. `2` is twice as fast as normal. |
+| `bxt_camera_orbit_player` | `1` | What you do while the mouse turns the camera. With `1`, you turn to where the camera looks when you move, shoot or use something. With `0`, only the camera turns. |
 | `bxt_camera_select_time` | `0` | How many seconds the view takes to go to another camera that you select, up to `60`. With `0` it jumps there right away. |
 | `bxt_camera_player` | `1` | Whether the camera shows you. |
 | `bxt_camera_far_entities` | `1` | Whether the camera shows entities, such as monsters and doors, outside the area you could see from your position. |
@@ -109,6 +113,9 @@ Every camera has its own values, and these variables are the ones of the selecte
 | --- | --- | --- |
 | `bxt_camera_follow_distance` | `150` | How far `behind` stays away. |
 | `bxt_camera_follow_height` | `40` | How much higher `behind` is than what it follows. |
+| `bxt_camera_follow_side` | `0` | From which side `behind` sees the target, in degrees from `-180` to `180`. `90` is from its right side, `-90` from its left side, and `180` from in front of it. |
+| `bxt_camera_follow_tilt` | `0` | How much further from above that is, in degrees. Below `0` it's from below. |
+| `bxt_camera_follow_keep_angle` | `0` | `1` keeps the angle to which you turned the camera with your mouse. With `0`, it goes back when you stop. |
 | `bxt_camera_follow_smooth` | `0.2` | How smoothly the camera follows, in seconds. `0` follows every movement exactly. |
 | `bxt_camera_follow_steady` | `0` | How much of the up and down in jumps the camera leaves out, from `0` to `1`. With `1`, it stays at the same height while the target jumps. |
 | `bxt_camera_follow_level` | `0` | `1` stops all movement up and down. The camera stays at its height, and doesn't turn up or down either. |
@@ -128,6 +135,9 @@ New cameras start with the values of these variables. Changing them doesn't chan
 | `bxt_camera_default_wait` | `0` | `bxt_camera_follow_wait` |
 | `bxt_camera_default_stop` | `0` | `bxt_camera_follow_stop` |
 | `bxt_camera_default_stop_time` | `1` | `bxt_camera_follow_stop_time` |
+| `bxt_camera_default_keep_angle` | `0` | `bxt_camera_follow_keep_angle` |
+
+New cameras always start straight behind, so the side and the tilt have no default.
 
 ### Videos
 
@@ -169,6 +179,18 @@ Every camera can follow something else. `bxt_camera_list` shows what each one do
 - With `bxt_camera_follow_wait 1`, the camera starts when the middle of the target is in its picture and no wall is in between. Doors don't count as walls. After that it keeps following, also behind walls, unless `bxt_camera_follow_stop` changes that. When a level loads, also when a demo starts again or goes back, the camera returns to its place and waits again. That place is also the one that is saved.
 - With `bxt_camera_follow_stop 1` or `2`, the camera stops following when the target is behind a wall or outside of the picture for as long as `bxt_camera_follow_stop_time`. A short time behind a pillar doesn't stop it. With both, it follows again when the target gets back into its picture. A camera that went back only sees what's in front of its starting place.
 - What a camera follows is saved with it. For an entity, that's its number and model. After loading, the camera waits until that entity is there, so it may wait forever if the monster is gone.
+
+### Turning it with the mouse
+
+With `bxt_camera_orbit` or **Turn with mouse** in the menu, your mouse turns a camera that moves behind you, like in most third person games. It works best with the camera on the whole screen, with `bxt_camera_switch`.
+
+- You can still move, and the camera keeps following you with the same distance and settings.
+- When you walk, shoot or use something, you turn to where the camera looks. While you stand still, you can look at yourself from all sides. With `bxt_camera_orbit_player 0`, you always keep looking the same way, and your keys move you in that direction.
+- When you stop, the camera turns back behind you. With `bxt_camera_follow_keep_angle 1`, it stays at that angle instead, and `bxt_camera_save_all` saves it.
+- In demos, only the camera turns, also while the demo is paused.
+- If the camera follows a monster or something else, you can turn it around that, and you don't turn yourself.
+- With `bxt_camera_follow_level 1`, it only turns sideways.
+- While the camera waits for its target or has lost it, the mouse is for you.
 
 ## Controlling the camera
 

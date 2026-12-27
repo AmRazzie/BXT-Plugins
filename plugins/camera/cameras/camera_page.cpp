@@ -101,6 +101,9 @@ namespace camera
 					{ "How", nullptr, 0, 0, 1, { "Looks at it", "Moves behind it" }, follow_mode == Follow::Mode::BEHIND, SetFollowMode },
 					{ "Distance", cvars.follow_distance, 0, 1000, 5 },
 					{ "Height", cvars.follow_height, -200, 400, 5 },
+					{ "Angle sideways", cvars.follow_side, -180, 180, 5 },
+					{ "Angle up, down", cvars.follow_tilt, -89, 89, 5 },
+					Switch("After turning", cvars.follow_keep_angle, "Goes back", "Keeps the angle"),
 					{ "Smoothness", cvars.follow_smooth, 0, 2, 0.05f },
 					{ "Steady in jumps", cvars.follow_steady, 0, 1, 0.1f },
 					Switch("Up and down", cvars.follow_level, "Moves and turns", "Stays level"),
@@ -130,8 +133,10 @@ namespace camera
 							api->cvar_set(plugin, cvars.default_belongs, BELONGS[value].c_str());
 							return std::string();
 						} },
+					Switch("Mouse turns", cvars.orbit_player, "Only the camera", "You when you move"),
 					{ "Default distance", cvars.default_distance, 0, 1000, 5 },
 					{ "Default height", cvars.default_height, -200, 400, 5 },
+					Switch("Default after turn", cvars.default_keep_angle, "Goes back", "Keeps the angle"),
 					{ "Default smoothness", cvars.default_smooth, 0, 2, 0.05f },
 					{ "Default steadiness", cvars.default_steady, 0, 1, 0.1f },
 					Switch("Default up, down", cvars.default_level, "Moves and turns", "Stays level"),
@@ -165,8 +170,8 @@ namespace camera
 				const auto placed = Selected();
 				if (action == MenuAction::RECORD && recording->Active())
 					return "Stop video";
-				if (action == MenuAction::LOCK && placed && placed->locked)
-					return "Unlock camera";
+				if (action == MenuAction::TURN && placed && placed->orbit.on)
+					return "Stop turning";
 				if (action == MenuAction::PICTURE && !camera::Enabled(cvars.show))
 					return "Show picture";
 				if (action == MenuAction::HIDE_HUD && camera::Enabled(cvars.hide_hud))
@@ -184,6 +189,12 @@ namespace camera
 					// It can already be on from before the menu was opened.
 					const auto text = control::enabled ? "" : RunCommand(ControlCommand);
 					if (control::enabled)
+						CloseMenu();
+					return text;
+				}
+				case MenuAction::TURN: {
+					const auto text = RunCommand(OrbitCommand);
+					if (placed && placed->orbit.on)
 						CloseMenu();
 					return text;
 				}
@@ -207,7 +218,8 @@ namespace camera
 					if (!placed)
 						return "";
 					for (const auto& setting : follow_settings)
-						SetNumber(setting.standard, placed->settings.*setting.value);
+						if (setting.standard)
+							SetNumber(*setting.standard, placed->settings.*setting.value);
 					return "New cameras get these settings for following now.";
 				default: return "";
 				}

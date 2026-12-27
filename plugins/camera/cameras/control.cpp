@@ -146,6 +146,24 @@ namespace camera
 				angles.x = std::min(std::max(angles.x + setting("m_pitch") * speed * y, -89.0f), 89.0f);
 			}
 
+			// The player moves and aims to where the camera looks. The camera is a bit above and looks down, which doesn't count.
+			bool TurnsPlayer(const PlacedCamera& camera, const usercmd_t& cmd)
+			{
+				return Enabled(cvars.orbit_player) && camera.follow.entity == 0
+					&& (cmd.forwardmove != 0 || cmd.sidemove != 0 || cmd.buttons & (IN_ATTACK | IN_ATTACK2 | IN_USE));
+			}
+
+			// What the mouse turns, with the camera itself for flying it.
+			template<typename T>
+			void TurnOrbit(Orbit& orbit, const T& turn)
+			{
+				Place place = {};
+				place.angles = { orbit.tilt, orbit.yaw, 0 };
+				turn(place);
+				orbit.tilt = place.angles.x;
+				orbit.yaw = place.angles.y;
+			}
+
 			// The player stands still, and keeps ducking if they did before.
 			void StopPlayer(usercmd_t& cmd)
 			{
@@ -154,6 +172,14 @@ namespace camera
 				cmd.impulse = 0;
 				cmd.weaponselect = 0;
 			}
+		}
+
+		PlacedCamera* Orbiting()
+		{
+			if (enabled || !Enabled(cvars.show))
+				return nullptr;
+			const auto placed = Selected();
+			return placed && placed->orbit.on && placed->orbit.ready ? placed : nullptr;
 		}
 
 		void Reset()
@@ -180,6 +206,10 @@ namespace camera
 				MoveMenuPointer(*client, pointer.angles);
 				return;
 			}
+			if (const auto camera = Orbiting()) {
+				TurnOrbit(camera->orbit, [&](Place& place) { TurnInDemo(*client, place, now); });
+				return;
+			}
 			const auto placed = enabled ? Selected() : nullptr;
 			if (!placed)
 				return;
@@ -203,6 +233,24 @@ namespace camera
 				turned_by_engine = demo;
 				if (enabled)
 					StopPlayer(*cmd);
+				for (int i = 0; i < 3; ++i)
+					cmd->viewangles[i] = player[i];
+				return;
+			}
+			if (const auto camera = active && client ? Orbiting() : nullptr) {
+				float player[3];
+				client->GetViewAngles(player);
+				TurnOrbit(camera->orbit, [&](Place& place) { Turn(*client, place, frame_time, cmd); });
+				if (demo) {
+					turned_by_engine = true;
+					return;
+				}
+				player_buttons = cmd->buttons;
+				if (TurnsPlayer(*camera, *cmd)) {
+					player[0] = camera->orbit.tilt;
+					player[1] = camera->orbit.yaw;
+					client->SetViewAngles(player);
+				}
 				for (int i = 0; i < 3; ++i)
 					cmd->viewangles[i] = player[i];
 				return;

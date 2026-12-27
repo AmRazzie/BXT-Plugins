@@ -42,6 +42,18 @@ namespace camera
 		static constexpr float KEEP = 0, STAY = 1, RETURN = 2;
 		float stop = KEEP;
 		float stop_time = 1; // In seconds.
+		// From where it sees the target, in degrees away from its place behind it. The tilt is the angle up and down.
+		float side = 0, tilt = 0;
+		float keep_angle = 0; // 0 or 1. The angle to which the player turned it stays, and is the one above.
+	};
+
+	// The player turns the camera around the target with the mouse, while the player can still move.
+	struct Orbit
+	{
+		bool on = false;
+		bool ready = false; // It follows now, and these are its angles.
+		float yaw = 0; // In the level.
+		float tilt = 0; // The same as in the settings.
 	};
 
 	// Where a camera is used. The ones of a demo or a folder of demos are only there while such a demo plays.
@@ -83,6 +95,7 @@ namespace camera
 		// that, and this is where it was before.
 		bool flown = false;
 		Place behind = {};
+		Orbit orbit = {};
 
 		Belongs belongs = {};
 		// For the ones of demos and folders: their map, where they are on that map while they aren't used or are on another

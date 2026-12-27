@@ -41,16 +41,16 @@ namespace camera
 			int key;
 		};
 
-		// The buttons in rows, and the tabs at the end.
+		// The buttons in rows, and the ones without a button at the end.
 		const std::vector<ActionInfo> ACTIONS[TAB_COUNT] = {
 			{
 				{ MenuAction::ADD, "New camera", "add", 'n' },
 				{ MenuAction::PLACE, "Move it here", "place", 'p' },
 				{ MenuAction::CONTROL, "Fly it", "fly", 'f' },
+				{ MenuAction::TURN, "Turn with mouse", "turn", 't' },
 				{ MenuAction::SWITCH, "Switch view", "view", 'c' },
 				{ MenuAction::RENAME, "Rename", "rename", 'r' },
 				{ MenuAction::REMOVE, "Remove", "remove", K_DEL },
-				{ MenuAction::LOCK, "Lock camera", "lock", 'k' },
 				{ MenuAction::PICTURE, "Hide picture", "picture", 'h' },
 				{ MenuAction::SAVE_ALL, "Save all", "save", 's' },
 				{ MenuAction::LOAD_ALL, "Load all", "load", 'l' },
@@ -60,6 +60,8 @@ namespace camera
 				{ MenuAction::PAGE, "Options", "options", 'o' },
 				{ MenuAction::HIDE_HUD, "Hide HUD", "hud", 'u' },
 				{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
+				// Only a key, because a row of the settings does the same.
+				{ MenuAction::LOCK, "Lock camera", "lock", 'k' },
 				{ MenuAction::TAB, "Other tab", "tab", K_TAB },
 			},
 			{
@@ -79,6 +81,7 @@ namespace camera
 			},
 		};
 
+		// Only full rows, so what comes after them has no button.
 		int ButtonRows(MenuTab tab)
 		{
 			return static_cast<int>(ACTIONS[static_cast<int>(tab)].size() - 1) / COLUMNS;

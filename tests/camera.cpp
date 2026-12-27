@@ -1153,6 +1153,46 @@ static void TestFollow()
 	}
 	CHECK(std::abs(place.angles.y + 170) < 0.1);
 
+	// From the right side of the target, and from in front of it.
+	{
+		auto turned = settings;
+		turned.smooth = 0;
+		turned.side = 90;
+		target.yaw = 0;
+		follower.Reset();
+		follower.Step(Mode::BEHIND, target, turned, 0.01, free, place);
+		CHECK(Near(place.origin.x, 5000) && Near(place.origin.y, -100) && Near(place.angles.y, 90));
+		turned.side = 180;
+		follower.Step(Mode::BEHIND, target, turned, 0.01, free, place);
+		CHECK(Near(place.origin.x, 5100) && std::abs(std::abs(place.angles.y) - 180) < 0.1);
+		// From above, and not further than that.
+		const auto far_away = [&] { return std::hypot(place.origin.x - 5000, place.origin.y, place.origin.z); };
+		const double distance = far_away();
+		turned.tilt = 89;
+		turned.height = 50;
+		follower.Step(Mode::BEHIND, target, turned, 0.01, free, place);
+		CHECK(Near(place.angles.x, 90) && std::abs(place.origin.x - 5000) < 0.1);
+		turned = settings;
+		turned.smooth = 0;
+
+		// The mouse turns it at once, also while time stands still, and then it goes back slowly.
+		Orbit orbit{ true, true, 90, 30 };
+		follower.Step(Mode::BEHIND, target, turned, 0, free, place, &orbit, 0.01);
+		CHECK(Near(place.angles.y, 90) && std::abs(place.origin.x - 5000) < 0.1 && place.origin.z > 40 && Near(far_away(), distance));
+		CHECK(Near(follower.Angles().yaw, 90) && Near(follower.Angles().tilt, 30));
+		follower.Step(Mode::BEHIND, target, turned, 0, free, place, nullptr, 0.1);
+		CHECK(place.angles.y < 90 && place.angles.y > 70);
+		for (int i = 0; i < 6; ++i)
+			follower.Step(Mode::BEHIND, target, turned, 0, free, place, nullptr, 0.1);
+		CHECK(Near(place.angles.y, 0) && Near(place.origin.x, 4900) && Near(follower.Angles().tilt, 0));
+		// The same height as before, and only around it.
+		turned.level = 1;
+		place.origin.z = 70;
+		place.angles.x = 12;
+		follower.Step(Mode::BEHIND, target, turned, 0.01, free, place, &orbit);
+		CHECK(Near(place.origin.z, 70) && Near(place.angles.x, 12) && Near(place.angles.y, 90) && Near(place.origin.y, -100));
+	}
+
 	// A wall halfway, and then it slowly goes back.
 	const auto wall = [](const Vec3&, const Vec3&) { return 0.5f; };
 	target.yaw = 0;
@@ -1385,6 +1425,89 @@ static void TestFollow()
 	fake.cvars["bxt_camera_follow_distance"] = "150";
 	DrawFrame();
 	DrawFrame();
+	// The mouse turns it around the monster, and the player still moves but doesn't turn. The fake game turns 5 degrees each time.
+	{
+		const auto move = reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)]);
+		const auto side = [] { return fake.cvars["bxt_camera_follow_side"]; };
+		const auto wait = [] {
+			for (int i = 0; i < 4; ++i) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(200));
+				DrawFrame();
+			}
+		};
+		const float behind = drawn_origins[1], target_x = monster.origin[0];
+		usercmd_t cmd{};
+		const auto turn = [&](int count) {
+			for (int i = 0; i < count; ++i) {
+				move(0.1f, &cmd, 1);
+				DrawFrame();
+			}
+		};
+		command("bxt_camera_orbit");
+		CHECK(Printed("The mouse turns the camera now"));
+		DrawFrame();
+		CHECK(std::abs(drawn_origins[1] - behind) < 0.1);
+		const float player = fake.angles[1];
+		turn(18);
+		CHECK(std::abs(drawn_origins[1] - target_x) < 0.5 && fake.angles[1] == player && cmd.viewangles[1] == player);
+		CHECK(cmd.forwardmove == keys.forwardmove && keys.forwardmove != 0 && side() == "0");
+		// Not while it's hidden, or while it flies.
+		fake.cvars["bxt_camera"] = "0";
+		move(0.1f, &cmd, 1);
+		CHECK(fake.angles[1] == player + 5);
+		fake.angles[1] = player;
+		fake.cvars["bxt_camera"] = "1";
+		command("bxt_camera_orbit");
+		CHECK(Printed("The mouse is for the player again, and the camera moves behind entity 8"));
+		DrawFrame();
+		CHECK(std::abs(drawn_origins[1] - behind) > 50);
+		wait();
+		CHECK(std::abs(drawn_origins[1] - behind) < 0.1);
+
+		// It keeps the angle, which is saved.
+		fake.cvars["bxt_camera_follow_keep_angle"] = "1";
+		command("bxt_camera_orbit");
+		DrawFrame();
+		turn(18);
+		CHECK(std::abs(std::atof(side().c_str()) - 90) < 0.1);
+		command("bxt_camera_orbit");
+		CHECK(Printed("the camera keeps this angle"));
+		wait();
+		CHECK(std::abs(drawn_origins[1] - target_x) < 0.5);
+		fake.cvars["bxt_camera_follow_keep_angle"] = "0";
+		fake.cvars["bxt_camera_follow_side"] = "0";
+
+		// The player turns when they move or shoot.
+		const auto old_keys = keys;
+		command("bxt_camera_follow", { "player", "behind" });
+		DrawFrame();
+		command("bxt_camera_orbit");
+		DrawFrame();
+		keys = {};
+		const float standing = fake.angles[1];
+		turn(3);
+		CHECK(fake.angles[1] == standing);
+		keys.buttons = IN_ATTACK;
+		turn(1);
+		CHECK(std::abs(fake.angles[1] - (22 + 20)) < 0.1 && cmd.viewangles[1] == fake.angles[1] && std::abs(fake.angles[0]) < 0.1);
+		// Or only the camera does.
+		fake.cvars["bxt_camera_orbit_player"] = "0";
+		const float aims = fake.angles[1];
+		turn(2);
+		CHECK(fake.angles[1] == aims && cmd.viewangles[1] == aims && cmd.buttons == IN_ATTACK);
+		fake.cvars["bxt_camera_orbit_player"] = "1";
+		// Placing it somewhere ends it.
+		command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+		turn(1);
+		CHECK(fake.angles[1] == aims + 5);
+		command("bxt_camera_orbit");
+		CHECK(Printed("This only works for a camera that moves behind something."));
+		keys = old_keys;
+		command("bxt_camera_follow", { "8", "behind" });
+		for (int i = 0; i < 3; ++i)
+			DrawFrame();
+	}
+
 	// The monster is gone, and something else gets its number.
 	const float before = drawn_origins[1];
 	monster.origin[0] += 100;
@@ -2089,6 +2212,20 @@ static void TestPlayback()
 		Command("bxt_camera_control");
 		CHECK(Printed("bxt_camera_set 0.00 0.00 0.00") && !Printed("bxt_camera_set 0.00 0.00 0.00 0.00 0.00"));
 		mouse_x = 0;
+
+		// Turning it around the player, who stays as recorded.
+		Command("bxt_camera_follow", { "player", "behind" });
+		DrawFrame();
+		Command("bxt_camera_orbit");
+		DrawFrame();
+		const float start = drawn_origins[1];
+		for (int i = 0; i < 9; ++i) {
+			create(0.01f, &cmd, 1);
+			DrawFrame();
+		}
+		CHECK(std::abs(drawn_origins[1] - start) > 20 && fake.angles[1] == before);
+		Command("bxt_camera_orbit");
+		Command("bxt_camera_follow", { "off" });
 	}
 
 	// The mouse, without help from the game.
@@ -2673,7 +2810,7 @@ static void TestMenu()
 	Command("bxt_camera_menu");
 	key('o');
 	draw();
-	CHECK(drawn("Options for cameras") && drawn("Default smoothness"));
+	CHECK(drawn("Options for cameras") && drawn("Default distance"));
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera"] == "0");
 	key(K_LEFTARROW);
@@ -3205,10 +3342,10 @@ static void TestMenu()
 	CHECK(cvars["bxt_camera"] == "1");
 	key('k');
 	draw();
-	CHECK(drawn("Unlock camera"));
+	CHECK(drawn("Locked the camera"));
 	key('k');
 	draw();
-	CHECK(drawn("Lock camera") && !drawn("Unlock camera"));
+	CHECK(drawn("isn't locked anymore"));
 	key('c');
 	draw();
 	fake.console.clear();

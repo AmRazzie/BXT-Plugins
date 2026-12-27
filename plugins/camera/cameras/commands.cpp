@@ -12,14 +12,17 @@ namespace camera
 	std::unique_ptr<SavedCameras> saved;
 
 	const std::vector<FollowSetting> follow_settings = {
-		{ "distance", cvars.follow_distance, cvars.default_distance, &FollowSettings::distance, 0, 5000 },
-		{ "height", cvars.follow_height, cvars.default_height, &FollowSettings::height, -5000, 5000 },
-		{ "smooth", cvars.follow_smooth, cvars.default_smooth, &FollowSettings::smooth, 0, 10 },
-		{ "steady", cvars.follow_steady, cvars.default_steady, &FollowSettings::steady, 0, 1 },
-		{ "level", cvars.follow_level, cvars.default_level, &FollowSettings::level, 0, 1 },
-		{ "wait", cvars.follow_wait, cvars.default_wait, &FollowSettings::wait, 0, 1 },
-		{ "stop", cvars.follow_stop, cvars.default_stop, &FollowSettings::stop, 0, 2 },
-		{ "stop_time", cvars.follow_stop_time, cvars.default_stop_time, &FollowSettings::stop_time, 0, 60 },
+		{ "distance", cvars.follow_distance, &cvars.default_distance, &FollowSettings::distance, 0, 5000 },
+		{ "height", cvars.follow_height, &cvars.default_height, &FollowSettings::height, -5000, 5000 },
+		{ "smooth", cvars.follow_smooth, &cvars.default_smooth, &FollowSettings::smooth, 0, 10 },
+		{ "steady", cvars.follow_steady, &cvars.default_steady, &FollowSettings::steady, 0, 1 },
+		{ "level", cvars.follow_level, &cvars.default_level, &FollowSettings::level, 0, 1 },
+		{ "wait", cvars.follow_wait, &cvars.default_wait, &FollowSettings::wait, 0, 1 },
+		{ "stop", cvars.follow_stop, &cvars.default_stop, &FollowSettings::stop, 0, 2 },
+		{ "stop_time", cvars.follow_stop_time, &cvars.default_stop_time, &FollowSettings::stop_time, 0, 60 },
+		{ "side", cvars.follow_side, nullptr, &FollowSettings::side, -180, 180 },
+		{ "tilt", cvars.follow_tilt, nullptr, &FollowSettings::tilt, -89, 89 },
+		{ "keep_angle", cvars.follow_keep_angle, &cvars.default_keep_angle, &FollowSettings::keep_angle, 0, 1 },
 	};
 
 	namespace
@@ -63,7 +66,8 @@ namespace camera
 	{
 		FollowSettings settings;
 		for (const auto& setting : follow_settings)
-			settings.*setting.value = Number(setting.standard, setting.min, setting.max);
+			if (setting.standard)
+				settings.*setting.value = Number(*setting.standard, setting.min, setting.max);
 		return settings;
 	}
 
@@ -282,6 +286,7 @@ namespace camera
 			if (from.follow)
 				camera.follow = *from.follow;
 			camera.state = PlacedCamera::State::NEW;
+			camera.orbit = {};
 			const auto locked = from.settings.find("locked");
 			if (locked != from.settings.end() && locked->second != 0 && camera.follow.mode != Follow::Mode::BEHIND)
 				camera.Lock();
@@ -407,6 +412,37 @@ namespace camera
 		control::mouse = control::Mouse::UNKNOWN;
 		Print(std::string("You control the camera. Move and look around like the player, jump goes up and duck goes down. "
 			"Run bxt_camera_control again to stop.") + (Selected()->follow.mode == Follow::Mode::OFF ? "" : " Then the camera follows again."));
+	}
+
+	void BXT_CALL OrbitCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		const auto placed = FindCamera();
+		if (!placed)
+			return;
+		auto& orbit = placed->orbit;
+		if (orbit.on) {
+			orbit = {};
+			Print(placed->settings.keep_angle != 0 ? "The mouse is for the player again, and the camera keeps this angle."
+				: "The mouse is for the player again, and the camera " + FollowText(placed->follow) + " again.");
+			return;
+		}
+		if (placed->follow.mode != Follow::Mode::BEHIND) {
+			Print("This only works for a camera that moves behind something. bxt_camera_follow player behind does that.");
+			return;
+		}
+		if (!Enabled(cvars.show)) {
+			Print("The camera's view is hidden, bxt_camera 1 shows it.");
+			return;
+		}
+		if (!control::original) {
+			Print("CL_CreateMove couldn't be hooked in this game, so the camera can't be turned.");
+			return;
+		}
+		control::Stop();
+		orbit.on = true;
+		orbit_at = Now();
+		control::mouse = control::Mouse::UNKNOWN;
+		Print("The mouse turns the camera now, and you can still move the player. Run bxt_camera_orbit again to stop.");
 	}
 
 	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*)
@@ -712,6 +748,7 @@ namespace camera
 			{ "bxt_camera_zoom_in", ZoomInCommand },
 			{ "bxt_camera_zoom_out", ZoomOutCommand },
 			{ "bxt_camera_control", ControlCommand },
+			{ "bxt_camera_orbit", OrbitCommand },
 			{ "bxt_camera_save", SaveCommand },
 			{ "bxt_camera_load", LoadCommand },
 			{ "bxt_camera_save_all", SaveAllCommand },

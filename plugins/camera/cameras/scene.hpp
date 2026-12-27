@@ -36,6 +36,7 @@ namespace camera
 
 	extern bool whole_screen; // The camera's picture covers the player's view.
 	extern double selected_at; // For showing the name of the camera.
+	extern double orbit_at; // When the mouse started to turn it.
 
 	// The player's view in the last frame.
 	extern Place player_view;
@@ -80,7 +81,7 @@ namespace camera
 	{
 		const char* name; // In the file.
 		bxt_cvar*& cvar;
-		bxt_cvar*& standard;
+		bxt_cvar** standard; // Or nullptr.
 		float FollowSettings::*value;
 		float min, max;
 	};
@@ -127,6 +128,8 @@ namespace camera
 		// In every frame, for demos.
 		void Demo();
 		void Reset();
+		// The camera that the mouse turns around what it follows, or nullptr.
+		PlacedCamera* Orbiting();
 
 		extern void (__cdecl* original)(float, usercmd_t*, int);
 		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active);
@@ -149,6 +152,7 @@ namespace camera
 	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL LockCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL ControlCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL OrbitCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL FollowCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL BelongsCommand(bxt_plugin*, int argc, const char* const* argv, void*);

@@ -20,6 +20,7 @@ namespace camera
 	std::set<int> visible, last_visible;
 	bool whole_screen = false;
 	double selected_at = -100;
+	double orbit_at = -100;
 
 	namespace
 	{
@@ -316,6 +317,8 @@ namespace camera
 		};
 		if (control::enabled)
 			write("Controlling the camera");
+		else if (control::Orbiting() && Now() - orbit_at < NAME_SECONDS)
+			write("Turning the camera with the mouse");
 		if (recording->Active())
 			write("Recording " + TimeText(recording->Seconds()));
 		if (Now() - selected_at < NAME_SECONDS && cameras[Map()].All().size() > 1)

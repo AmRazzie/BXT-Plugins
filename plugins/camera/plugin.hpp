@@ -57,6 +57,10 @@ namespace camera
 		bxt_cvar* follow_wait;
 		bxt_cvar* follow_stop;
 		bxt_cvar* follow_stop_time;
+		bxt_cvar* follow_side;
+		bxt_cvar* follow_tilt;
+		bxt_cvar* follow_keep_angle;
+		bxt_cvar* orbit_player;
 		bxt_cvar* default_belongs;
 		bxt_cvar* default_distance;
 		bxt_cvar* default_height;
@@ -66,6 +70,7 @@ namespace camera
 		bxt_cvar* default_wait;
 		bxt_cvar* default_stop;
 		bxt_cvar* default_stop_time;
+		bxt_cvar* default_keep_angle;
 		bxt_cvar* menu_speed;
 		bxt_cvar* menu_keys;
 		bxt_cvar* menu_position;

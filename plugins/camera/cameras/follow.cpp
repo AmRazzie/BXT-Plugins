@@ -13,6 +13,7 @@ namespace camera
 		constexpr float WALL_MARGIN = 6;
 		// Seconds until the camera is back after a wall.
 		constexpr double RETURN_SECONDS = 0.3;
+		constexpr double TURN_BACK_SECONDS = 0.6;
 		// With ducking. What goes up further than this isn't only a jump, for example on a ladder.
 		constexpr double HIGHEST_JUMP = 64;
 		constexpr double LONGEST_JUMP = 1.5; // In seconds. After that it may stand on something that isn't known to be ground.
@@ -95,7 +96,7 @@ namespace camera
 	}
 
 	void Follower::Step(Follow::Mode mode, const Target& target, const FollowSettings& settings, double passed, const Trace& trace,
-		Place& place)
+		Place& place, const Orbit* orbit, double real_passed)
 	{
 		if (mode == Follow::Mode::OFF)
 			return;
@@ -106,6 +107,7 @@ namespace camera
 				center[i].Set(now[i]);
 			yaw.Set(target.yaw);
 			reach = 1;
+			turned = 0;
 		}
 		now[2] += static_cast<float>((SteadyHeight(target, passed, trace, jumped) - now[2]) * settings.steady);
 		if (jumped)
@@ -128,10 +130,25 @@ namespace camera
 
 		// The shorter way around.
 		yaw.Step(yaw.first + std::remainder(target.yaw - yaw.first, 360.0), part);
-		const double direction = yaw.second / DEGREES;
-		const Vec3 way = { static_cast<float>(-std::cos(direction) * settings.distance),
-			static_cast<float>(-std::sin(direction) * settings.distance),
-			settings.level != 0 ? old.origin.z - focus.z : settings.height };
+		const double own_yaw = yaw.second + settings.side;
+		if (orbit) {
+			turned = 1;
+			turned_yaw = std::remainder(orbit->yaw - own_yaw, 360.0);
+			turned_tilt = orbit->tilt - settings.tilt;
+		} else {
+			turned = std::max(turned - std::max(passed, real_passed) / TURN_BACK_SECONDS, 0.0);
+		}
+		const double still_turned = turned * turned * (3 - 2 * turned);
+		last_yaw = std::remainder(own_yaw + turned_yaw * still_turned, 360.0);
+		last_tilt = settings.tilt + turned_tilt * still_turned;
+
+		// The height already is an angle from above.
+		const double direction = last_yaw / DEGREES, far_away = std::hypot(settings.distance, settings.height);
+		const double tilt = std::min(std::max(std::atan2(settings.height, settings.distance) * DEGREES + last_tilt, -90.0), 90.0);
+		const bool level = settings.level != 0;
+		const double flat = level ? settings.distance : std::cos(tilt / DEGREES) * far_away;
+		const Vec3 way = { static_cast<float>(-std::cos(direction) * flat), static_cast<float>(-std::sin(direction) * flat),
+			level ? old.origin.z - focus.z : static_cast<float>(std::sin(tilt / DEGREES) * far_away) };
 		const float length = Length(way);
 		const auto at = [&](double amount) {
 			const auto scale = static_cast<float>(amount);
@@ -141,13 +158,11 @@ namespace camera
 		if (free < 1 && length > 0)
 			free = std::max(free - WALL_MARGIN / length, 0.0);
 		// Away from a wall at once, and slowly back.
-		reach = free < reach || jumped ? free : reach + (free - reach) * Part(passed, RETURN_SECONDS);
+		reach = free < reach || jumped ? free : reach + (free - reach) * Part(orbit ? std::max(passed, real_passed) : passed, RETURN_SECONDS);
 		place.origin = at(reach);
 		// It looks the same way when it's close, and not at the target from above.
-		Place far_place = { at(1), place.angles };
-		LookAt(far_place, focus);
-		place.angles = far_place.angles;
-		if (settings.level != 0) {
+		place.angles = { static_cast<float>(tilt), static_cast<float>(last_yaw), 0 };
+		if (level) {
 			place.origin.z = old.origin.z;
 			place.angles.x = old.angles.x;
 		}

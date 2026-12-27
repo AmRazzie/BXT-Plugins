@@ -43,6 +43,7 @@ namespace camera
 		state = State::NEW;
 		follow = new_follow;
 		behind = place;
+		orbit = {};
 	}
 
 	void PlacedCamera::Land()
@@ -61,6 +62,7 @@ namespace camera
 		place = new_place;
 		state = State::NEW;
 		flown = false;
+		orbit = {};
 		if (follow.mode == Follow::Mode::BEHIND)
 			follow = {};
 	}
@@ -117,6 +119,7 @@ namespace camera
 		follow = {};
 		state = State::NEW;
 		flown = false;
+		orbit = {};
 		if (locked)
 			place = home;
 	}

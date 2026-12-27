@@ -66,6 +66,19 @@ namespace camera
 			}
 			return camera.state == State::FOLLOWS;
 		}
+
+		// The camera stays at the angle to which the player turned it.
+		void KeepAngle(PlacedCamera& camera)
+		{
+			const auto keep = [](float& value, double angle, bxt_cvar* cvar) {
+				if (std::abs(value - angle) < 0.01)
+					return;
+				value = static_cast<float>(angle);
+				SetNumber(cvar, value);
+			};
+			keep(camera.settings.side, std::remainder(camera.orbit.yaw - follower.TargetYaw(), 360.0), cvars.follow_side);
+			keep(camera.settings.tilt, camera.orbit.tilt, cvars.follow_tilt);
+		}
 	}
 
 	void MoveCamera()
@@ -85,6 +98,7 @@ namespace camera
 		}
 
 		auto& follow = placed->follow;
+		const bool turns = placed->orbit.on && follow.mode == Follow::Mode::BEHIND;
 		static int last_camera = 0;
 		const bool same_camera = std::exchange(last_camera, placed->id) == placed->id;
 		const bool follows = follow.mode != Follow::Mode::OFF;
@@ -105,10 +119,18 @@ namespace camera
 			Target target;
 			// If it's gone, the camera stays where it is.
 			const bool found = follow.found && FindTarget(follow.entity, target) && target.model == follow.model;
-			if (found && StartsFollowing(*placed, target)) {
-				follower.Step(follow.mode, target, placed->settings, passed,
-					[](const Vec3& from, const Vec3& to) { return game->Trace(from, to); }, placed->place);
+			auto& orbit = placed->orbit;
+			const bool moves = found && StartsFollowing(*placed, target);
+			if (moves) {
+				follower.Step(follow.mode, target, placed->settings, passed, [](const Vec3& from, const Vec3& to) { return game->Trace(from, to); },
+					placed->place, orbit.on && orbit.ready ? &orbit : nullptr, recording->Active() ? 0 : real);
+				if (orbit.on && !orbit.ready)
+					orbit = follower.Angles();
+				else if (orbit.on && placed->settings.keep_angle != 0)
+					KeepAngle(*placed);
 			}
+			orbit.on = turns;
+			orbit.ready = turns && moves;
 			const bool turns_back = placed->settings.stop == FollowSettings::RETURN;
 			if (placed->Watch(found && Sees(*placed, target), passed) && turns_back && shown)
 				glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
