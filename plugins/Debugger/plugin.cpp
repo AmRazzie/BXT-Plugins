@@ -60,11 +60,12 @@ namespace
 	std::set<std::string> all_missing_features;
 	bool inside_demo;
 
-	// The list of plugins, which bxt_plugins_list prints.
+	// The list of plugins, which the plugin system prints.
 	enum class For { START, CHECK, REPORT };
 	For list_for = For::START;
 	bool reading_list;
-	std::vector<Listed> list;
+	ListReader list;
+	std::string state_commands;
 	std::vector<Explanation> conflicts;
 	bool plugins_changed = true;
 
@@ -114,9 +115,8 @@ namespace
 	void ReadLine(const std::string& line)
 	{
 		if (reading_list) {
-			if (const auto listed = ReadListLine(line))
-				list.push_back(*listed);
-			else if (line.compare(0, 16, "PLUGIN CONFLICT:") == 0)
+			list.Read(line);
+			if (line.compare(0, 16, "PLUGIN CONFLICT:") == 0)
 				if (const auto conflict = Explain(line, *plugins))
 					conflicts.push_back(*conflict);
 			return;
@@ -192,7 +192,7 @@ namespace
 	std::string About()
 	{
 		std::string text = "Version of the game: " + BuildNumber() + "\nVersion of the plugin system: " + std::to_string(api->version) + "\nPlugins:\n";
-		for (const auto& listed : list) {
+		for (const auto& listed : list.plugins) {
 			static const char* const states[] = { "loaded", "loaded in a moment", "not loaded", "error: " };
 			text += "  " + listed.name + (listed.version.empty() ? "" : " " + listed.version) + ", " + states[listed.state] + listed.error + '\n';
 		}
@@ -216,14 +216,14 @@ namespace
 	void AskForList(For reason)
 	{
 		list_for = reason;
-		api->run(plugin, ("_bxt_debug_list 1;" + Command("list") + ";_bxt_debug_list 0").c_str());
+		api->run(plugin, ("_bxt_debug_list 1;" + state_commands + ";_bxt_debug_list 0").c_str());
 	}
 
 	// Plugins with unusable files can be ones that the player never tried to load, so they are only in the checks.
 	std::vector<Explanation> Problems(bool with_unusable)
 	{
 		std::vector<Explanation> problems;
-		for (const auto& listed : list) {
+		for (const auto& listed : list.plugins) {
 			// Conflicts have their own explanation.
 			if (listed.state != Listed::FAILED || (listed.unusable && !with_unusable) || std::any_of(conflicts.begin(), conflicts.end(), [&](const auto& conflict) {
 					return conflict.plugin == listed.name;
@@ -279,12 +279,12 @@ namespace
 		std::string text = "Version of the game: " + BuildNumber() + ". Version of the plugin system: " + std::to_string(api->version) + ".\n";
 
 		std::string loaded, soon, not_loaded;
-		for (const auto& listed : list) {
+		for (const auto& listed : list.plugins) {
 			auto& names = listed.state == Listed::LOADED ? loaded : listed.state == Listed::SOON ? soon : not_loaded;
 			if (listed.state != Listed::FAILED)
 				names += (names.empty() ? "" : ", ") + listed.name + (listed.version.empty() ? "" : " " + listed.version);
 		}
-		if (list.empty())
+		if (list.plugins.empty())
 			text += "The list of plugins couldn't be read. " + Command("list") + " shows it.\n";
 		if (!loaded.empty())
 			text += "Working: " + loaded + '\n';
@@ -305,7 +305,7 @@ namespace
 			text += '\n' + engine + '\n';
 		if (!last_crash.empty())
 			text += "\nThe last crash:\n" + CrashSummary(last_crash);
-		if (problems.empty() && !list.empty())
+		if (problems.empty() && !list.plugins.empty())
 			text += "\nNo problems with your plugins were found.\n";
 		return text;
 	}
@@ -361,7 +361,7 @@ namespace
 	void BXT_CALL List(bxt_plugin*, int argc, const char* const* argv, void*)
 	{
 		if (argc == 1 && std::string(argv[0]) == "1") {
-			list.clear();
+			list = {};
 			conflicts.clear();
 			unfinished.clear();
 			reading_list = reads_console;
@@ -551,7 +551,9 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	plugin = self;
 	main_thread = std::this_thread::get_id();
 	own_folder = FileOf(reinterpret_cast<const void*>(&FileOf)).parent_path();
-	const auto commands = FindCommands(FileOf(reinterpret_cast<const void*>(api->print)));
+	const auto library = FileOf(reinterpret_cast<const void*>(api->print));
+	const auto commands = FindCommands(library);
+	state_commands = FindStateCommands(library);
 	UseCommands(commands);
 	SetCommands(commands);
 	plugins = std::make_unique<PluginFolder>(own_folder.parent_path());

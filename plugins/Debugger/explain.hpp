@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "plugins.hpp"
 
@@ -26,6 +27,8 @@ namespace debugger
 	constexpr char NEW_COMMANDS[] = "bxt_plugins_", OLD_COMMANDS[] = "bxt_plugin_";
 	// Finds out which names a BunnymodXT-Plugin.dll has. They are new if it can't be read.
 	std::string FindCommands(const std::filesystem::path& library);
+	// The commands that print the state of all plugins and the name conflict. Before "bxt_plugins_info" was added, the list had both.
+	std::string FindStateCommands(const std::filesystem::path& library);
 	// Which of the names the explanations use.
 	void UseCommands(const std::string& start);
 	// The full name of a command, such as "load".
@@ -43,7 +46,6 @@ namespace debugger
 	// For a command that a demo has run. Returns nothing if it doesn't change how the game is controlled.
 	std::optional<Explanation> ExplainDemoCommand(const std::string& command);
 
-	// A line of the list of plugins.
 	struct Listed
 	{
 		std::string name, version;
@@ -52,5 +54,15 @@ namespace debugger
 		// Whether the error is in its files, so that the plugin system didn't try to load it.
 		bool unusable = false;
 	};
-	std::optional<Listed> ReadListLine(const std::string& line);
+
+	// Reads what the commands from FindStateCommands() print.
+	class ListReader
+	{
+	public:
+		void Read(const std::string& line);
+		std::vector<Listed> plugins;
+
+	private:
+		std::string heading; // In "bxt_plugins_info", the name is in a line above the rest.
+	};
 }

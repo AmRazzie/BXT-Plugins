@@ -53,7 +53,7 @@ namespace game
 	static std::map<std::string, std::pair<bxt_command_fn, void*>> commands;
 	static std::map<int, std::vector<std::pair<bxt_event_fn, void*>>> events;
 	static std::string explain;
-	static std::function<void()> print_list;
+	static std::function<void()> print_list, print_info;
 	static bool has_console = true;
 
 	typedef void (__cdecl* TextFunction)(const char*);
@@ -117,8 +117,10 @@ namespace game
 			const auto name = line.substr(0, space);
 			const auto argument = space == std::string::npos ? "" : line.substr(space + 1);
 			const char* const argv[] = { argument.c_str() };
-			if (name == debugger::Command("list"))
+			if (name == NEW_COMMANDS + std::string("list") || name == OLD_COMMANDS + std::string("list"))
 				print_list();
+			else if (name == "bxt_plugins_info" && print_info)
+				print_info();
 			else if (commands.count(name))
 				commands[name].first(nullptr, !argument.empty(), argv, commands[name].second);
 		}
@@ -328,26 +330,57 @@ static void TestOther(const fs::path& path)
 	CHECK(MissingFeature("Loaded plugin camera.").empty());
 	CHECK(ExplainDemoCommand("-mlook\n") && ExplainDemoCommand("+strafe 45") && !ExplainDemoCommand("+forward"));
 
-	auto listed = ReadListLine("- camera 2.1 by Some One (native): loaded");
-	CHECK(listed && listed->name == "camera" && listed->version == "2.1" && listed->state == Listed::LOADED);
-	listed = ReadListLine("- plain by Me (script): error, main.lua:2: oops, again");
-	CHECK(listed && listed->name == "plain" && listed->version.empty() && listed->state == Listed::FAILED && listed->error == "main.lua:2: oops, again");
-	listed = ReadListLine("- bad name (script): can't be loaded, the folder name can only have letters, digits, - and _");
-	CHECK(listed && listed->name == "bad name" && listed->state == Listed::FAILED);
-	CHECK(!ReadListLine("    - A description (script): loaded"));
+	Write(path / "info.dll", std::string("bxt_plugins_load\0bxt_plugins_info\0", 34));
+	CHECK(FindStateCommands(path / "old.dll") == "bxt_plugin_list");
+	CHECK(FindStateCommands(path / "new.dll") == "bxt_plugins_list");
+	CHECK(FindStateCommands(path / "info.dll") == "bxt_plugins_info all;bxt_plugins_list");
+
+	const auto read = [](std::initializer_list<const char*> lines) {
+		ListReader reader;
+		for (const auto line : lines)
+			reader.Read(line);
+		return reader.plugins;
+	};
+	auto listed = read({ "Plugins are on. Folder: x", "- camera 2.1 by Some One (native): loaded", "    - A description (script): loaded",
+		"- plain by Me (script): error, main.lua:2: oops, again",
+		"- bad name (script): can't be loaded, the folder name can only have letters, digits, - and _" });
+	CHECK(listed.size() == 3);
+	CHECK(listed[0].name == "camera" && listed[0].version == "2.1" && listed[0].state == Listed::LOADED);
+	CHECK(listed[1].name == "plain" && listed[1].version.empty() && listed[1].state == Listed::FAILED && listed[1].error == "main.lua:2: oops, again");
+	CHECK(listed[2].name == "bad name" && listed[2].state == Listed::FAILED && listed[2].unusable);
+
+	listed = read({ "Plugins are off. Turn them on with bxt_plugins_enable 1.", "camera:", "  State: loaded", "  Version: 2.1", "  Author: Some One",
+		"  Description: State: error, no", "  Type: native", "  Folder: C:\\Half-Life\\bxt_plugins\\camera",
+		"plain:", "  State: error, main.lua:2: oops, again", "  Type: script",
+		"bad name:", "  State: can't be loaded, the folder name can only have letters, digits, - and _",
+		"resting:", "  State: not loaded, load it with bxt_plugins_load resting", "soon:", "  State: will be loaded in a moment",
+		"PLUGIN CONFLICT: a and b both use bxt_c, so only one of them can be loaded.", "Type a number to choose which plugin to disable:",
+		"  1 - disable a (loaded now)" });
+	CHECK(listed.size() == 5);
+	CHECK(listed[0].name == "camera" && listed[0].version == "2.1" && listed[0].state == Listed::LOADED);
+	CHECK(listed[1].name == "plain" && listed[1].version.empty() && listed[1].state == Listed::FAILED && listed[1].error == "main.lua:2: oops, again"
+		&& !listed[1].unusable);
+	CHECK(listed[2].name == "bad name" && listed[2].state == Listed::FAILED && listed[2].unusable);
+	CHECK(listed[3].name == "resting" && listed[3].state == Listed::NOT_LOADED);
+	CHECK(listed[4].name == "soon" && listed[4].state == Listed::SOON);
 }
 
 static void TestPlugin()
 {
 	game::print_list = [] {
-		game::print("Plugins are on. Folder: x\n- Debugger 1.0 (native): loaded\n- early (script): error, main.lua:1: stack overflow\n");
-		game::print("- resting (script): not loaded, load it with bxt_plugins_load resting\n- soon (native): will be loaded in a moment\n");
-		game::print("- stray (script): can't be loaded, there's no main.lua or plugin.dll in its folder\n");
+		game::print("Loaded Plugins:\n\n* Debugger\n* soon (will be loaded in a moment)\n\nUnloaded Plugins:\n\n* early (error, see bxt_plugins_info early)\n");
+		game::print("* resting\n* twin (error, see bxt_plugins_info twin)\n\n");
+		game::print("PLUGIN CONFLICT: other and twin both use bxt_twin, so only one of them can be loaded.\n");
+	};
+	game::print_info = [] {
+		game::print("Debugger:\n  State: loaded\n  Version: 1.0\n  Type: native\n\nearly:\n  State: error, main.lua:1: stack overflow\n");
+		game::print("resting:\n  State: not loaded, load it with bxt_plugins_load resting\nsoon:\n  State: will be loaded in a moment\n");
+		game::print("stray:\n  State: can't be loaded, there's no main.lua or plugin.dll in its folder\n");
 	};
 	game::Start();
 	game::Frame();
 	// The list itself stays hidden.
-	CHECK(!Has(game::console, "Plugins are on"));
+	CHECK(!Has(game::console, "State: loaded"));
 	game::Frame();
 	CHECK(Has(game::console, "\"early\" doesn't work"));
 	CHECK(!Has(game::console, "stray")); // Nobody tried to load it.
@@ -393,7 +426,8 @@ static void TestPlugin()
 	CHECK(Has(text, "Loaded in a moment: soon\n"));
 	CHECK(Has(text, "PROBLEM: The plugin \"stray\""));
 	CHECK(Has(text, "PROBLEM: The plugin \"early\"") && Has(text, "Error: main.lua:1: stack overflow"));
-	CHECK(!Has(text, "Plugins are on"));
+	CHECK(!Has(text, "State: loaded") && !Has(text, "Loaded Plugins"));
+	CHECK(Has(text, "can't be loaded together"));
 
 	CHECK(Has(game::Typed("bxt_debug_what Cbuf_AddText: overflow"), "lost"));
 	CHECK(Has(game::Typed("bxt_debug_what hello"), "don't know"));
@@ -409,9 +443,14 @@ static void TestPlugin()
 	game::Send(BXT_EVENT_UNLOAD);
 
 	// With an older Bunnymod XT.
+	game::print_info = nullptr;
+	game::print_list = [] {
+		game::print("Plugins are on. Folder: x\n- Debugger 1.0 (native): loaded\n- resting (script): not loaded, load it with bxt_plugin_load resting\n");
+	};
 	game::Start();
 	UseCommands(OLD_COMMANDS);
-	CHECK(Has(game::Typed("bxt_debug"), "Load one with bxt_plugin_load <name>."));
+	text = game::Typed("bxt_debug");
+	CHECK(Has(text, "Working: Debugger 1.0\n") && Has(text, "Not loaded: resting. Load one with bxt_plugin_load <name>."));
 	UseCommands(NEW_COMMANDS);
 	game::Send(BXT_EVENT_UNLOAD);
 

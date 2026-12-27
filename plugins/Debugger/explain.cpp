@@ -347,6 +347,13 @@ namespace debugger
 		return old ? OLD_COMMANDS : NEW_COMMANDS;
 	}
 
+	std::string FindStateCommands(const std::filesystem::path& library)
+	{
+		std::string contents;
+		const bool info = ReadWhole(library, contents) && Has(contents, "bxt_plugins_info");
+		return info ? "bxt_plugins_info all;bxt_plugins_list" : FindCommands(library) + "list";
+	}
+
 	void UseCommands(const std::string& start)
 	{
 		commands = start;
@@ -565,18 +572,8 @@ namespace debugger
 		return std::nullopt;
 	}
 
-	std::optional<Listed> ReadListLine(const std::string& line)
+	static void ReadState(const std::string& state, Listed& listed)
 	{
-		if (!StartsWith(line, "- "))
-			return std::nullopt;
-		auto type = line.find(" (script): ");
-		if (type == std::string::npos)
-			type = line.find(" (native): ");
-		if (type == std::string::npos)
-			return std::nullopt;
-
-		Listed listed{ line.substr(2, type - 2), "", Listed::NOT_LOADED, "", false };
-		const auto state = line.substr(type + 11);
 		if (state == "loaded") {
 			listed.state = Listed::LOADED;
 		} else if (state == "will be loaded in a moment") {
@@ -586,6 +583,38 @@ namespace debugger
 			listed.error = Between(state, ", ");
 			listed.unusable = StartsWith(state, "can't");
 		}
+	}
+
+	void ListReader::Read(const std::string& line)
+	{
+		// "name:", and then lines such as "  State: loaded".
+		if (StartsWith(line, "  State: ")) {
+			if (!heading.empty()) {
+				plugins.push_back({ heading, "", Listed::NOT_LOADED, "", false });
+				ReadState(line.substr(9), plugins.back());
+			}
+			return;
+		}
+		if (StartsWith(line, "  Version: ")) {
+			if (!plugins.empty() && plugins.back().name == heading)
+				plugins.back().version = line.substr(11);
+			return;
+		}
+		if (StartsWith(line, " "))
+			return;
+		heading = EndsWith(line, ":") ? line.substr(0, line.size() - 1) : "";
+
+		// The list of older versions: "- name 1.0 by Author (script): loaded".
+		if (!StartsWith(line, "- "))
+			return;
+		auto type = line.find(" (script): ");
+		if (type == std::string::npos)
+			type = line.find(" (native): ");
+		if (type == std::string::npos)
+			return;
+
+		Listed listed{ line.substr(2, type - 2), "", Listed::NOT_LOADED, "", false };
+		ReadState(line.substr(type + 11), listed);
 		// Only a name that isn't allowed can have spaces, and then there's nothing after it.
 		if (!Has(listed.error, "folder name can only have")) {
 			const auto rest = listed.name;
@@ -593,6 +622,6 @@ namespace debugger
 			if (rest.size() > listed.name.size() && !StartsWith(rest.substr(listed.name.size()), " by "))
 				listed.version = FirstWord(rest.substr(listed.name.size()));
 		}
-		return listed;
+		plugins.push_back(std::move(listed));
 	}
 }
