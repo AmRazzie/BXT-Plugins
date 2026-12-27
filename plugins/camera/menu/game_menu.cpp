@@ -38,6 +38,14 @@ namespace camera
 			return std::find(std::begin(DEMO_UNUSED), std::end(DEMO_UNUSED), binding) == std::end(DEMO_UNUSED);
 		}
 
+		// The same, but the buttons are more important than shooting, because the player holds the key for them.
+		bool IsForWalking(const std::string& binding)
+		{
+			const char* const walking[] = { "+forward", "+back", "+moveleft", "+moveright", "+moveup", "+movedown", "+left", "+right", "+jump", "+duck",
+				"+speed", "+strafe" };
+			return IsForPlayer(binding) && std::find(std::begin(walking), std::end(walking), binding) != std::end(walking);
+		}
+
 		// What the menu shows and does. Most of it are the commands, whose answers it also shows.
 		class GameMenuActions : public MenuActions
 		{
@@ -188,12 +196,13 @@ namespace camera
 			std::vector<std::string> PlayerKeys() override
 			{
 				std::vector<std::string> commands(std::begin(DEMO_UNUSED), std::end(DEMO_UNUSED));
-				for (const auto other : { "+strafe", "+klook", "+mlook", "+jlook", "+showscores", "+voicerecord", "+commandmenu", "+graph" })
+				const bool walking = MenuSharesKeys();
+				for (const auto other : { "+moveup", "+movedown", "+strafe", "+klook", "+mlook", "+jlook", "+showscores", "+voicerecord", "+commandmenu", "+graph" })
 					commands.push_back(other);
 				std::vector<std::string> keys;
 				const auto client = game->Client();
 				for (const auto& command : commands) {
-					const auto key = client && IsForPlayer(command) ? client->Key_LookupBinding(command.c_str()) : nullptr;
+					const auto key = client && (walking ? IsForWalking(command) : IsForPlayer(command)) ? client->Key_LookupBinding(command.c_str()) : nullptr;
 					if (!key || !*key)
 						continue;
 					keys.push_back(key);
@@ -393,7 +402,14 @@ namespace camera
 
 	bool MenuHasMouse()
 	{
-		return menu.IsOpen() || (pointer_key && menu.Detached() && !Enabled(cvars.hide_hud));
+		if (menu.IsOpen())
+			return pointer_key || !menu.HasPointerKey();
+		return pointer_key && menu.Detached() && !Enabled(cvars.hide_hud);
+	}
+
+	bool MenuSharesKeys()
+	{
+		return menu.HasPointerKey();
 	}
 
 	int MenuUses()
@@ -471,6 +487,12 @@ namespace camera
 			menu.Point(false);
 		}
 
+		bool ForMenu(int key)
+		{
+			// Names and new keys can have any key.
+			return MenuOpen() && (menu.Typing() || !menu.HasPointerKey() || (pointer_key && IsFixed(key)));
+		}
+
 		bool Take(int key, int down)
 		{
 			if (key == K_SHIFT)
@@ -479,7 +501,7 @@ namespace camera
 				Release(key);
 				return taken.erase(key) != 0;
 			}
-			if (!MenuOpen() || ConsoleOpen()) {
+			if (!ForMenu(key) || ConsoleOpen()) {
 				last = key;
 				last_time = Now();
 				pressed[key] = Now();
@@ -498,8 +520,8 @@ namespace camera
 				return !name.empty() && (name == new_open_keys[static_cast<int>(tab)] || SameName(name, menu_actions.OpenKey(tab)));
 			};
 			// The key for another tab shows it first.
-			const bool other = opens(MenuTab::PATH) || opens(MenuTab::DEMOS) || opens(MenuTab::OPTIONS);
-			Give(key, opens(MenuTab::CAMERAS) || (other ? opens(menu.Tab()) : key == opened_with));
+			const bool any = opens(MenuTab::CAMERAS) || opens(MenuTab::PATH) || opens(MenuTab::DEMOS) || opens(MenuTab::OPTIONS);
+			Give(key, any ? opens(menu.Tab()) : key == opened_with);
 			return true;
 		}
 	}
@@ -554,28 +576,32 @@ namespace camera
 
 		bool PressInGame(int key, const char* binding)
 		{
-			if (MenuOpen() || Map().empty())
+			if (Map().empty())
 				return false;
-			const bool detached = menu.Detached();
-			if (detached && !Enabled(cvars.hide_hud)) {
-				if (menu.IsPointerKey(key)) {
-					pointer_key = key;
-					control::mouse_started = false;
-					menu.Point(true);
-					return true;
-				}
-				if (key == K_MOUSE1 && pointer_key) {
-					menu.KeyDown(key, false);
-					return true;
-				}
+			const bool open = MenuOpen(), detached = menu.Detached(), all = Enabled(cvars.game_keys);
+			const bool shares = menu.HasPointerKey();
+			if ((open || detached || all) && menu.IsPointerKey(key)) {
+				pointer_key = key;
+				control::mouse_started = false;
+				menu.Point(true);
+				return true;
+			}
+			if (key == K_MOUSE1 && !open && MenuHasMouse()) {
+				menu.KeyDown(key, false);
+				return true;
 			}
 			if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && ScrollKeyHeld() && Scroll(key == K_MWHEELUP ? 1 : -1))
 				return true;
 			const std::string bound = binding ? binding : "";
-			const bool all = Enabled(cvars.game_keys);
-			if ((!all && !detached) || IsForPlayer(bound)
+			if ((!open && !all && !detached) || (shares && !pointer_key) || (shares ? IsForWalking(bound) : IsForPlayer(bound))
 				|| std::find(std::begin(OPEN_COMMANDS), std::end(OPEN_COMMANDS), bound) != std::end(OPEN_COMMANDS))
 				return false;
+			if (open) {
+				if (!menu.Uses(key))
+					return false;
+				Give(key, false);
+				return true;
+			}
 			// The ones that the player sees come first. They also work without a HUD, for showing it again.
 			auto action = detached ? menu.DetachedAction(key, game->PlayingDemo()) : MenuAction::NONE;
 			if (action == MenuAction::NONE && all)
@@ -615,15 +641,7 @@ namespace camera
 
 	bool ClosesMenu(const std::string& command)
 	{
-		return command == OPEN_COMMANDS[static_cast<int>(MenuTab::CAMERAS)] || command == OPEN_COMMANDS[static_cast<int>(menu.Tab())];
-	}
-
-	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*)
-	{
-		if (menu.IsOpen())
-			menu.Close();
-		else
-			OpenMenu();
+		return command == OPEN_COMMANDS[static_cast<int>(menu.Tab())];
 	}
 
 	namespace
@@ -635,6 +653,11 @@ namespace camera
 			else if (menu.IsOpen() || OpenMenu())
 				menu.ShowTab(tab);
 		}
+	}
+
+	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		OpenTab(MenuTab::CAMERAS);
 	}
 
 	void BXT_CALL PathMenuCommand(bxt_plugin*, int, const char* const*, void*)

@@ -260,6 +260,8 @@ namespace camera
 				Place pointer = {};
 				TurnInDemo(*client, pointer, now);
 				MoveMenuPointer(*client, pointer.angles);
+				if (const auto placed = enabled && MenuSharesKeys() ? Selected() : nullptr)
+					Move(placed->place, Keys(), frame_time);
 				return;
 			}
 			if (const auto camera = Orbiting()) {
@@ -287,6 +289,8 @@ namespace camera
 				Turn(*client, pointer, frame_time, cmd);
 				MoveMenuPointer(*client, pointer.angles);
 				turned_by_engine = demo;
+				if (placed && !demo && MenuSharesKeys())
+					Move(placed->place, *cmd, frame_time);
 				if (enabled)
 					StopPlayer(*cmd);
 				for (int i = 0; i < 3; ++i)

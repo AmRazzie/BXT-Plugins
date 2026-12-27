@@ -193,7 +193,7 @@ The pointer of the menu uses the same trick. The game's own function turns somet
 
 `Key_Event` gives the keys to the menu instead of the engine while the menu is open and the console isn't. The key that was pressed right before `bxt_camera_menu` ran also closes it, so the plugin doesn't need to know the binds. Choosing another key for the menu runs the normal `bind` command.
 
-The detached buttons are drawn by the same code while the menu is closed. While the player holds the key for the pointer, only the mouse goes to them, so the keys for walking still get to the game.
+The detached buttons are drawn by the same code while the menu is closed. If the player chose a key for the pointer, `Key_Event` only keeps the arrows, Enter, Esc, the wheel and the left mouse button, while that key is held. The other keys go through the engine to `HUD_Key_Event`, which knows their binds, so the ones for walking still get to the game.
 
 ## Following
 

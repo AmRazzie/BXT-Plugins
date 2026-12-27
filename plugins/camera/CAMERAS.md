@@ -37,7 +37,7 @@ bind KP_MINUS "bxt_camera_zoom_out"
 - **On the right** are the settings of the selected camera. Drag the sliders, turn the mouse wheel over them, or use the arrow keys. The camera's picture shows the change right away.
 - **Position** locks the camera, so that it can't be moved by accident. The key K does the same.
 - **Belongs to** chooses if the camera is for the map, or for [a demo or a folder](#cameras-for-demos-and-folders). You can change it while a demo plays.
-- **Turn with mouse** lets you [turn a camera](#turning-it-with-the-mouse) that moves behind you with your mouse. The menu closes, and the same button stops it. **After turning** chooses if the camera goes back behind you then, or keeps the angle.
+- **Turn with mouse** lets you [turn a camera](#turning-it-with-the-mouse) that moves behind you with your mouse. The menu closes, unless you can [play while it's open](README.md#playing-while-the-menu-is-open), and the same button stops it. **After turning** chooses if the camera goes back behind you then, or keeps the angle.
 - **Angle sideways** and **Angle up, down** are from where the camera sees its target.
 - **Hide picture** hides the camera's picture.
 - **Switching** has the settings for [switching by itself](#switching-by-itself).
@@ -47,7 +47,7 @@ bind KP_MINUS "bxt_camera_zoom_out"
 
 The settings for all cameras are on the tab **Options**, on the page **Cameras**. The page **New cameras** has the default settings for following. The buttons at the bottom are [the same on every tab](README.md#the-menu).
 
-While you fly a camera, opening the menu stops it until you close the menu.
+While you fly a camera, opening the menu stops it until you close the menu. With a key for [playing while it's open](README.md#playing-while-the-menu-is-open), you can go on flying.
 
 ## The tab for paths
 
