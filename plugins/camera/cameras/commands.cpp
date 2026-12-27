@@ -23,8 +23,13 @@ namespace camera
 		{ "side", cvars.follow_side, nullptr, &FollowSettings::side, -180, 180 },
 		{ "tilt", cvars.follow_tilt, nullptr, &FollowSettings::tilt, -89, 89 },
 		{ "keep_angle", cvars.follow_keep_angle, &cvars.default_keep_angle, &FollowSettings::keep_angle, 0, 1 },
-		{ "auto", cvars.auto_use, nullptr, &FollowSettings::auto_use, 0, 1 },
-		{ "auto_seconds", cvars.auto_own_seconds, nullptr, &FollowSettings::auto_seconds, 0, 3600 },
+		{ "auto", cvars.auto_use, nullptr, &FollowSettings::auto_use, 0, 1, true },
+		{ "auto_when", cvars.auto_when, &cvars.default_auto_when, &FollowSettings::auto_when, 0, 3, true },
+		{ "auto_seconds", cvars.auto_seconds, &cvars.default_auto_seconds, &FollowSettings::auto_seconds, 0.1f, 3600, true },
+		{ "auto_lost", cvars.auto_lost, &cvars.default_auto_lost, &FollowSettings::auto_lost, 0, 3600, true },
+		{ "auto_shortest", cvars.auto_shortest, &cvars.default_auto_shortest, &FollowSettings::auto_shortest, 0, 3600, true },
+		{ "auto_random", cvars.auto_random, &cvars.default_auto_random, &FollowSettings::auto_random, 0, 1, true },
+		{ "glide", cvars.select_time, &cvars.default_select_time, &FollowSettings::glide, 0, 60, true },
 	};
 
 	namespace
@@ -120,7 +125,8 @@ namespace camera
 	{
 		for (const auto& setting : follow_settings) {
 			const auto value = from.settings.find(setting.name);
-			if (value != from.settings.end())
+			// A 0 below the smallest value is from version 2.32, where it meant the same as for other cameras.
+			if (value != from.settings.end() && (value->second != 0 || setting.min <= 0))
 				camera.settings.*setting.value = std::min(std::max(static_cast<float>(value->second), setting.min), setting.max);
 		}
 		// Files from before that don't have these.
@@ -756,6 +762,7 @@ namespace camera
 			{ "bxt_camera_select", SelectCommand },
 			{ "bxt_camera_next", NextCommand },
 			{ "bxt_camera_previous", PreviousCommand },
+			{ "bxt_camera_auto_copy", auto_switch::CopyCommand },
 			{ "bxt_camera_auto_moment", auto_switch::MomentCommand },
 			{ "bxt_camera_auto_moment_remove", auto_switch::RemoveMomentCommand },
 			{ "bxt_camera_lock", LockCommand },

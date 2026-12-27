@@ -134,7 +134,9 @@ What else has to be right:
 
 Only the selected camera is drawn, so the views are the same with any number of cameras. Selecting another one changes the position, angles and field of view of the second view in the next frame. A recording doesn't notice it, because it only takes the picture of whatever the second view shows.
 
-With `bxt_camera_select_time`, the values in between are calculated for every frame, starting and ending slowly. This uses the real time, or the time of the video while there's a recording, so that it's also smooth in a video that is made slowly.
+With `bxt_camera_select_time` of the new camera, the values in between are calculated for every frame, starting and ending slowly. This uses the real time, or the time of the video while there's a recording, so that it's also smooth in a video that is made slowly.
+
+Switching to the next camera counts the seconds of the game, so it stands still in a pause. While a demo moves forward quickly, a frame has many seconds, and they are split into small steps so that the same cameras get selected as at normal speed. When a demo starts again, the first camera of every map is selected.
 
 `bxt_camera_fov` is one variable for all cameras. The plugin writes the value of a camera into it when that one gets selected, and keeps the changes for it after that.
 

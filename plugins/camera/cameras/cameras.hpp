@@ -45,9 +45,10 @@ namespace camera
 		// From where it sees the target, in degrees away from its place behind it. The tilt is the angle up and down.
 		float side = 0, tilt = 0;
 		float keep_angle = 0; // 0 or 1. The angle to which the player turned it stays, and is the one above.
-		// For selecting the next camera without the player: whether it can be this one, and after how many seconds comes the
-		// next one, or 0 if it's the same as for other cameras.
-		float auto_use = 1, auto_seconds = 0;
+		// For selecting the next camera without the player, see auto_switch. Another camera can only switch to this one if
+		// auto_use is 1. The others are for when and how the next one comes after this one.
+		float auto_use = 1, auto_when = 0, auto_seconds = 5, auto_lost = 1, auto_shortest = 2, auto_random = 0;
+		float glide = 0; // How many seconds the view takes to go to this camera.
 	};
 
 	// The player turns the camera around the target with the mouse, while the player can still move.

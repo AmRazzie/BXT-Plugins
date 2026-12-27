@@ -12,6 +12,7 @@
 #include "game_menu.hpp"
 #include "playback.hpp"
 #include "saved.hpp"
+#include "scene.hpp"
 #include "times.hpp"
 
 namespace camera
@@ -464,6 +465,8 @@ namespace camera
 		void NewLevel()
 		{
 			playback.NewLevel();
+			if (playback.Level() == 1)
+				auto_switch::DemoStarted();
 			loaded = true;
 			ready_frames = 0;
 			// The new level didn't start its own ones yet.

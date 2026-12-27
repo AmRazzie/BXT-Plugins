@@ -460,6 +460,10 @@ namespace camera
 	{
 		if (!Enabled(action))
 			return;
+		if (page == MenuPage::AUTO && action == MenuAction::DEFAULTS)
+			action = MenuAction::AUTO_DEFAULTS;
+		if (page == MenuPage::AUTO && action == MenuAction::MAKE_DEFAULT)
+			action = MenuAction::AUTO_MAKE_DEFAULT;
 		message.clear();
 		if (page == MenuPage::KINDS && action == MenuAction::ADD) {
 			Step(setting, 1);
@@ -840,7 +844,7 @@ namespace camera
 		const int start = tabs[TAB_COUNT - 1].x + width + 2 * GAP, room = area.x + area.width - start;
 		const auto text = Fit(canvas, page == MenuPage::KEYS ? "Keys for " + name
 			: page == MenuPage::KINDS ? "Kind of the new camera"
-			: page == MenuPage::AUTO ? cameras.empty() ? "Switching to the next camera" : "Switching, and for \"" + cameras[camera] + "\""
+			: page == MenuPage::AUTO ? cameras.empty() ? "Switching to the next camera" : "Switching from \"" + cameras[camera] + "\""
 			: page == MenuPage::OPTIONS ? "Options for " + name
 			: tab == MenuTab::DEMOS ? "Demos in the folder of the game"
 			: cameras.empty() ? "" : "Settings of \"" + cameras[camera] + "\"", room);

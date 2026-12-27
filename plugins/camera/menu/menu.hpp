@@ -61,6 +61,7 @@ namespace camera
 	enum class MenuAction { NONE, TAB, PAGE, CLOSE,
 		// For cameras.
 		ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT, AUTO, MOMENT,
+		AUTO_DEFAULTS, AUTO_MAKE_DEFAULT, // The same buttons as above on the page for switching.
 		SCROLL, // For its key, which the player holds in the game while they turn the mouse wheel.
 		// For demos.
 		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO, WHOLE_LEVEL };

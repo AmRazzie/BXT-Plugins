@@ -122,6 +122,7 @@ namespace camera
 			CheckViews();
 			UpdateCrosshair();
 			control::Demo();
+			auto_switch::CheckStart();
 			next_HUD_Frame(time);
 		}
 
@@ -205,13 +206,19 @@ namespace camera
 				&& cvar(cvars.follow_tilt, "bxt_camera_follow_tilt", "0")
 				&& cvar(cvars.follow_keep_angle, "bxt_camera_follow_keep_angle", "0")
 				&& cvar(cvars.orbit_player, "bxt_camera_orbit_player", "1")
-				&& cvar(cvars.auto_when, "bxt_camera_auto", "off")
+				&& cvar(cvars.auto_on, "bxt_camera_auto", "1")
+				&& cvar(cvars.auto_use, "bxt_camera_auto_use", "1")
+				&& cvar(cvars.auto_when, "bxt_camera_auto_when", "0")
 				&& cvar(cvars.auto_seconds, "bxt_camera_auto_seconds", "5")
 				&& cvar(cvars.auto_lost, "bxt_camera_auto_lost", "1")
 				&& cvar(cvars.auto_shortest, "bxt_camera_auto_shortest", "2")
 				&& cvar(cvars.auto_random, "bxt_camera_auto_random", "0")
-				&& cvar(cvars.auto_use, "bxt_camera_auto_use", "1")
-				&& cvar(cvars.auto_own_seconds, "bxt_camera_auto_own_seconds", "0")
+				&& cvar(cvars.default_auto_when, "bxt_camera_default_auto_when", "0")
+				&& cvar(cvars.default_auto_seconds, "bxt_camera_default_auto_seconds", "5")
+				&& cvar(cvars.default_auto_lost, "bxt_camera_default_auto_lost", "1")
+				&& cvar(cvars.default_auto_shortest, "bxt_camera_default_auto_shortest", "2")
+				&& cvar(cvars.default_auto_random, "bxt_camera_default_auto_random", "0")
+				&& cvar(cvars.default_select_time, "bxt_camera_default_select_time", "0")
 				&& cvar(cvars.default_belongs, "bxt_camera_default_belongs_to", "map")
 				&& cvar(cvars.default_distance, "bxt_camera_default_distance", "150")
 				&& cvar(cvars.default_height, "bxt_camera_default_height", "40")

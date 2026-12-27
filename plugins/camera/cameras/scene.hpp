@@ -106,6 +106,7 @@ namespace camera
 		bxt_cvar** standard; // Or nullptr.
 		float FollowSettings::*value;
 		float min, max;
+		bool switching = false; // It's about switching to other cameras and not about following.
 	};
 	extern const std::vector<FollowSetting> follow_settings;
 
@@ -142,18 +143,21 @@ namespace camera
 	// Whether the camera sees the player now, or would if it was selected.
 	bool SeesPlayer(const PlacedCamera& camera);
 
-	// Selects the next camera without the player.
+	// Selects the next camera without the player. At a moment of a demo, that's the camera with this moment.
 	namespace auto_switch
 	{
-		// After some seconds, some seconds after the camera saw the player for the first time, when the player is out of its view,
-		// or at moments of the demo.
-		enum class When { OFF, TIME, SEEN, VIEW, DEMO };
-		extern const std::vector<std::string> WHEN; // In the variable.
-		When Mode();
-		// The player flies a camera or changes its settings now.
-		bool Waits();
+		// Otherwise, every camera has its own way: after some seconds, some seconds after it saw the player for the first time,
+		// or when the player is out of its view.
+		enum class When { NEVER, TIME, SEEN, VIEW };
+		bool On(); // For all cameras.
 		// Before the camera is moved in a frame.
 		void Update(double passed);
+		// A demo plays from its start, also to go back in it.
+		void DemoStarted();
+		// In every frame, also on maps without cameras. Then the first camera of every map is selected.
+		void CheckStart();
+		// Gives the settings of the selected camera to the other ones of the map.
+		void BXT_CALL CopyCommand(bxt_plugin*, int, const char* const*, void*);
 
 		constexpr size_t MOST_MOMENTS = 100;
 		std::string MomentText(double time);

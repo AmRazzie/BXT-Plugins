@@ -128,7 +128,6 @@ namespace camera
 					Switch("Show yourself", cvars.player),
 					Switch("Crosshair", cvars.crosshair, "In the middle", "Where you aim"),
 					{ "Flying speed", cvars.speed, MIN_SPEED, 10, 0.1f },
-					{ "Glide seconds", cvars.select_time, 0, 10, 0.25f },
 					{ "New cameras are for", cvars.default_belongs, 0, 0, 1, { "The map", "The demo", "The folder" },
 						static_cast<int>(std::find(BELONGS.begin(), BELONGS.end(), LowerText(cvars.default_belongs)) - BELONGS.begin()) % 3, [](int value) {
 							api->cvar_set(plugin, cvars.default_belongs, BELONGS[value].c_str());
@@ -160,30 +159,52 @@ namespace camera
 			std::vector<Row> Auto() override
 			{
 				using namespace auto_switch;
-				std::vector<Row> rows = {
-					{ "Next camera", cvars.auto_when, 0, 0, 1, { "Only when you choose it", "After some seconds", "After it first sees you",
-						"When it doesn't see you", "At moments of the demo" }, static_cast<int>(Mode()), [](int value) {
-							api->cvar_set(plugin, cvars.auto_when, WHEN[value].c_str());
-							return std::string(value ? "This starts when you close the menu." : "");
-						} },
-					{ "Seconds", cvars.auto_seconds, 0.5f, 60, 0.5f },
-					{ "Seconds out of view", cvars.auto_lost, 0, 10, 0.25f },
-					{ "Shortest time", cvars.auto_shortest, 0, 30, 0.5f },
-					Switch("Order", cvars.auto_random, "Like in the list", "Random"),
-					{ "Glide seconds", cvars.select_time, 0, 10, 0.25f },
-				};
+				auto on = Switch("All cameras", cvars.auto_on, "Stay until you choose", "Switch by themselves");
+				on.value = On();
+				std::vector<Row> rows = { on };
 				const auto placed = Selected();
 				if (!placed)
 					return rows;
-				rows.push_back(Switch("This camera", cvars.auto_use, "Gets skipped", "Takes part"));
-				rows.push_back({ "Its own seconds", cvars.auto_own_seconds, 0, 60, 0.5f });
+				const auto add = [&](const Row& row) { rows.push_back(row); };
+				add({ "The next one comes", cvars.auto_when, 0, 0, 1, { "Never", "After some seconds", "After it first sees you", "When it doesn't see you" },
+					static_cast<int>(placed->settings.auto_when), [](int value) {
+						SetNumber(cvars.auto_when, static_cast<float>(value));
+						UpdateSettings();
+						return std::string(value ? "This starts when you close the menu." : "");
+					} });
+				add({ "Seconds", cvars.auto_seconds, 0.5f, 60, 0.5f });
+				add({ "Seconds out of view", cvars.auto_lost, 0, 10, 0.25f });
+				add({ "Shortest time", cvars.auto_shortest, 0, 30, 0.5f });
+				add(Switch("The next one is", cvars.auto_random, "Next in the list", "Any other one"));
+				add(Switch("Other cameras", cvars.auto_use, "Skip this one", "Can switch to this"));
+				add({ "Glide seconds", cvars.select_time, 0, 10, 0.25f });
+				add({ "These settings", nullptr, 0, 0, 1, { "Use for all cameras" }, 0, [](int) { return RunCommand(CopyCommand); } });
 				for (const auto moment : placed->moments)
-					rows.push_back({ "At " + MomentText(moment), nullptr, 0, 0, 1, { "Remove this moment" }, 0, [moment](int) {
+					add({ "At " + MomentText(moment), nullptr, 0, 0, 1, { "Remove this moment" }, 0, [moment](int) {
 						if (const auto placed = Selected())
 							RemoveMoment(*placed, moment, 0);
 						return std::string();
 					} });
 				return rows;
+			}
+
+			// The ones for following or for switching.
+			std::string UseDefaults(PlacedCamera& camera, bool switching)
+			{
+				const auto defaults = DefaultSettings();
+				for (const auto& setting : follow_settings)
+					if (setting.switching == switching)
+						camera.settings.*setting.value = defaults.*setting.value;
+				ShowSettings();
+				return std::string("The camera has the default settings for ") + (switching ? "switching" : "following") + " now.";
+			}
+
+			std::string MakeDefaults(const PlacedCamera& camera, bool switching)
+			{
+				for (const auto& setting : follow_settings)
+					if (setting.standard && setting.switching == switching)
+						SetNumber(*setting.standard, camera.settings.*setting.value);
+				return std::string("New cameras get these settings for ") + (switching ? "switching" : "following") + " now.";
 			}
 
 			bool Enabled(MenuAction action) override
@@ -251,23 +272,11 @@ namespace camera
 				case MenuAction::RECORD: return RunCommand(RecordCommand);
 				case MenuAction::REMOVE: return RunCommand(RemoveCommand);
 				case MenuAction::DEFAULTS:
-					if (!placed)
-						return "";
-					{
-						auto settings = DefaultSettings();
-						settings.auto_use = placed->settings.auto_use;
-						settings.auto_seconds = placed->settings.auto_seconds;
-						placed->settings = settings;
-					}
-					ShowSettings();
-					return "The camera has the default settings for following now.";
+				case MenuAction::AUTO_DEFAULTS:
+					return placed ? UseDefaults(*placed, action == MenuAction::AUTO_DEFAULTS) : "";
 				case MenuAction::MAKE_DEFAULT:
-					if (!placed)
-						return "";
-					for (const auto& setting : follow_settings)
-						if (setting.standard)
-							SetNumber(*setting.standard, placed->settings.*setting.value);
-					return "New cameras get these settings for following now.";
+				case MenuAction::AUTO_MAKE_DEFAULT:
+					return placed ? MakeDefaults(*placed, action == MenuAction::AUTO_MAKE_DEFAULT) : "";
 				default: return "";
 				}
 			}

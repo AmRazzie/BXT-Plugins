@@ -16,8 +16,6 @@ namespace camera
 {
 	namespace auto_switch
 	{
-		const std::vector<std::string> WHEN = { "off", "time", "seen", "view", "demo" };
-
 		namespace
 		{
 			// About the selected camera, in seconds of the game.
@@ -29,7 +27,8 @@ namespace camera
 				double since_seen = 0;
 				double lost = 0; // How long the player is out of its view.
 			} now;
-			When last_when = When::OFF;
+			When last_when = When::NEVER;
+			bool demo_started = false;
 
 			// The one whose camera was selected last.
 			struct Moment
@@ -77,7 +76,7 @@ namespace camera
 						others.push_back((selected + i) % all.size());
 				if (others.empty())
 					return false;
-				Select(list, others[Enabled(cvars.auto_random) ? Random(static_cast<int>(others.size())) : 0]);
+				Select(list, others[list.Selected()->settings.auto_random != 0 ? Random(static_cast<int>(others.size())) : 0]);
 				return true;
 			}
 
@@ -96,7 +95,7 @@ namespace camera
 				if (seeing.empty())
 					return false;
 				std::sort(seeing.begin(), seeing.end());
-				Select(list, seeing[Enabled(cvars.auto_random) ? Random(static_cast<int>(seeing.size())) : 0].second);
+				Select(list, seeing[list.Selected()->settings.auto_random != 0 ? Random(static_cast<int>(seeing.size())) : 0].second);
 				return true;
 			}
 
@@ -108,7 +107,7 @@ namespace camera
 					SelectSeeing(list);
 					return;
 				}
-				if (now.lost < Number(cvars.auto_lost, 0, 60) || SelectSeeing(list))
+				if (now.lost < selected.settings.auto_lost || SelectSeeing(list))
 					return;
 				const auto& all = list.All();
 				const auto behind = std::find_if(all.begin(), all.end(), [](const PlacedCamera& camera) {
@@ -139,54 +138,110 @@ namespace camera
 			}
 		}
 
-		When Mode()
+		bool On()
 		{
-			const auto found = std::find(WHEN.begin(), WHEN.end(), LowerText(cvars.auto_when));
-			return found == WHEN.end() ? When::OFF : static_cast<When>(found - WHEN.begin());
+			// In version 2.32, this had words such as "time".
+			const auto text = LowerText(cvars.auto_on);
+			return text != "0" && text != "off";
 		}
 
-		bool Waits()
+		namespace
 		{
-			return control::enabled || MenuShowsCameras();
+			// The player changes the cameras.
+			bool Waits()
+			{
+				return control::enabled || MenuShowsCameras();
+			}
+
+			// So that everything is the same every time the demo plays.
+			void SelectFirst()
+			{
+				UpdateSettings();
+				for (auto& each : cameras) {
+					auto& list = each.second;
+					const auto& all = list.All();
+					if (std::none_of(all.begin(), all.end(), [](const PlacedCamera& camera) {
+						return static_cast<When>(camera.settings.auto_when) != When::NEVER || !camera.moments.empty();
+					}))
+						continue;
+					const auto first = std::find_if(all.begin(), all.end(), TakesPart);
+					list.SelectAt(first == all.end() ? 0 : first - all.begin());
+				}
+				UpdateSettings();
+				now = {};
+				last_moment = {};
+			}
+
+			void Step(double passed)
+			{
+				auto& list = cameras[Map()];
+				const auto& selected = *list.Selected();
+				const auto& settings = selected.settings;
+				const auto when = static_cast<When>(settings.auto_when);
+				if (now.camera != selected.id || when != last_when) {
+					now = {};
+					now.camera = selected.id;
+				}
+				last_when = when;
+				if (when == When::NEVER)
+					return;
+				now.selected += passed;
+				if (when != When::TIME) {
+					const bool sees = SeesPlayer(selected);
+					now.lost = sees ? 0 : now.lost + passed;
+					if (now.seen)
+						now.since_seen += passed;
+					now.seen |= sees;
+				}
+				if (now.selected < settings.auto_shortest)
+					return;
+				if (when == When::VIEW)
+					SelectForView(list);
+				else if ((when == When::TIME ? now.selected : now.seen ? now.since_seen : -1) >= settings.auto_seconds && !SelectNext(list))
+					now = {};
+			}
+		}
+
+		void DemoStarted()
+		{
+			demo_started = true;
+		}
+
+		void CheckStart()
+		{
+			// While the menu is open, it only counts if the player really goes to the start, and not a few seconds back.
+			if (!demo_started || (Waits() && demo::Moving()))
+				return;
+			demo_started = false;
+			constexpr double START = 1;
+			if (On() && !control::enabled && (!Waits() || demo::GetTimeline().position < START))
+				SelectFirst();
 		}
 
 		void Update(double passed)
 		{
-			const auto selected = Selected();
-			const auto when = Mode();
-			if (!selected)
+			if (!On() || Waits())
 				return;
-			if (when != last_when || now.camera != selected->id) {
-				now = {};
-				now.camera = selected->id;
-			}
-			if (std::exchange(last_when, when) != when)
-				last_moment = {};
-			if (when == When::OFF || Waits())
-				return;
+			SelectForDemo(cameras[Map()]);
+			// While a demo goes somewhere else, much time passes in every frame.
+			constexpr double STEP = 0.1;
+			constexpr int MOST_STEPS = 50;
+			const int steps = std::min(static_cast<int>(passed / STEP) + 1, MOST_STEPS);
+			for (int i = 0; i < steps; ++i)
+				Step(passed / steps);
+		}
 
+		void BXT_CALL CopyCommand(bxt_plugin*, int, const char* const*, void*)
+		{
+			const auto placed = FindCamera();
+			if (!placed)
+				return;
 			auto& list = cameras[Map()];
-			if (when == When::DEMO) {
-				SelectForDemo(list);
-				return;
-			}
-			now.selected += passed;
-			if (when != When::TIME) {
-				const bool sees = SeesPlayer(*selected);
-				now.lost = sees ? 0 : now.lost + passed;
-				if (now.seen)
-					now.since_seen += passed;
-				now.seen |= sees;
-			}
-			if (now.selected < Number(cvars.auto_shortest, 0, 3600))
-				return;
-			if (when == When::VIEW) {
-				SelectForView(list);
-				return;
-			}
-			const float own = selected->settings.auto_seconds, seconds = own > 0 ? own : Number(cvars.auto_seconds, 0.1f, 3600);
-			if ((when == When::TIME ? now.selected : now.seen ? now.since_seen : -1) >= seconds && !SelectNext(list))
-				now = {};
+			for (size_t i = 0; i < list.All().size(); ++i)
+				for (const auto& setting : follow_settings)
+					if (setting.switching && setting.value != &FollowSettings::auto_use)
+						list.At(i).settings.*setting.value = placed->settings.*setting.value;
+			Print("All cameras of this map switch like \"" + placed->name + "\" now.");
 		}
 
 		std::string MomentText(double time)
@@ -246,7 +301,7 @@ namespace camera
 				return;
 			}
 			moments.insert(std::upper_bound(moments.begin(), moments.end(), time), time);
-			Print(MomentsText(*placed) + (Mode() == When::DEMO ? "" : " bxt_camera_auto demo turns that on."));
+			Print(MomentsText(*placed) + (On() ? "" : " bxt_camera_auto 1 turns that on."));
 		}
 
 		void BXT_CALL RemoveMomentCommand(bxt_plugin*, int argc, const char* const* argv, void*)
