@@ -1,0 +1,189 @@
+#include "crash.hpp"
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+
+namespace debugger
+{
+	namespace
+	{
+		using Place = CrashInfo::Place;
+
+		constexpr char SELF[] = "Debugger";
+		constexpr char FOR_AUTHORS[] = "--- For the author ---";
+		constexpr char AT_START[] = "Crashed at the start: ";
+
+		struct Writer
+		{
+			char* out;
+			size_t size;
+			size_t length = 0;
+
+			void Add(const char* format, ...)
+			{
+				if (length + 1 >= size)
+					return;
+				va_list arguments;
+				va_start(arguments, format);
+				const int added = vsnprintf(out + length, size - length, format, arguments);
+				va_end(arguments);
+				if (added > 0)
+					length = std::min(length + added, size - 1);
+			}
+		};
+
+		bool IsPlugin(const Place& place)
+		{
+			return (place.owner == Place::PLUGIN || place.owner == Place::UNLOADED_PLUGIN) && std::strcmp(place.name, SELF) != 0;
+		}
+
+		const char* Name(const Place& place)
+		{
+			switch (place.owner) {
+			case Place::PLUGIN:
+			case Place::UNLOADED_PLUGIN:
+			case Place::OTHER_FILE: return place.name;
+			case Place::BXT: return "Bunnymod XT";
+			case Place::ENGINE: return "engine";
+			case Place::CLIENT: return "client";
+			case Place::SERVER: return "server";
+			default: return "unknown";
+			}
+		}
+
+		void WriteCause(const CrashInfo& crash, Writer& w)
+		{
+			// Small addresses come from a pointer to nothing, plus the position of what was wanted from it.
+			const bool nothing = crash.address < 0x10000;
+			switch (crash.kind) {
+			case CrashInfo::READ:
+			case CrashInfo::WRITE:
+				w.Add(nothing ? "It tried to %s something that doesn't exist (a null pointer).\n"
+					: "It tried to %s memory that isn't there. Usually it kept something that the game had already removed.\n",
+					crash.kind == CrashInfo::READ ? "use" : "change");
+				break;
+			case CrashInfo::EXECUTE:
+				w.Add(nothing ? "It called a function that doesn't exist (a null pointer).\n"
+					: "It called a function at a place where there's no code.\n");
+				break;
+			case CrashInfo::STACK_OVERFLOW:
+				w.Add("A function called itself again and again without an end.\n");
+				break;
+			case CrashInfo::DIVISION:
+				w.Add("It divided a number by zero.\n");
+				break;
+			case CrashInfo::BAD_INSTRUCTION:
+				w.Add("It ran something that isn't code. A function may have been changed the wrong way.\n");
+				break;
+			case CrashInfo::CPP_EXCEPTION:
+				w.Add("It reported an error (a C++ exception) that nothing handled.\n");
+				break;
+			default:
+				w.Add("Windows stopped it with the error 0x%08X.\n", static_cast<unsigned>(crash.code));
+			}
+		}
+	}
+
+	const Place* FindCulprit(const CrashInfo& crash)
+	{
+		if (!crash.count)
+			return nullptr;
+		if (IsPlugin(crash.places[0]))
+			return &crash.places[0];
+		// The game often crashes in its own code because of what a plugin gave it.
+		for (size_t i = 1; i < crash.count; ++i)
+			if (IsPlugin(crash.places[i]))
+				return &crash.places[i];
+		for (size_t i = 0; i < crash.count; ++i)
+			if (crash.places[i].owner != Place::UNKNOWN)
+				return &crash.places[i];
+		return nullptr;
+	}
+
+	size_t WriteCrash(const CrashInfo& crash, char* out, size_t size)
+	{
+		Writer w{ out, size };
+		const auto culprit = FindCulprit(crash);
+		const bool sure = culprit == &crash.places[0];
+		const auto owner = culprit ? culprit->owner : Place::UNKNOWN;
+
+		w.Add("The game crashed on %s.\n", crash.time);
+		w.Add("  Where: ");
+		switch (owner) {
+		case Place::PLUGIN:
+			w.Add(sure ? "In the plugin \"%s\".\n" : "Not in a plugin itself, but the plugin \"%s\" was probably running, so it's the most likely cause.\n",
+				culprit->name);
+			break;
+		case Place::UNLOADED_PLUGIN:
+			w.Add("In the plugin \"%s\", after it was unloaded.\n", culprit->name);
+			break;
+		case Place::BXT:
+			w.Add("In Bunnymod XT itself. No DLL plugin was found in the crash.\n");
+			break;
+		case Place::ENGINE:
+		case Place::CLIENT:
+		case Place::SERVER:
+			w.Add("In the game's %s. No DLL plugin was found in the crash.\n", Name(*culprit));
+			break;
+		case Place::OTHER_FILE:
+			w.Add("In %s, which belongs to Windows, a driver or another program. No DLL plugin was found in the crash.\n", culprit->name);
+			break;
+		default:
+			w.Add("It couldn't be found out.\n");
+		}
+
+		w.Add("  Why: ");
+		if (owner == Place::UNLOADED_PLUGIN)
+			w.Add("The game still used a function of the plugin, because the plugin didn't undo all its changes.\n");
+		else
+			WriteCause(crash, w);
+
+		w.Add("  What to do: ");
+		if (owner == Place::PLUGIN)
+			w.Add("Turn it off with bxt_plugin_unload %s and see if the crash is gone. Then send this file to its author.\n", culprit->name);
+		else if (owner == Place::UNLOADED_PLUGIN)
+			w.Add("Restart the game instead of unloading this plugin while playing, and send this file to its author. It has to undo "
+				"its changes in BXT_EVENT_UNLOAD.\n");
+		else
+			w.Add("Try the same with bxt_plugins_enable 0. If it still crashes, the plugins aren't the cause.\n");
+		if (crash.starting) {
+			w.Add("  Good to know: It crashed while the game was starting. Plugins may be off the next time, to be safe. After turning off the plugin "
+				"with the problem, turn them on again with bxt_plugins_enable 1.\n");
+		}
+
+		w.Add("\n%s\n", FOR_AUTHORS);
+		if (crash.starting && owner == Place::PLUGIN)
+			w.Add("%s%s\n", AT_START, culprit->name);
+		w.Add("Error 0x%08X", static_cast<unsigned>(crash.code));
+		if (crash.kind == CrashInfo::READ || crash.kind == CrashInfo::WRITE || crash.kind == CrashInfo::EXECUTE)
+			w.Add(" at the address 0x%08X", static_cast<unsigned>(crash.address));
+		w.Add("\n\nWhere it happened, and what called it. The later lines can be left over from earlier calls.\n");
+		for (size_t i = 0; i < crash.count; ++i) {
+			const auto& place = crash.places[i];
+			if (place.owner == Place::UNKNOWN)
+				w.Add("  0x%08X\n", static_cast<unsigned>(place.address));
+			else
+				w.Add("  %s%s + 0x%X\n", Name(place), place.owner == Place::UNLOADED_PLUGIN ? " (unloaded)" : "", static_cast<unsigned>(place.offset));
+		}
+		w.Add("\n%s\nThe last lines of the console:\n%s", crash.about, crash.lines);
+		return w.length;
+	}
+
+	std::string CrashSummary(const std::string& report)
+	{
+		return report.substr(0, report.find("\n\n") == std::string::npos ? report.size() : report.find("\n\n") + 1);
+	}
+
+	std::string CrashedAtStart(const std::string& report)
+	{
+		// The console lines at the end can have any text, so it's only looked for right after the heading.
+		const auto start = std::string(FOR_AUTHORS) + '\n' + AT_START;
+		const auto at = report.find(start);
+		if (at == std::string::npos)
+			return "";
+		const auto name = at + start.size();
+		return report.substr(name, report.find('\n', name) - name);
+	}
+}

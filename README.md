@@ -10,6 +10,7 @@ Plugins for [BunnymodXT-Plugin](https://github.com/AmRazzie/BunnymodXT-Plugin/tr
 | Plugin | Kind | What it does |
 | --- | --- | --- |
 | [camera](plugins/camera) | DLL | A camera you place in the level, with its view in a corner of the screen. |
+| [Debugger](plugins/Debugger) | DLL | Explains errors and crashes of plugins and Bunnymod XT, and what to do about them. |
 | [hlinspect](plugins/hlinspect) | Luau | Shows monster schedules, routes, sounds, scripted sequences and nodes. |
 | [strafe-guide](plugins/strafe-guide) | Luau | Shows whether you strafe too slow or too fast, the timing of your jumps, and the time you lose. |
 | [tankfird](plugins/tankfird) | Luau | The features from Tankfird's version of Bunnymod XT. |
@@ -20,6 +21,8 @@ Plugins for [BunnymodXT-Plugin](https://github.com/AmRazzie/BunnymodXT-Plugin/tr
 2. Run `bxt_plugins_enable 1` in the console.
 
 The compiled plugins are under Artifacts in the latest run on the [Actions](https://github.com/AmRazzie/BXT-Plugins/actions) page, each as its own download. The commands for managing plugins are in the [plugin system's guide](https://github.com/AmRazzie/BunnymodXT-Plugin/blob/plugin-system/plugins/README.md#using-plugins).
+
+If something doesn't work, install [Debugger](plugins/Debugger) and run `bxt_debug`. It tells you why.
 
 **Only use plugins from people you trust**, especially DLL plugins, which have full access to your computer.
 
