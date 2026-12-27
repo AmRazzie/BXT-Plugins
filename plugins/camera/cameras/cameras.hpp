@@ -49,6 +49,10 @@ namespace camera
 		// auto_use is 1. The others are for when and how the next one comes after this one.
 		float auto_use = 1, auto_when = 0, auto_seconds = 5, auto_lost = 1, auto_random = 0;
 		float glide = 0; // How many seconds the view takes to go to this camera.
+		// The path. These are 0 or 1: it starts when the camera gets selected, and it starts again at its end.
+		float path_start = 1, path_repeat = 0;
+		float path_speed = 1; // Not for the ones with the time of a demo.
+		float path_seconds = 3; // Until a new point.
 	};
 
 	// The player turns the camera around the target with the mouse, while the player can still move.
@@ -79,6 +83,44 @@ namespace camera
 		bool operator==(const CameraKey& other) const;
 	};
 
+	struct PathPoint
+	{
+		Place place;
+		float fov = 90;
+		double time = 0;
+	};
+
+	// The camera moves smoothly through these points.
+	struct Path
+	{
+		static constexpr size_t MOST_POINTS = 200;
+		static constexpr double SHORTEST = 0.05; // Seconds between two points.
+
+		std::vector<PathPoint> points; // Sorted by their time.
+		bool demo = false; // The times are the ones of the demo, and otherwise the first point has 0.
+
+		bool off = false; // It doesn't move with the demo.
+		bool runs = false; // It moves with the time of the game.
+		bool starts = false; // Another level or the same one was loaded.
+		// The player put the camera somewhere else, and it stays there until the demo goes on.
+		bool held = false;
+		double held_at = -1; // The time of the demo, or -1 if that's not known yet.
+		double time = 0;
+		bool moves = false; // The camera is on its path in this frame, and this is its field of view there.
+		float fov = 90;
+		size_t current = 0; // The last one that the player added or went to.
+
+		// The last point is at the same place as the first one.
+		bool Closed() const;
+		// If it goes around and around, it doesn't stop at the end of a closed path.
+		PathPoint At(double time, bool round) const;
+		// Replaces the one with the same time. Returns its number, from 0.
+		size_t Add(const PathPoint& point);
+		// After the one before it. The next ones move with it.
+		void SetSeconds(size_t number, double seconds);
+		void Remove(size_t number);
+	};
+
 	struct PlacedCamera
 	{
 		int id; // Not used by any other camera, also on other maps.
@@ -102,6 +144,7 @@ namespace camera
 		Orbit orbit = {};
 
 		std::vector<double> moments = {}; // When it gets selected in demos, sorted.
+		Path path = {};
 
 		Belongs belongs = {};
 		// For the ones of demos and folders: their map, where they are on that map while they aren't used or are on another
@@ -129,6 +172,7 @@ namespace camera
 		// Where it is without following.
 		const Place& OwnPlace() const;
 		bool KeepsStart() const;
+		float Fov() const { return path.moves ? path.fov : fov; }
 	};
 
 	// The cameras of a map. If there are any, one of them is always selected.

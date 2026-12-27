@@ -37,6 +37,7 @@ namespace camera
 	// Where the player looks from, and selects it. Without a name, it gets a number. Returns nullptr if that's not possible, and
 	// tells why.
 	PlacedCamera* AddHere(std::string name);
+	bool IsLocked(const PlacedCamera* camera); // Also tells the player.
 	std::string FollowText(const Follow& follow); // Such as "moves behind the player".
 	SavedCamera ToSaved(const std::string& name, const PlacedCamera& camera, bool used = true);
 	// What the file doesn't have stays as it is.
@@ -107,6 +108,7 @@ namespace camera
 		float FollowSettings::*value;
 		float min, max;
 		bool switching = false; // It's about switching to other cameras and not about following.
+		bool path = false; // Or about the path.
 	};
 	extern const std::vector<FollowSetting> follow_settings;
 
@@ -148,7 +150,8 @@ namespace camera
 	{
 		// Otherwise, every camera has its own way: after some seconds, some seconds after it saw the player for the first time,
 		// or when the player is out of its view.
-		enum class When { NEVER, TIME, SEEN, VIEW };
+		// At the end of its path is another way.
+		enum class When { NEVER, TIME, SEEN, VIEW, PATH };
 		bool On(); // For all cameras.
 		// Before the camera is moved in a frame.
 		void Update(double passed);
@@ -168,6 +171,29 @@ namespace camera
 		bool RemoveMoment(PlacedCamera& camera, double time, double most_away);
 		void BXT_CALL MomentCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		void BXT_CALL RemoveMomentCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	}
+
+	// Moving the cameras along their paths.
+	namespace path
+	{
+		// Puts the camera on its path if it moves there now, and returns true then.
+		bool Step(PlacedCamera& camera, bool selected_now, double passed);
+		// The camera where it would be if it was selected, for paths with the time of a demo.
+		PlacedCamera Now(const PlacedCamera& camera);
+		bool Moves(const PlacedCamera& camera);
+		bool Ended(const PlacedCamera& camera);
+		std::string PointText(const Path& path, size_t number); // When the camera is there.
+		// The line in the level, only for the player's view.
+		void Draw();
+
+		void BXT_CALL AddCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+		void BXT_CALL SetCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+		void BXT_CALL TimeCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+		void BXT_CALL GoCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+		void BXT_CALL RemoveCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+		void BXT_CALL PlayCommand(bxt_plugin*, int, const char* const*, void*);
+		void BXT_CALL StopCommand(bxt_plugin*, int, const char* const*, void*);
+		std::vector<Command> Commands();
 	}
 
 	namespace effects

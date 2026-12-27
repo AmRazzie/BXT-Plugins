@@ -23,6 +23,9 @@ namespace camera
 		Setting::Folder folder = Setting::Folder::NO;
 		std::function<std::string()> play_folder = {};
 		std::string help = {}; // What it does, while the mouse is over it or it's selected.
+		// For a slider without a variable.
+		float number = 0;
+		std::function<std::string(float)> set_number = {};
 	};
 
 	// Returns what the command prints.
@@ -38,6 +41,7 @@ namespace camera
 		virtual std::vector<Row> Options() = 0;
 		virtual std::vector<Row> Kinds() { return {}; }
 		virtual std::vector<Row> Auto() { return {}; }
+		virtual std::vector<Row> Path() { return {}; }
 		virtual bool Enabled(MenuAction action) = 0;
 		virtual std::string Text(MenuAction action) = 0;
 		virtual std::string Run(MenuAction action) = 0;

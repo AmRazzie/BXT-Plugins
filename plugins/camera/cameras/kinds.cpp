@@ -126,6 +126,7 @@ namespace camera
 		}
 		auto here = *placed;
 		here.moments.clear();
+		here.path = {};
 		auto camera = ToSaved(name, here);
 		// Without what only makes sense for this one.
 		camera.map.clear();

@@ -45,6 +45,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`belongs.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/belongs.cpp) | Brings the cameras of a demo or a folder when it plays, and puts them away after. |
 | [`kinds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/kinds.cpp) | The kinds of cameras to add, and `kinds.txt`. |
 | [`auto.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/auto.cpp) | Selects the next camera without the player. |
+| [`path.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/path.cpp), [`paths.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/paths.cpp) | The way through the points of a path, and moving the cameras along it. |
 | [`crosshair.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/crosshair.cpp) | Where the player aims in the camera's view. |
 | [`control.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/control.cpp) | Flying the camera with the player's keys and mouse. |
 | [`commands.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/commands.cpp), [`camera_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/camera_page.cpp) | The commands for cameras, and their tab in the menu. |
@@ -139,6 +140,14 @@ With `bxt_camera_select_time` of the new camera, the values in between are calcu
 Switching to the next camera counts the seconds of the game, so it stands still in a pause. While a demo moves forward quickly, a frame has many seconds, and they are split into small steps so that the same cameras get selected as at normal speed. When a demo starts again, the first camera of every map is selected. While the player uses the menu, the selected camera stays, but the plugin still looks if it sees the player, so the next camera comes right after that.
 
 `bxt_camera_fov` is one variable for all cameras. The plugin writes the value of a camera into it when that one gets selected, and keeps the changes for it after that.
+
+### Paths
+
+Between two points of a path, every value is a curve with the third power of the time (a cubic Hermite curve). At a point, the camera has the same speed before and after it, which comes from the way to the points next to it and their times. So there are no jumps, also with very different times. The speed is limited to three times the slower side, because otherwise the camera would go past a point and come back. At the ends of the path, the speed is 0.
+
+In a demo, the time is the one of [the timeline](#the-timeline), but the times in the file aren't perfectly even. So the time of the path goes on with the time of the game, and only slowly corrects the difference. After a bigger difference, for example when the demo goes somewhere else, it's the time of the demo right away.
+
+The line is drawn when Bunnymod XT tells the plugins to draw in the level. That's only in the player's view, because the camera's view calls the game's function directly.
 
 ## Showing what's far away
 

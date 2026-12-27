@@ -60,6 +60,9 @@ namespace camera
 	void PlacedCamera::Put(const Place& new_place)
 	{
 		place = new_place;
+		path.runs = false;
+		path.held = true;
+		path.held_at = -1;
 		state = State::NEW;
 		flown = false;
 		orbit = {};
@@ -109,6 +112,8 @@ namespace camera
 	{
 		if (locked)
 			return home;
+		if (path.moves)
+			return path.points.front().place;
 		if (flown && follow.mode == Follow::Mode::LOOK)
 			return place;
 		return KeepsStart() ? start : flown && follow.mode == Follow::Mode::BEHIND ? behind : place;
@@ -228,8 +233,10 @@ namespace camera
 
 	void CameraList::RestartAll()
 	{
-		for (auto& camera : all)
+		for (auto& camera : all) {
 			camera.Restart();
+			camera.path.starts = true;
+		}
 	}
 
 	void CameraList::RemoveSelected()

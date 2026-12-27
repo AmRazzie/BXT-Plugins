@@ -171,7 +171,7 @@ namespace camera
 				if (!placed)
 					return rows;
 				const auto when = static_cast<When>(placed->settings.auto_when);
-				add({ "The next one comes", cvars.auto_when, 0, 0, 1, { "Never", "After some seconds", "After it first sees you", "When it doesn't see you" },
+				add({ "The next one comes", cvars.auto_when, 0, 0, 1, { "Never", "After some seconds", "After it first sees you", "When it doesn't see you", "At the end of its path" },
 					static_cast<int>(when), [](int value) {
 						SetNumber(cvars.auto_when, static_cast<float>(value));
 						UpdateSettings();
@@ -202,6 +202,72 @@ namespace camera
 				return rows;
 			}
 
+			std::vector<Row> Path() override
+			{
+				std::vector<Row> rows;
+				const auto add = [&](Row row, const std::string& help) {
+					row.help = help;
+					rows.push_back(row);
+				};
+				const auto placed = Selected();
+				if (!placed)
+					return rows;
+				if (placed->follow.mode == Follow::Mode::BEHIND) {
+					add({ "This camera", nullptr, 0, 0, 1, { "Stop following" }, 0, [](int) { return RunCommand(FollowCommand, { "off" }); } },
+						"It moves behind something, so it can't move along a path.");
+					return rows;
+				}
+				using auto_switch::When;
+				const auto& path = placed->path;
+				const auto& points = path.points;
+				if (points.empty())
+					add({ "Points", nullptr, 0, 0, 1, { "None yet" }, 0, [](int) { return RunCommand(path::AddCommand); } },
+						"Fly the camera to a place and press \"New point\". In a demo, a point also keeps the time of the demo.");
+				const bool with_demo = path.demo && game->PlayingDemo();
+				if (!with_demo) {
+					add(Switch("It starts", cvars.path_start, "Only with \"Play path\"", "When it's selected"),
+						"When the camera starts to move along its path. The game starts it too when a level loads.");
+				}
+				const bool next = static_cast<When>(placed->settings.auto_when) == When::PATH;
+				std::vector<std::string> ends = { "Stays there", "Next camera comes" };
+				if (!with_demo)
+					ends.push_back("Starts again");
+				add({ "At the end", nullptr, 0, 0, 1, ends, next ? 1 : !with_demo && placed->settings.path_repeat != 0 ? 2 : 0, [next](int value) {
+					if (value == 1 || next)
+						SetNumber(cvars.auto_when, static_cast<float>(value == 1 ? When::PATH : When::NEVER));
+					SetNumber(cvars.path_repeat, value == 2 ? 1.0f : 0.0f);
+					UpdateSettings();
+					return std::string();
+				} }, with_demo ? "What happens at the last point." : "If the last point is where the first one is, it goes around without stopping there.");
+				if (!with_demo) {
+					add({ "Speed", cvars.path_speed, 0.1f, 5, 0.1f }, "For the whole path, with 1 as normal.");
+					if (!path.demo)
+						add({ "New point after", cvars.path_seconds, 0.5f, 30, 0.5f }, "How many seconds a new point comes after the last one.");
+				}
+				add(Switch("Line in the level", cvars.path_show, "Hidden", "Shown"),
+					"Only you see it, and not the camera. The green point is the one that you added or went to last.");
+				if (points.empty())
+					return rows;
+				const auto current = path.current;
+				const auto number = std::to_string(current + 1);
+				if (!path.demo && current > 0) {
+					Row seconds{ "Seconds to point " + number, nullptr, 0.1f, 30, 0.1f };
+					seconds.number = static_cast<float>(points[current].time - points[current - 1].time);
+					seconds.set_number = [number](float value) {
+						RunCommand(path::TimeCommand, { number.c_str(), std::to_string(value).c_str() });
+						return std::string();
+					};
+					add(seconds, "How long the camera takes from the point before it. The points after it move with it.");
+				}
+				add({ "Move point " + number, nullptr, 0, 0, 1, { "To where the camera is" }, 0, [number](int) { return RunCommand(path::SetCommand, { number.c_str() }); } },
+					"Its time stays the same. Click another point below to change that one.");
+				for (size_t i = 0; i < points.size(); ++i)
+					add({ (i == current ? "> Point " : "Point ") + std::to_string(i + 1), nullptr, 0, 0, 1, { path::PointText(path, i) }, 0,
+						[i](int) { return RunCommand(path::GoCommand, { std::to_string(i + 1).c_str() }); } },
+						path.demo ? "Goes to this point, and to its time if the demo plays." : "Goes to this point.");
+				return rows;
+			}
+
 			static std::string WhenHelp(const PlacedCamera& camera)
 			{
 				using auto_switch::When;
@@ -210,6 +276,7 @@ namespace camera
 					"The time starts when this camera gets selected.",
 					"The time starts when you first come into its view.",
 					"Changes when you leave its view, to the nearest camera that sees you.",
+					"The page \"Path\" is for making its path. Without one, this camera stays.",
 				};
 				const std::string text = HELP[static_cast<int>(camera.settings.auto_when)];
 				if (static_cast<When>(camera.settings.auto_when) == When::NEVER)
@@ -226,7 +293,7 @@ namespace camera
 			{
 				const auto defaults = DefaultSettings();
 				for (const auto& setting : follow_settings)
-					if (setting.switching == switching)
+					if (setting.switching == switching && !setting.path)
 						camera.settings.*setting.value = defaults.*setting.value;
 				ShowSettings();
 				return std::string("The camera has the default settings for ") + (switching ? "switching" : "following") + " now.";
@@ -253,6 +320,10 @@ namespace camera
 					return Selected() || recording->Active();
 				case MenuAction::SAVE_ALL:
 					return Selected() || !unused_cameras.empty() || !removed_cameras.empty();
+				case MenuAction::PATH_REMOVE:
+					return Selected() && !Selected()->path.points.empty();
+				case MenuAction::PATH_PLAY:
+					return Selected() && Selected()->path.points.size() > 1;
 				default:
 					return Selected() != nullptr;
 				}
@@ -265,6 +336,8 @@ namespace camera
 					return "Stop video";
 				if (action == MenuAction::TURN && placed && placed->orbit.on)
 					return "Stop turning";
+				if (action == MenuAction::PATH_PLAY && placed && path::Moves(*placed))
+					return "Stop path";
 				if (action == MenuAction::PICTURE && !camera::Enabled(cvars.show))
 					return "Show picture";
 				if (action == MenuAction::HIDE_HUD && camera::Enabled(cvars.hide_hud))
@@ -295,6 +368,9 @@ namespace camera
 				case MenuAction::SWITCH: return RunCommand(SwitchCommand);
 				case MenuAction::NEXT: return RunCommand(NextCommand);
 				case MenuAction::MOMENT: return RunCommand(auto_switch::MomentCommand);
+				case MenuAction::PATH_ADD: return RunCommand(path::AddCommand);
+				case MenuAction::PATH_PLAY: return RunCommand(placed && path::Moves(*placed) ? path::StopCommand : path::PlayCommand);
+				case MenuAction::PATH_REMOVE: return RunCommand(path::RemoveCommand);
 				case MenuAction::LOCK: return RunCommand(LockCommand);
 				case MenuAction::PICTURE:
 					SetNumber(cvars.show, camera::Enabled(cvars.show) ? 0.0f : 1.0f);

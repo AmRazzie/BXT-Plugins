@@ -27,6 +27,7 @@ namespace camera
 				bool seen = false; // It saw the player.
 				double since_seen = 0;
 				double lost = 0; // How long the player is out of its view.
+				bool on_path = false; // It wasn't at the end of its path.
 			} now;
 			When last_when = When::NEVER;
 			bool demo_started = false;
@@ -219,6 +220,13 @@ namespace camera
 				if (when == When::NEVER)
 					return;
 				now.selected += passed;
+				if (when == When::PATH) {
+					const bool ended = path::Ended(selected);
+					now.on_path |= !ended && path::Moves(selected);
+					if (ended && now.on_path && !stays && !SelectNext(list, "end of its path"))
+						now = {};
+					return;
+				}
 				if (when != When::TIME) {
 					const bool sees = SeesPlayer(selected);
 					now.lost = sees ? 0 : now.lost + passed;
@@ -291,6 +299,7 @@ namespace camera
 			case When::SEEN:
 				return text + name + (now.seen ? "saw you, " + after(now.since_seen, settings.auto_seconds)
 					: "waits until it sees you");
+			case When::PATH: return text + name + "switches at the end of its path";
 			case When::VIEW:
 				return text + name + (now.lost > 0 ? "doesn't see you, " + after(now.lost, settings.auto_lost) : "sees you");
 			}

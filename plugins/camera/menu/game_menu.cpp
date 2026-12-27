@@ -56,7 +56,7 @@ namespace camera
 					setting.folder = row.folder;
 					setting.help = row.help;
 					if (setting.slider) {
-						setting.value = api->cvar_float(plugin, row.cvar);
+						setting.value = row.cvar ? api->cvar_float(plugin, row.cvar) : row.number;
 						setting.text = NumberText(setting.value);
 						setting.min = row.min;
 						setting.max = row.max;
@@ -79,6 +79,8 @@ namespace camera
 				const auto& row = rows[setting];
 				if (!row.values.empty())
 					return row.choose(static_cast<int>(value));
+				if (!row.cvar)
+					return row.set_number(value);
 				SetNumber(row.cvar, value);
 				UpdateSettings();
 				return "";
@@ -210,7 +212,8 @@ namespace camera
 			static std::vector<Row> Rows(MenuTab tab, MenuPage page)
 			{
 				return page == MenuPage::OPTIONS ? Part(tab).Options() : page == MenuPage::KINDS ? Part(tab).Kinds()
-					: page == MenuPage::AUTO ? Part(tab).Auto() : Part(tab).Main();
+					: page == MenuPage::AUTO ? Part(tab).Auto()
+					: page == MenuPage::PATH ? Part(tab).Path() : Part(tab).Main();
 			}
 		};
 
@@ -464,9 +467,9 @@ namespace camera
 
 			void RunInGame(MenuAction action)
 			{
-				const bool needs_menu = action == MenuAction::ADD || action == MenuAction::AUTO || action == MenuAction::RENAME || action == MenuAction::PAGE;
+				const bool needs_menu = action == MenuAction::ADD || action == MenuAction::AUTO || action == MenuAction::PATH || action == MenuAction::RENAME || action == MenuAction::PAGE;
 				std::string text;
-				if (action != MenuAction::PAGE && action != MenuAction::AUTO && !menu_actions.Enabled(action)) {
+				if (action != MenuAction::PAGE && action != MenuAction::AUTO && action != MenuAction::PATH && !menu_actions.Enabled(action)) {
 					text = "There's no camera on this map.";
 				} else if (needs_menu) {
 					if (OpenMenu())

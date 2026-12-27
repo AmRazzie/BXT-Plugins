@@ -60,6 +60,10 @@ namespace camera
 				{ MenuAction::LOAD_ALL, "Load all", "load", 'l' },
 				{ MenuAction::DEFAULTS, "Use defaults", "defaults", 'd' },
 				{ MenuAction::MAKE_DEFAULT, "Make default", "make_default", 'm' },
+				{ MenuAction::PATH, "Path", "path", 'i' },
+				{ MenuAction::PATH_ADD, "New point", "path_add", K_INS },
+				{ MenuAction::PATH_PLAY, "Play path", "path_play", 'g' },
+				{ MenuAction::PATH_REMOVE, "Remove point", "path_remove", 'z' },
 				{ MenuAction::RECORD, "Record video", "record", 'v' },
 				{ MenuAction::PAGE, "Options", "options", 'o' },
 				{ MenuAction::HIDE_HUD, "Hide HUD", "hud", 'u' },
@@ -490,6 +494,9 @@ namespace camera
 		case MenuAction::AUTO:
 			ShowPage(page == MenuPage::AUTO ? MenuPage::MAIN : MenuPage::AUTO);
 			break;
+		case MenuAction::PATH:
+			ShowPage(page == MenuPage::PATH ? MenuPage::MAIN : MenuPage::PATH);
+			break;
 		case MenuAction::PAGE:
 			ShowPage(page == MenuPage::MAIN ? MenuPage::OPTIONS : page == MenuPage::OPTIONS ? MenuPage::KEYS : MenuPage::MAIN);
 			break;
@@ -847,6 +854,7 @@ namespace camera
 		const auto text = Fit(canvas, page == MenuPage::KEYS ? "Keys for " + name
 			: page == MenuPage::KINDS ? "Kind of the new camera"
 			: page == MenuPage::AUTO ? cameras.empty() ? "Switching to the next camera" : "Switching from \"" + cameras[camera] + "\""
+			: page == MenuPage::PATH && !cameras.empty() ? "Path of \"" + cameras[camera] + "\""
 			: page == MenuPage::OPTIONS ? "Options for " + name
 			: tab == MenuTab::DEMOS ? "Demos in the folder of the game"
 			: cameras.empty() ? "" : "Settings of \"" + cameras[camera] + "\"", room);
@@ -1001,6 +1009,8 @@ namespace camera
 			if (info.action == MenuAction::PAGE && page != MenuPage::MAIN)
 				text = page == MenuPage::OPTIONS ? "Keys" : TabName(tab);
 			if (page == MenuPage::AUTO && info.action == MenuAction::AUTO)
+				text = "Camera settings";
+			if (page == MenuPage::PATH && info.action == MenuAction::PATH)
 				text = "Camera settings";
 			if (page == MenuPage::KINDS && info.action == MenuAction::ADD)
 				text = "Add this kind";

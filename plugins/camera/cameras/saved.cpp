@@ -49,6 +49,45 @@ namespace camera
 				stream << "player";
 		}
 
+		// "game" or "demo", how many points, and their places, angles, fields of view and times.
+		void ParsePath(std::istream& stream, SavedCamera& camera)
+		{
+			std::string kind;
+			size_t count = 0;
+			stream >> kind >> count;
+			if (!stream || (kind != "game" && kind != "demo") || count == 0 || count > Path::MOST_POINTS)
+				return;
+			Path path;
+			path.demo = kind == "demo";
+			for (size_t i = 0; i < count; ++i) {
+				double values[7];
+				for (auto& value : values)
+					if (!(stream >> value) || std::abs(value) > 100000)
+						return;
+				PathPoint point;
+				const auto number = [&](int which) { return static_cast<float>(values[which]); };
+				point.place = { { number(0), number(1), number(2) }, { number(3), number(4), 0 } };
+				point.fov = std::min(std::max(number(5), 1.0f), 170.0f);
+				point.time = values[6];
+				if (point.time < 0 || (i > 0 && point.time <= path.points.back().time))
+					return;
+				path.points.push_back(point);
+			}
+			camera.path = path;
+		}
+
+		void WritePath(std::ostream& stream, const Path& path)
+		{
+			stream << " path " << (path.demo ? "demo " : "game ") << path.points.size() << std::fixed << std::setprecision(3);
+			for (const auto& point : path.points) {
+				const auto& place = point.place;
+				for (const double value : { place.origin.x, place.origin.y, place.origin.z, place.angles.x, place.angles.y, point.fov })
+					stream << ' ' << value;
+				stream << ' ' << point.time;
+			}
+			stream << std::defaultfloat << std::setprecision(6);
+		}
+
 		bool Parse(const std::string& line, SavedCamera& camera)
 		{
 			std::istringstream stream(line);
@@ -65,6 +104,10 @@ namespace camera
 			for (std::string name; stream >> name;) {
 				if (name == "follow") {
 					ParseFollow(stream, camera);
+					continue;
+				}
+				if (name == "path") {
+					ParsePath(stream, camera);
 					continue;
 				}
 				if (name == "demo" || name == "folder") {
@@ -149,6 +192,9 @@ namespace camera
 				WriteFollow(text, *camera.follow);
 			if (camera.belongs.to != Belongs::To::MAP)
 				text << (camera.belongs.to == Belongs::To::DEMO ? " demo " : " folder ") << std::quoted(camera.belongs.owner);
+			// Older versions don't read what comes after this.
+			if (camera.path)
+				WritePath(text, *camera.path);
 
 			const auto same = std::find_if(lines.begin(), lines.end(), [&](const std::string& line) {
 				SavedCamera other;

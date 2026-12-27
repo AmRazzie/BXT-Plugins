@@ -282,7 +282,7 @@ namespace camera
 		settings.corner = show;
 		// MoveCamera() changes these before they are drawn, but the server already needs to know what's near the camera.
 		if (!shown)
-			shown = Glide::View{ placed->place, placed->fov };
+			shown = Glide::View{ placed->place, placed->Fov() };
 		if (placed->follow.mode != Follow::Mode::OFF)
 			settings.target = placed->follow.entity;
 		settings.origin = shown->place.origin;

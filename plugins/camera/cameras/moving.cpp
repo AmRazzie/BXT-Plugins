@@ -37,7 +37,7 @@ namespace camera
 			bxt_screen screen;
 			api->screen(plugin, &screen);
 			const float aspect = screen.width > 0 ? static_cast<float>(screen.height) / screen.width : 0.75f;
-			return InPicture(camera.place, camera.fov, aspect, target.center)
+			return InPicture(camera.place, camera.Fov(), aspect, target.center)
 				&& (target.brush || game->Trace(camera.place.origin, target.center) == 1);
 		}
 
@@ -93,7 +93,8 @@ namespace camera
 		Target target;
 		FindTarget(0, target);
 		const bool looks = camera.follow.mode == Follow::Mode::LOOK && camera.follow.entity == 0;
-		return looks ? WouldSee(camera, target) : Sees(camera, target);
+		const auto now = path::Now(camera);
+		return looks ? WouldSee(now, target) : Sees(now, target);
 	}
 
 	void MoveCamera()
@@ -118,6 +119,10 @@ namespace camera
 		static int last_camera = 0;
 		const bool same_camera = std::exchange(last_camera, placed->id) == placed->id;
 		const bool follows = follow.mode != Follow::Mode::OFF;
+		const bool was_on_path = placed->path.moves, on_path = path::Step(*placed, !same_camera, passed);
+		// After the player put it somewhere else, it goes back when the demo goes on.
+		if (on_path && !was_on_path && same_camera && shown && game->PlayingDemo())
+			glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
 		if (follows && placed->flown && !control::enabled) {
 			placed->Land();
 			follower.Reset();
@@ -148,14 +153,14 @@ namespace camera
 			orbit.on = turns;
 			orbit.ready = turns && moves;
 			const bool turns_back = placed->settings.stop == FollowSettings::RETURN;
-			if (placed->Watch(found && Sees(*placed, target), passed) && turns_back && shown)
+			if (placed->Watch(found && Sees(*placed, target), passed) && (turns_back || on_path) && shown)
 				glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
 			placed->behind = placed->place;
 		} else {
 			follower_camera = 0;
 		}
 		// In a video, this has the time of the video.
-		shown = glide.Step({ placed->place, placed->fov }, recording->Active() ? passed : real);
+		shown = glide.Step({ placed->place, placed->Fov() }, recording->Active() ? passed : real);
 		view->Move(shown->place.origin, shown->place.angles, shown->fov);
 	}
 

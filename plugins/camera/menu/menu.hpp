@@ -58,11 +58,13 @@ namespace camera
 	constexpr int TAB_COUNT = 2;
 	enum class MenuPage { MAIN, OPTIONS, KEYS,
 		KINDS, // What kind of camera to add.
-		AUTO }; // When the next camera gets selected.
+		AUTO, // When the next camera gets selected.
+		PATH }; // The points of its path.
 	enum class MenuAction { NONE, TAB, PAGE, CLOSE,
 		// For cameras.
 		ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT, AUTO, MOMENT,
 		AUTO_DEFAULTS, AUTO_MAKE_DEFAULT, // The same buttons as above on the page for switching.
+		PATH, PATH_ADD, PATH_PLAY, PATH_REMOVE,
 		SCROLL, // For its key, which the player holds in the game while they turn the mouse wheel.
 		// For demos.
 		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO, WHOLE_LEVEL };

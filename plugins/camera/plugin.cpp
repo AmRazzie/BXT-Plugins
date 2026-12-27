@@ -167,7 +167,7 @@ namespace camera
 				{ "bxt_camera_record", RecordCommand },
 				{ "bxt_camera_status", StatusCommand },
 			};
-			for (const auto& part : { CameraCommands(), KindCommands(), demo::Commands() })
+			for (const auto& part : { CameraCommands(), KindCommands(), path::Commands(), demo::Commands() })
 				all.insert(all.end(), part.begin(), part.end());
 			return all;
 		}
@@ -194,6 +194,11 @@ namespace camera
 				&& cvar(cvars.crosshair, "bxt_camera_crosshair", "1")
 				&& cvar(cvars.speed, "bxt_camera_speed", "1")
 				&& cvar(cvars.select_time, "bxt_camera_select_time", "0")
+				&& cvar(cvars.path_start, "bxt_camera_path_start", "1")
+				&& cvar(cvars.path_repeat, "bxt_camera_path_repeat", "0")
+				&& cvar(cvars.path_speed, "bxt_camera_path_speed", "1")
+				&& cvar(cvars.path_seconds, "bxt_camera_path_seconds", "3")
+				&& cvar(cvars.path_show, "bxt_camera_path_show", "1")
 				&& cvar(cvars.follow_distance, "bxt_camera_follow_distance", "150")
 				&& cvar(cvars.follow_height, "bxt_camera_follow_height", "40")
 				&& cvar(cvars.follow_smooth, "bxt_camera_follow_smooth", "0.2")
@@ -252,6 +257,12 @@ namespace camera
 			const auto picture = DrawView(screen);
 			DrawOwnCrosshairs(screen);
 			DrawMenu(screen, { picture.x, picture.y, picture.width, picture.height });
+		}
+
+		void BXT_CALL World(bxt_plugin*, const char*, void*)
+		{
+			if (view->DrawingPlayer())
+				path::Draw();
 		}
 
 		// The folder of the plugin.
@@ -366,6 +377,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		}
 
 	api->on(plugin, BXT_EVENT_HUD, Hud, nullptr);
+	api->on(plugin, BXT_EVENT_WORLD, World, nullptr);
 	api->on(plugin, BXT_EVENT_MAP, MapLoaded, nullptr);
 	api->on(plugin, BXT_EVENT_FRAME, Frame, nullptr);
 	api->on(plugin, BXT_EVENT_UNLOAD, Unload, nullptr);
