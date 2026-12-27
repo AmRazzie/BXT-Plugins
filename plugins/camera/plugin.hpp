@@ -66,12 +66,10 @@ namespace camera
 		bxt_cvar* auto_use;
 		bxt_cvar* auto_when;
 		bxt_cvar* auto_seconds;
-		bxt_cvar* auto_wait;
 		bxt_cvar* auto_lost;
 		bxt_cvar* auto_random;
 		bxt_cvar* default_auto_when;
 		bxt_cvar* default_auto_seconds;
-		bxt_cvar* default_auto_wait;
 		bxt_cvar* default_auto_lost;
 		bxt_cvar* default_auto_random;
 		bxt_cvar* default_select_time;

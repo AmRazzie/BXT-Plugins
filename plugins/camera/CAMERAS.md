@@ -128,7 +128,6 @@ Every camera has its own values of the next ones, and they are saved with it. Th
 | --- | --- | --- | --- |
 | `bxt_camera_auto_when` | `0` | When the next camera comes after this one: `0` never, `1` after some seconds, `2` some seconds after it first sees you, `3` when it doesn't see you. | `bxt_camera_default_auto_when` |
 | `bxt_camera_auto_seconds` | `5` | How many seconds that is with `1` and `2`. | `bxt_camera_default_auto_seconds` |
-| `bxt_camera_auto_wait` | `10` | With `2`, how many seconds it waits for you at most. If it didn't see you by then, the nearest camera that sees you comes, or else the next one. With `0` it waits forever. | `bxt_camera_default_auto_wait` |
 | `bxt_camera_auto_lost` | `1` | With `3`, how many seconds you have to be out of its view. A camera that moves behind you stays at least that long. | `bxt_camera_default_auto_lost` |
 | `bxt_camera_auto_random` | `0` | `1` selects any other camera after this one, instead of the next one in the list. | `bxt_camera_default_auto_random` |
 | `bxt_camera_auto_use` | `1` | `0` skips this camera. You can still select it yourself. | |
@@ -172,14 +171,14 @@ New cameras always start straight behind, so the side and the tilt have no defau
 
 ### Videos
 
-These are read when a recording starts. [The video encoder](ENCODER.md) explains the last six in detail.
+These are read when a recording starts. [Making videos](ENCODER.md) explains the last six in detail.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera_record_sound` | `1` | `0` records videos without sound. |
 | `bxt_camera_record_fps` | `60` | Frames in a second of the video, from `10` to `240`. |
 | `bxt_camera_record_height` | `0` | Makes the video smaller than the game's window, such as `1080` or `720`. `0` is the size of the window, and the video never gets bigger than that. |
-| `bxt_camera_record_ffmpeg` | `1` | Uses `ffmpeg.exe` for videos if you [put it in the plugin's folder](ENCODER.md#using-ffmpeg-instead). With `0`, it's always `video-encoder.exe`. |
+| `bxt_camera_record_ffmpeg` | `1` | Uses `ffmpeg.exe` for videos if you [put it in the plugin's folder](ENCODER.md#getting-ffmpeg). With `0`, it's always the encoder of Windows. |
 | `bxt_camera_record_encoder` | `auto` | What makes the video: `auto`, `nvenc`, `gpu` or `cpu`. `auto` tries an NVIDIA graphics card, then another one, and then the processor. |
 | `bxt_camera_record_codec` | `h264` | `h264` plays everywhere. `h265` looks better at the same size, but doesn't play in every program. |
 | `bxt_camera_record_bitrate` | `20` | Size of the video in megabits in a second, from `1` to `200`. More looks better. |
@@ -213,7 +212,7 @@ The plugin can select the next camera for you, while you play, while a demo play
 | --- | --- |
 | `0` Never | This camera stays until you select another one. |
 | `1` After some seconds | After `bxt_camera_auto_seconds`. |
-| `2` After it first sees you | The same, but the time starts when the camera sees you for the first time. Until then it waits for you, but not longer than `bxt_camera_auto_wait`. |
+| `2` After it first sees you | The same, but the time starts when the camera sees you for the first time. Until then it waits for you. |
 | `3` When it doesn't see you | When you were out of the camera's view for `bxt_camera_auto_lost` seconds. Then it's the nearest camera that sees you, like on TV. If none does, it's one that moves behind you, and otherwise the camera stays. |
 
 In a demo, you can also choose the exact [moments](#at-moments-of-a-demo).

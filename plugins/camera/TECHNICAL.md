@@ -1,6 +1,6 @@
 # How the camera works
 
-This page explains the inside of the [camera](README.md) for people who want to change it, fix it, or make something similar. You should know a little C++ and how a game draws a frame. [The video encoder](ENCODER.md) has its own page.
+This page explains the inside of the [camera](README.md) for people who want to change it, fix it, or make something similar. You should know a little C++ and how a game draws a frame. [Making videos](ENCODER.md) has its own page.
 
 - [The idea](#the-idea)
 - [The files](#the-files)
@@ -73,7 +73,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`recording.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/recording.cpp) | Puts pictures, sound and time together for a video. |
 | [`video.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/video.cpp) | The thread that converts the pictures and gives them to the encoder. |
 | [`sound.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sound.cpp), [`sounds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sounds.cpp) | Mixes the game's sounds again, as heard from the camera, and finds out about them. |
-| [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp), `encoder_*`, `ffmpeg.cpp`, `process.cpp` | See [the video encoder](ENCODER.md#for-developers). |
+| [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp), `ffmpeg.cpp`, `process.cpp` | See [Making videos](ENCODER.md#for-developers). |
 | [`game.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/game.cpp) | What the other files need from the game. |
 | [`hud.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/hud.cpp) | Hides the HUD, and moves the crosshair. |
 | [`bxt_cross.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/bxt_cross.cpp) | Draws `bxt_cross` where the player aims. |
@@ -210,12 +210,12 @@ All of that happens before the frame is shown, so you never see it.
 
 **Time:** The video has a fixed number of frames in a second, but the game doesn't. A clock counts the time in the game. If the game is faster than the video, the camera's view is only drawn when the video needs a new picture. If it's slower, a picture stays for more than one frame of the video. So the video always has the right length.
 
-**After that:** Another thread changes the colors from BGRA to NV12, which is what video encoders use, and sends the pictures to `video-encoder.exe` or `ffmpeg.exe`. If that is too slow, the game waits, because pictures shouldn't get lost.
+**After that:** Another thread changes the colors from BGRA to NV12, which is what video encoders use, and sends the pictures to `ffmpeg.exe`, or to the encoder of Windows if there's no ffmpeg. If that is too slow, the game waits, because pictures shouldn't get lost.
 
 ```
 game's thread:     draw > copy > read from the graphics card > queue
 plugin's thread:                                               queue > NV12 > pipe
-video-encoder.exe:                                                            pipe > encoder > MP4 file
+ffmpeg.exe:                                                                   pipe > encoder > MP4 file
 ```
 
 ## Recording sound
