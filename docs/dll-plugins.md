@@ -18,9 +18,9 @@ The guide uses C++, but any language that can make a 32-bit DLL with C functions
 
    On Linux, install `g++-multilib` and `libgl-dev:i386`, and run `cmake -B build -DCMAKE_BUILD_TYPE=Release` and `cmake --build build`.
 5. Copy the plugin's folder from `build/bxt_plugins` to `bxt_plugins` next to `BunnymodXT-Plugin.dll`.
-6. Run `bxt_plugins_enable 1` in the console.
+6. Run `bxt_plugins_enable 1` in the console, and then `bxt_plugins_load <name>`.
 
-Windows doesn't let you replace a DLL that's in use, so run `bxt_plugin_unload <name>` before you copy a new one, and then `bxt_plugin_load <name>`.
+Windows doesn't let you replace a DLL that's in use, so run `bxt_plugins_reload <name>`, copy the new one, and then type `y` in the console.
 
 A folder can't have both `plugin.dll` and `main.lua`.
 
