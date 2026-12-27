@@ -45,6 +45,8 @@ namespace camera
 		bxt_cvar* demo_everything;
 		bxt_cvar* demo_seconds;
 		bxt_cvar* demo_sort;
+		bxt_cvar* demo_reset_sounds;
+		bxt_cvar* hide_hud;
 		bxt_cvar* speed;
 		bxt_cvar* select_time;
 		bxt_cvar* follow_distance;

@@ -58,9 +58,9 @@ namespace camera
 	enum class MenuPage { MAIN, OPTIONS, KEYS };
 	enum class MenuAction { NONE, TAB, PAGE, CLOSE,
 		// For cameras.
-		ADD, PLACE, CONTROL, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD,
+		ADD, PLACE, CONTROL, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD,
 		// For demos.
-		PLAY, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO, WHOLE_LEVEL };
+		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO, WHOLE_LEVEL };
 
 	// What the menu does. The functions with a text return what to tell the player.
 	struct MenuActions
@@ -73,7 +73,9 @@ namespace camera
 		virtual std::vector<Setting> Settings(MenuTab tab, MenuPage page) = 0;
 		// Changes a setting, and plays a demo.
 		virtual std::string Set(MenuTab tab, MenuPage page, int setting, float value) = 0;
-		// These are for everything except for TAB, PAGE, CLOSE and PLAY.
+		// Plays all demos of a folder in the list, or a demo in the list and the ones after it in its folder.
+		virtual std::string PlayFolder(int setting) = 0;
+		// These are for everything except for TAB, PAGE, CLOSE and PLAY. PLAY_FOLDER is for stopping it.
 		virtual bool Enabled(MenuAction action) = 0;
 		// If the button has another text now, or an empty one.
 		virtual std::string Text(MenuAction action) = 0;

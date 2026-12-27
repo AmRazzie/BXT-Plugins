@@ -8,8 +8,10 @@
 #include <cstring>
 #include <utility>
 
+#include "demos.hpp"
 #include "game_menu.hpp"
 #include "playback.hpp"
+#include "saved.hpp"
 #include "times.hpp"
 
 namespace camera
@@ -73,6 +75,23 @@ namespace camera
 			bool at_end = false;
 			double last_position = 0, moving_to = -1; // In seconds from the start of the demo.
 
+			// The time can still be the one from the demo before, so it only counts after some frames in the new level.
+			bool loaded = false;
+			int ready_frames = 0;
+
+			// For playing a folder.
+			struct
+			{
+				std::vector<std::string> demos;
+				std::string folder;
+				size_t at = 0;
+				bool began = false; // The current demo.
+				double away = 0; // For how many seconds no demo plays.
+
+				bool Active() const { return !demos.empty(); }
+				bool HasNext() const { return at + 1 < demos.size(); }
+			} queue;
+
 			double* clock = nullptr; // The engine's time, see ClockFinder.
 			// The engine's time is behind the real one by this, only while it draws a frame.
 			double behind = 0;
@@ -80,6 +99,8 @@ namespace camera
 			double last_time = 0;
 
 			double TimeLeft(const Playback::State& state);
+			void WatchFolder(double passed, const Playback::State& state);
+			void PlayFromFolder(size_t at);
 
 			Playback::State State()
 			{
@@ -120,6 +141,7 @@ namespace camera
 			int __cdecl Host_FilterTime(float passed)
 			{
 				int run = 0;
+				WatchFolder(passed, State());
 				if (!clock) {
 					FindClock(passed, run);
 					return run;
@@ -138,8 +160,12 @@ namespace camera
 				const bool moving = playback.Moving();
 				const double left = TimeLeft(state);
 				if (left <= 0 && !playback.Paused()) {
-					playback.Pause();
-					at_end = true;
+					if (queue.HasNext()) {
+						PlayFromFolder(queue.at + 1);
+					} else {
+						playback.Pause();
+						at_end = true;
+					}
 				}
 				const double wanted = std::min(playback.Step(real, state), std::max(left, 0.0));
 				if (moving && !playback.Moving()) {
@@ -169,6 +195,9 @@ namespace camera
 			{
 				if (name != new_name)
 					times_open = false;
+				// The player started another demo.
+				if (queue.Active() && !SameName(queue.demos[queue.at], new_name))
+					queue = {};
 				name = new_name;
 			}
 
@@ -180,6 +209,7 @@ namespace camera
 				SetName(new_name);
 				if (!playback.Moving())
 					at_end = false;
+				loaded = false;
 				playback.NewDemo();
 			}
 
@@ -258,12 +288,14 @@ namespace camera
 				return times.Find(Map(), static_cast<size_t>(playback.Level()) - 1, State().time);
 			}
 
-			// The demo stops a moment before its end while the menu is open, because the game shows its main menu after it.
+			// The demo stops a moment before its end while the menu is open or if there's a next one, because the game shows its
+			// main menu after it.
 			// Returns how many seconds are left until then.
 			double TimeLeft(const Playback::State& state)
 			{
 				constexpr double ANY = 1000000, BEFORE_END = 0.1;
-				if (!MenuOpen() || !state.playing || !state.ready || playback.Moving() || !ReadTimes(false))
+				constexpr int READY_FRAMES = 3;
+				if ((!MenuOpen() && !queue.HasNext()) || !state.playing || !loaded || ready_frames < READY_FRAMES || playback.Moving() || !ReadTimes(false))
 					return ANY;
 				const auto last = times.Levels().size() - 1;
 				return Level() == last ? times.InLevel(last, times.Length()) - BEFORE_END - state.time : ANY;
@@ -279,6 +311,51 @@ namespace camera
 				if (state.ready && level < times.Levels().size())
 					last_position = times.InDemo(level, state.time);
 				return last_position;
+			}
+
+			void PlayFromFolder(size_t at)
+			{
+				queue.at = at;
+				queue.began = false;
+				queue.away = 0;
+				playback.Stop();
+				moving_to = -1;
+				// Commands of plugins don't go through Cbuf_AddText() above.
+				Started(queue.demos[at]);
+				last_position = 0;
+				api->run(plugin, ("playdemo \"" + name + "\"").c_str());
+			}
+
+			// Most demos go to the next one before they end. This is for those that can't be read or played, and it notices when
+			// the player leaves the demo.
+			void WatchFolder(double passed, const Playback::State& state)
+			{
+				constexpr double LONGEST_FRAME = 0.1, LOADING = 2, NEAR_END = 2;
+				ready_frames = state.ready ? ready_frames + 1 : 0;
+				if (!queue.Active())
+					return;
+				if (state.playing) {
+					queue.away = 0;
+					if (loaded && state.ready) {
+						queue.began = true;
+						if (ReadTimes(false))
+							Position();
+					}
+					return;
+				}
+				if (playback.Moving())
+					return;
+				// Loading a level can be a single long frame.
+				queue.away += std::min(passed, LONGEST_FRAME);
+				if (queue.away < LOADING)
+					return;
+				if (!queue.began)
+					Print("The demo \"" + name + "\" couldn't be played.");
+				const bool ended = !queue.began || !ReadTimes(true) || last_position > times.Length() - NEAR_END;
+				if (ended && queue.HasNext() && Map().empty())
+					PlayFromFolder(queue.at + 1);
+				else
+					queue = {};
 			}
 
 			void Goto(double position)
@@ -330,9 +407,28 @@ namespace camera
 
 		void Play(const std::string& demo)
 		{
-			// Commands of plugins don't go through Cbuf_AddText() above.
-			Started(demo);
-			api->run(plugin, ("playdemo \"" + demo + "\"").c_str());
+			PlayAll({ demo }, "");
+			queue = {};
+		}
+
+		void PlayAll(const std::vector<std::string>& demos, const std::string& folder)
+		{
+			if (demos.empty())
+				return;
+			queue = {};
+			queue.demos = demos;
+			queue.folder = folder;
+			PlayFromFolder(0);
+		}
+
+		FolderState PlayingFolder()
+		{
+			return { queue.folder, queue.at + 1, queue.demos.size() };
+		}
+
+		void StopFolder()
+		{
+			queue = {};
 		}
 
 		bool HasClock()
@@ -358,6 +454,11 @@ namespace camera
 		void NewLevel()
 		{
 			playback.NewLevel();
+			loaded = true;
+			ready_frames = 0;
+			// The new level didn't start its own ones yet.
+			if (Enabled(cvars.demo_reset_sounds))
+				StopSounds();
 		}
 
 		void ResetPlayback()
@@ -416,6 +517,52 @@ namespace camera
 			MoveDemo(argc, argv, -1, "Usage: bxt_camera_demo_back [seconds]");
 		}
 
+		void BXT_CALL FolderCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+		{
+			auto folder = JoinName(argc, argv);
+			if (folder.empty()) {
+				if (queue.Active())
+					Print("The folder stops after this demo.");
+				else
+					Print("Usage: bxt_camera_demo_play_folder <folder>, or / for all demos");
+				queue = {};
+				return;
+			}
+			std::replace(folder.begin(), folder.end(), '\\', '/');
+			while (!folder.empty() && folder.back() == '/')
+				folder.pop_back();
+			const auto demos = FolderDemos(FindDemos(GameFolder()), folder, ReadOrder(Text(cvars.demo_sort)));
+			if (demos.empty()) {
+				Print("There are no demos in the folder \"" + folder + "\".");
+				return;
+			}
+			PlayAll(demos, folder);
+			Print("Playing " + std::to_string(demos.size()) + (demos.size() == 1 ? " demo." : " demos."));
+		}
+
+		namespace
+		{
+			void MoveInFolder(bool next)
+			{
+				if (!queue.Active())
+					Print("This only works while a folder plays.");
+				else if (next ? !queue.HasNext() : queue.at == 0)
+					Print(next ? "This is the last demo of the folder." : "This is the first demo of the folder.");
+				else
+					PlayFromFolder(next ? queue.at + 1 : queue.at - 1);
+			}
+		}
+
+		void BXT_CALL NextCommand(bxt_plugin*, int, const char* const*, void*)
+		{
+			MoveInFolder(true);
+		}
+
+		void BXT_CALL PreviousCommand(bxt_plugin*, int, const char* const*, void*)
+		{
+			MoveInFolder(false);
+		}
+
 		std::vector<Function> PlaybackFunctions()
 		{
 			return {
@@ -433,6 +580,9 @@ namespace camera
 				{ "bxt_camera_demo_forward", ForwardCommand },
 				{ "bxt_camera_demo_back", BackCommand },
 				{ "bxt_camera_demo_goto", GotoCommand },
+				{ "bxt_camera_demo_play_folder", FolderCommand },
+				{ "bxt_camera_demo_next", NextCommand },
+				{ "bxt_camera_demo_previous", PreviousCommand },
 			};
 		}
 	}

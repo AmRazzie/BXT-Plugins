@@ -409,8 +409,23 @@ static float view_x = 11;
 static void __cdecl GameCalcRefdef(ref_params_t* params) { params->vieworg[0] = view_x; params->viewangles[1] = 22; params->viewangles[2] = 3; }
 static int __cdecl GameZero() { return 0; }
 static void __cdecl GameNothing() {}
-static void __cdecl GameRedraw(float, int) {}
+// The variables of the engine and of Bunnymod XT that the plugin changes.
+static char number_one[] = "1", number_zero[] = "0";
+static cvar_t game_cvars[] = {
+	{ const_cast<char*>("crosshair"), number_one, 0, 1, &game_cvars[1] },
+	{ const_cast<char*>("bxt_hud"), number_one, 0, 1, &game_cvars[2] },
+	{ const_cast<char*>("bxt_disable_hud"), number_zero, 0, 0, nullptr },
+};
+static cvar_t* first_cvar = game_cvars;
+static int huds = 0, crosshairs = 0;
+static void __cdecl GameCrosshair(int, int) { ++crosshairs; }
+static void __cdecl GameRedraw(float, int) { huds += (game_cvars[1].value != 0) + (game_cvars[2].value == 0); }
 static void __cdecl GameFrame(double) {}
+static int stopped_sounds = 0;
+static void __cdecl GameStopSounds() { ++stopped_sounds; }
+static bool found_code = false;
+static char stop_name[] = "stopsound";
+static uint8_t stop_code[11] = { 0x68 };
 static void __cdecl GameTriangles() { ++triangles; }
 static int __cdecl GameAddEntity(int, cl_entity_t*, char*) { return 1; }
 static int __cdecl GameFade() { return 100; }
@@ -562,10 +577,32 @@ static bxt_api MakeApi()
 		if (name == "engine:host_frametime") return &frame_time;
 		if (name == "engine:demoplayback") return &demo_playing;
 		if (name == "engine:scr_fov_value") return &fake.fov;
+		if (name == "engine:cvar_vars") return &first_cvar;
 		return nullptr;
+	};
+	// Like the code that adds the command stopsound.
+	api.find_pattern = [](bxt_plugin*, const char*, const char* pattern) -> void* {
+		const auto name = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(stop_name));
+		const std::string text(pattern);
+		if (text.find("00 73 74 6F 70") == 0)
+			return stop_name - 1;
+		unsigned bytes[4];
+		if (std::sscanf(pattern, "68 ?? ?? ?? ?? 68 %x %x %x %x E8", &bytes[0], &bytes[1], &bytes[2], &bytes[3]) != 4
+			|| (bytes[0] | bytes[1] << 8 | bytes[2] << 16 | bytes[3] << 24) != name)
+			return nullptr;
+		const auto function = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(GameStopSounds));
+		std::memcpy(stop_code + 1, &function, sizeof(function));
+		found_code = true;
+		return stop_code;
 	};
 	// The parameters are the only thing in the engine here.
 	api.module = [](bxt_plugin*, const char*, size_t* size) -> void* {
+		// The fake functions can be anywhere.
+		if (found_code) {
+			found_code = false;
+			*size = SIZE_MAX;
+			return nullptr;
+		}
 		*size = sizeof(engine);
 		return &engine;
 	};
@@ -673,6 +710,7 @@ static void TestPlugin()
 	add("client:HUD_VidInit", GameNothing);
 	add("client:HUD_Redraw", GameRedraw);
 	add("client:HUD_Frame", GameFrame);
+	add("engine:DrawCrosshair", GameCrosshair);
 	add("client:HUD_DrawTransparentTriangles", GameTriangles);
 	add("client:HUD_AddEntity", GameAddEntity);
 	add("engine:V_FadeAlpha", GameFade);
@@ -733,7 +771,7 @@ static void TestPlugin()
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
 	static const auto api = MakeApi();
 	CHECK(bxt_plugin_main(&api, nullptr));
-	CHECK(fake.detours.size() == 21);
+	CHECK(fake.detours.size() == 22);
 
 	// Nothing changes without a camera.
 	CHECK(DrawFrame() == 1 && weapons == 1 && particles == 1 && triangles == 1 && seen_fov == 90);
@@ -1629,6 +1667,145 @@ static void TestTimes()
 	std::filesystem::remove(path);
 }
 
+static void TestHud()
+{
+	const auto frame = [](int shown, float crosshair) {
+		huds = 0;
+		DrawFrame();
+		return huds == shown && game_cvars[0].value == crosshair && game_cvars[1].value == 1 && game_cvars[2].value == 0;
+	};
+	const auto draw_crosshair = Detour<void __cdecl(int, int)>("engine:DrawCrosshair");
+	CHECK(frame(2, 1));
+	Command("bxt_camera_hud");
+	CHECK(Printed("The HUD is hidden.") && frame(0, 1));
+	draw_crosshair(1, 2);
+	CHECK(crosshairs == 0);
+	// In versions of the game without that function.
+	const auto function = fake.functions["engine:DrawCrosshair"];
+	fake.functions["engine:DrawCrosshair"] = nullptr;
+	CHECK(frame(0, 0) && std::string(game_cvars[0].string) == "1");
+	fake.functions["engine:DrawCrosshair"] = function;
+	Command("bxt_camera_hud");
+	CHECK(Printed("The HUD is shown.") && frame(2, 1));
+	draw_crosshair(1, 2);
+	CHECK(crosshairs == 1);
+}
+
+static void TestFolder()
+{
+	const std::filesystem::path folder = "demos for the tests/runs of today";
+	std::filesystem::create_directories(folder / "hard");
+	for (const auto name : { "run_10.dem", "run_2.dem", "hard/run_1.dem" })
+		WriteDemo(folder / name, true);
+	std::ofstream(folder / "run_3.dem") << "nothing";
+	const auto old_order = fake.cvars["bxt_camera_demo_sort"];
+	fake.cvars["bxt_camera_demo_sort"] = "name";
+	const auto level = [](bool second) {
+		fake.level = second ? "maps/tl_b.bsp" : "maps/tl_a.bsp";
+		demo_start = second ? 1 : 100;
+		StartDemo();
+	};
+	const auto frames = [](int count) {
+		for (int i = 0; i < count; ++i)
+			DemoFrame();
+	};
+	const auto leave = [&] {
+		demo_playing = 0;
+		fake.level = "";
+		frames(250);
+	};
+	const auto plays = [](const std::string& name) {
+		const bool same = fake.ran == "playdemo \"runs of today/" + name + "\"";
+		fake.ran.clear();
+		return same;
+	};
+	fake.ran.clear();
+	fake.console.clear();
+	Command("bxt_camera_demo_play_folder", { "no such folder" });
+	CHECK(fake.ran.empty() && Printed("There are no demos in the folder \"no such folder\"."));
+	Command("bxt_camera_demo_play_folder");
+	CHECK(Printed("Usage: bxt_camera_demo_play_folder"));
+	Command("bxt_camera_demo_next");
+	CHECK(Printed("This only works while a folder plays."));
+
+	// The time from the demo before doesn't matter.
+	demo_playing = 1;
+	client_time = 5000;
+	Command("bxt_camera_demo_play_folder", { "Runs", "of", "today\\" });
+	CHECK(plays("hard/run_1") && Printed("Playing 4 demos."));
+	frames(5);
+	stopped_sounds = 0;
+	level(false);
+	CHECK(stopped_sounds == 1);
+	frames(900);
+	CHECK(fake.ran.empty() && stopped_sounds == 1);
+	fake.cvars["bxt_camera_demo_reset_sounds"] = "0";
+	level(true);
+	CHECK(stopped_sounds == 1);
+	fake.cvars["bxt_camera_demo_reset_sounds"] = "1";
+	frames(1900);
+	CHECK(fake.ran.empty());
+	frames(100);
+	CHECK(plays("run_2") && client_time > 20.8 && client_time < 21);
+	Command("bxt_camera_demo_next");
+	CHECK(plays("run_3"));
+	// This one can't be played.
+	fake.console.clear();
+	leave();
+	CHECK(Printed("couldn't be played") && plays("run_10"));
+	Command("bxt_camera_demo_previous");
+	CHECK(plays("run_3"));
+	Command("bxt_camera_demo_next");
+	CHECK(plays("run_10"));
+	fake.console.clear();
+	Command("bxt_camera_demo_next");
+	CHECK(fake.ran.empty() && Printed("This is the last demo"));
+	// The last one ends like always.
+	level(true);
+	frames(2100);
+	CHECK(client_time > 21.9 && fake.ran.empty());
+	leave();
+	Command("bxt_camera_demo_previous");
+	CHECK(fake.ran.empty() && Printed("This only works while a folder plays."));
+
+	// It's over when the player leaves, or starts another demo.
+	for (const bool other : { false, true }) {
+		Command("bxt_camera_demo_play_folder", { "runs of today" });
+		CHECK(plays("hard/run_1"));
+		level(false);
+		frames(300);
+		if (other) {
+			Detour<void __cdecl(const char*)>("engine:Cbuf_AddText")("playdemo test\n");
+			frames(10);
+		} else {
+			leave();
+		}
+		fake.console.clear();
+		Command("bxt_camera_demo_next");
+		CHECK(fake.ran.empty() && Printed("This only works while a folder plays."));
+	}
+	// A demo can end earlier than its file says.
+	Command("bxt_camera_demo_play_folder", { "runs of today" });
+	plays("");
+	level(false);
+	frames(10);
+	level(true);
+	frames(1950);
+	leave();
+	CHECK(plays("run_2"));
+	level(false);
+	fake.console.clear();
+	Command("bxt_camera_demo_play_folder");
+	CHECK(Printed("The folder stops after this demo.") && fake.ran.empty());
+	std::filesystem::remove_all("demos for the tests");
+	fake.cvars["bxt_camera_demo_sort"] = old_order;
+	fake.level = "maps/c1a0.bsp";
+	demo_start = 100;
+	Detour<void __cdecl(const char*)>("engine:Cbuf_AddText")("playdemo test\n");
+	StartDemo();
+	frames(20);
+}
+
 // In a demo that plays.
 static void TestTimeline()
 {
@@ -1817,6 +1994,8 @@ static void TestPlayback()
 		DemoFrame();
 	CHECK(client_time > 101.9 && client_time < 102.4);
 	TestTimeline();
+	TestFolder();
+	TestHud();
 
 	// The player's view is the one in the demo, and the camera's view comes after it.
 	Command("bxt_camera_set", { "5", "6", "7", "0", "180" });
@@ -2151,6 +2330,7 @@ static void TestLists()
 		}
 		int played = -1;
 		std::string Set(MenuTab, MenuPage, int setting, float) override { played = setting; return ""; }
+		std::string PlayFolder(int) override { return ""; }
 		bool Enabled(MenuAction) override { return true; }
 		std::string Text(MenuAction) override { return ""; }
 		std::string Run(MenuAction) override { return ""; }
@@ -2202,14 +2382,14 @@ static void TestLists()
 	CHECK(menu.Tab() == MenuTab::CAMERAS && !shows(0));
 	point(120, 20);
 	key(K_MOUSE1);
-	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(9) && !shows(10));
+	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(7) && !shows(8));
 
 	// Dragging the bar, which is at the right side of the list. It doesn't select anything.
 	point(594, 70);
 	menu.KeyDown(K_MOUSE1, false);
 	menu.MoveMouse(0, 120);
 	draw();
-	CHECK(!shows(0) && shows(552));
+	CHECK(!shows(0) && shows(712));
 	menu.MoveMouse(-300, 1000);
 	draw();
 	CHECK(shows(999) && actions.played == -1);
@@ -2223,15 +2403,15 @@ static void TestLists()
 	CHECK(shows(0));
 	point(300, 200);
 	key(K_MWHEELDOWN);
-	CHECK(!shows(2) && shows(3) && shows(12) && !shows(13));
+	CHECK(!shows(2) && shows(3) && shows(10) && !shows(11));
 	key(K_MWHEELUP);
 	key(K_MWHEELUP);
 	CHECK(shows(0));
 	// The keys go on from the selected one.
 	key(K_PGDN);
-	CHECK(shows(10) && !shows(0));
+	CHECK(shows(8) && !shows(0));
 	key(K_ENTER);
-	CHECK(actions.played == 10);
+	CHECK(actions.played == 8);
 	point(100, 64 + 3 * 24 + 5);
 	key(K_MOUSE1);
 	CHECK(actions.played == 3 || shows(actions.played));
@@ -2249,7 +2429,7 @@ static void TestLists()
 
 	// The timeline is above the buttons. The demo only moves when the mouse button is up.
 	const auto drawn = [&](const char* text) { return canvas.drawn.find(text) != std::string::npos; };
-	const float middle = 302, timeline_y = 448 - 40 - 2 * 28 - 8 - 8 - 24 + 8;
+	const float middle = 302, timeline_y = 448 - 40 - 3 * 28 - 8 - 8 - 24 + 8;
 	point(middle, timeline_y);
 	key(K_MOUSE1);
 	CHECK(actions.moved == -1);
@@ -2786,6 +2966,41 @@ static void TestMenu()
 	key(K_ENTER);
 	key(K_ENTER);
 	CHECK(fake.ran == "playdemo \"old run\"");
+	// A whole folder, and from a demo on.
+	fake.ran.clear();
+	draw();
+	CHECK(drawn("Play from here"));
+	key('g');
+	draw();
+	CHECK(fake.ran.empty() && drawn("Click again to play 2 demos from \"old run\" on. This ends"));
+	key('g');
+	draw();
+	CHECK(fake.ran == "playdemo \"old run\"" && drawn("Playing 2 demos.") && drawn("Stop folder"));
+	key('e');
+	CHECK(fake.ran == "playdemo \"broken\"");
+	key('q');
+	CHECK(fake.ran == "playdemo \"old run\"");
+	key('g');
+	draw();
+	CHECK(drawn("The folder stops after this demo.") && drawn("Play from here"));
+	key(K_UPARROW);
+	key(K_UPARROW);
+	draw();
+	CHECK(drawn("Play folder"));
+	key('g');
+	draw();
+	CHECK(drawn("Click again to play the 3 demos in \"runs\"."));
+	key('g');
+	draw();
+	CHECK(fake.ran == "playdemo \"runs/easy/run_3\"" && drawn("1 of 3"));
+	key('g');
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	Detour<void __cdecl(const char*)>("engine:Cbuf_AddText")("playdemo \"old run\"\n");
+	key('u');
+	draw();
+	CHECK(cvars["bxt_camera_hide_hud"] == "1" && drawn("Show HUD") && drawn("The HUD is hidden."));
+	key('u');
 	key('w');
 	draw();
 	CHECK(cvars["bxt_camera_demo_everything"] == "1" && drawn("Whole level: On"));

@@ -58,15 +58,19 @@ namespace camera
 				{ MenuAction::MAKE_DEFAULT, "Make default", "make_default", 'm' },
 				{ MenuAction::RECORD, "Record video", "record", 'v' },
 				{ MenuAction::PAGE, "Options", "options", 'o' },
-				{ MenuAction::NONE, "", "", 0 },
+				{ MenuAction::HIDE_HUD, "Hide HUD", "hud", 'u' },
 				{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
 				{ MenuAction::TAB, "Other tab", "tab", K_TAB },
 			},
 			{
 				{ MenuAction::PLAY, "Play", "", K_ENTER },
+				{ MenuAction::PLAY_FOLDER, "Play folder", "play_folder", 'g' },
+				{ MenuAction::PREVIOUS_DEMO, "Previous", "previous_demo", 'q' },
+				{ MenuAction::NEXT_DEMO, "Next", "next_demo", 'e' },
 				{ MenuAction::DEMO_PAUSE, "Pause", "demo_pause", K_SPACE },
 				{ MenuAction::DEMO_BACK, "Back", "demo_back", ',' },
 				{ MenuAction::DEMO_FORWARD, "Forward", "demo_forward", '.' },
+				{ MenuAction::HIDE_HUD, "Hide HUD", "hud", 'u' },
 				{ MenuAction::RECORD_DEMO, "Record demo", "record_demo", 'b' },
 				{ MenuAction::WHOLE_LEVEL, "Whole level", "whole_level", 'w' },
 				{ MenuAction::PAGE, "Options", "demo_options", 'o' },
@@ -371,6 +375,8 @@ namespace camera
 			return true;
 		case MenuAction::PLAY:
 			return ShowsDemos() && !settings.empty();
+		case MenuAction::PLAY_FOLDER:
+			return actions.Enabled(action) || (ShowsDemos() && !settings.empty());
 		default:
 			return actions.Enabled(action);
 		}
@@ -393,6 +399,10 @@ namespace camera
 			break;
 		case MenuAction::PLAY:
 			Step(setting, 1);
+			break;
+		case MenuAction::PLAY_FOLDER:
+			message = actions.Enabled(action) ? actions.Run(action) : actions.PlayFolder(setting);
+			Refresh();
 			break;
 		case MenuAction::RENAME:
 			typing = true;
@@ -858,6 +868,9 @@ namespace camera
 				text = page == MenuPage::OPTIONS ? "Keys" : TabName(tab);
 			if (info.action == MenuAction::PLAY && Enabled(info.action) && settings[setting].folder != Setting::Folder::NO)
 				text = settings[setting].folder == Setting::Folder::OPEN ? "Close folder" : "Open folder";
+			// From the selected demo on.
+			if (info.action == MenuAction::PLAY_FOLDER && text.empty() && Enabled(info.action) && settings[setting].folder == Setting::Folder::NO)
+				text = "Play from here";
 			if (text.empty())
 				text = info.text;
 			const auto key = info.action == MenuAction::CLOSE ? "ESC" : KeyName(keys[static_cast<int>(tab)][i]);

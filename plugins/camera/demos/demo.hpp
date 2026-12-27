@@ -11,6 +11,16 @@ namespace camera
 		// Of the demo that plays, also when it was started with playdemo.
 		extern std::string name;
 		void Play(const std::string& demo);
+		// Plays them one after the other. The folder is only for showing it.
+		void PlayAll(const std::vector<std::string>& demos, const std::string& folder);
+		// What plays now, with a count of 0 if there's nothing.
+		struct FolderState
+		{
+			std::string folder;
+			size_t at = 0, count = 0;
+		};
+		FolderState PlayingFolder();
+		void StopFolder(); // The demo that plays now continues.
 		bool HasClock();
 		bool Paused();
 		bool AtEnd(); // It's paused there, because the menu is open.
@@ -26,6 +36,9 @@ namespace camera
 		void BXT_CALL ForwardCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		void BXT_CALL BackCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		void BXT_CALL GotoCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+		void BXT_CALL FolderCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+		void BXT_CALL NextCommand(bxt_plugin*, int, const char* const*, void*);
+		void BXT_CALL PreviousCommand(bxt_plugin*, int, const char* const*, void*);
 		std::vector<Function> PlaybackFunctions();
 		void ResetPlayback();
 
@@ -36,6 +49,8 @@ namespace camera
 		bool Recording();
 		void BXT_CALL RecordCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 
+		// The ones that play now, at once if that's possible.
+		void StopSounds();
 		// The sounds of the whole level, for bxt_camera_demo_everything.
 		void WriteSound(const SoundStart& sound);
 		void UpdateRecording();

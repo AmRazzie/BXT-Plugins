@@ -72,6 +72,19 @@ These need a key, because the menu doesn't work while the console is open.
 | `bxt_camera_menu_keys` | | The buttons whose keys were changed in the menu, such as `add=A place=F3`. |
 | `bxt_camera_menu_position` | | Where you moved the menu, as a part of the screen, such as `0.5 1`. Nothing puts it next to the camera's picture. |
 
+## Hiding the HUD
+
+**Hide HUD** in the menu, on both tabs, takes away the HUDs of the game and of Bunnymod XT with the crosshair, for example to watch a demo or to record your screen. What the camera plugin writes about a paused demo is also gone while the menu is closed.
+
+| Command or variable | Default | What it does |
+| --- | --- | --- |
+| `bxt_camera_hud` | | Hides the HUD, or shows it again. This is for a key: `bind h "bxt_camera_hud"` |
+| `bxt_camera_hide_hud` | `0` | `1` hides the HUD. |
+
+- Your own values of `bxt_hud`, `bxt_disable_hud` and `crosshair` stay the same, so the HUD comes back like it was.
+- The camera's picture has its own button, **Hide picture**, and your weapon has the game's `r_drawviewmodel 0`.
+- What other plugins draw stays. The videos of the camera never have a HUD.
+
 ## Problems
 
 | Problem | What to do |

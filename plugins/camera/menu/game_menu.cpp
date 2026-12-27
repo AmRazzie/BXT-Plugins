@@ -81,6 +81,12 @@ namespace camera
 				return "";
 			}
 
+			std::string PlayFolder(int setting) override
+			{
+				const auto rows = Rows(MenuTab::DEMOS, MenuPage::MAIN);
+				return setting < static_cast<int>(rows.size()) ? rows[setting].play_folder() : "";
+			}
+
 			bool Enabled(MenuAction action) override
 			{
 				return Part(action).Enabled(action);

@@ -21,6 +21,7 @@ namespace camera
 		// Only for the list of demos.
 		std::vector<std::string> columns = {};
 		Setting::Folder folder = Setting::Folder::NO;
+		std::function<std::string()> play_folder = {};
 	};
 
 	// Returns what the command prints.

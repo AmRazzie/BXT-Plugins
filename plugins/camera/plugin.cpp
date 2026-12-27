@@ -4,6 +4,7 @@
 
 #include "demo.hpp"
 #include "game_menu.hpp"
+#include "hud.hpp"
 #include "keys.hpp"
 #include "record.hpp"
 #include "scene.hpp"
@@ -109,6 +110,7 @@ namespace camera
 			int rectangle[4];
 			if (recording->Active() && !game->video_waits && view->CornerRectangle(rectangle))
 				recording->DrawPicture(rectangle, Camera::BORDER);
+			const HiddenHud hidden;
 			next_HUD_Redraw(time, intermission);
 		}
 
@@ -117,6 +119,7 @@ namespace camera
 			// Also if there was no HUD.
 			EndViews();
 			CheckViews();
+			UpdateCrosshair();
 			control::Demo();
 			next_HUD_Frame(time);
 		}
@@ -130,7 +133,7 @@ namespace camera
 				FUNCTION("client", HUD_Redraw, "there is no picture"),
 				FUNCTION("client", HUD_Frame, nullptr),
 			};
-			for (const auto& part : { ViewFunctions(), KeyFunctions(), demo::PlaybackFunctions(), SoundFunctions() })
+			for (const auto& part : { ViewFunctions(), KeyFunctions(), HudFunctions(), demo::PlaybackFunctions(), SoundFunctions() })
 				all.insert(all.end(), part.begin(), part.end());
 			return all;
 		}
@@ -157,6 +160,7 @@ namespace camera
 			std::vector<Command> all = {
 				{ "bxt_camera_menu", MenuCommand },
 				{ "bxt_camera_demo_menu", DemoMenuCommand },
+				{ "bxt_camera_hud", HudCommand },
 				{ "bxt_camera_record", RecordCommand },
 				{ "bxt_camera_status", StatusCommand },
 			};
@@ -182,6 +186,8 @@ namespace camera
 				&& cvar(cvars.demo_everything, "bxt_camera_demo_everything", "0")
 				&& cvar(cvars.demo_seconds, "bxt_camera_demo_seconds", "5")
 				&& cvar(cvars.demo_sort, "bxt_camera_demo_sort", "date")
+				&& cvar(cvars.demo_reset_sounds, "bxt_camera_demo_reset_sounds", "1")
+				&& cvar(cvars.hide_hud, "bxt_camera_hide_hud", "0")
 				&& cvar(cvars.speed, "bxt_camera_speed", "1")
 				&& cvar(cvars.select_time, "bxt_camera_select_time", "0")
 				&& cvar(cvars.follow_distance, "bxt_camera_follow_distance", "150")
@@ -216,7 +222,8 @@ namespace camera
 		{
 			bxt_screen screen;
 			api->screen(plugin, &screen);
-			if (demo::Moving() || demo::Paused())
+			// Without the HUD, there's only what the player sees in the level.
+			if ((demo::Moving() || demo::Paused()) && (MenuOpen() || !Enabled(cvars.hide_hud)))
 				api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
 					demo::Moving() ? "Moving in the demo" : demo::AtEnd() ? "This is the end of the demo" : "The demo is paused", nullptr);
 			const auto picture = DrawView(screen);
@@ -266,6 +273,7 @@ namespace camera
 		{
 			StopRecording();
 			control::Reset();
+			ShowCrosshair();
 			ForgetView();
 			whole_screen = false;
 			ever_got_key = false;

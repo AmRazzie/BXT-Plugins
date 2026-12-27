@@ -59,6 +59,8 @@ namespace camera
 		// How far the demo goes in this frame.
 		double Step(double passed, const State& state);
 
+		// Another demo starts, also while this one moves.
+		void Stop() { Reset(); }
 		// The player started a demo.
 		void NewDemo();
 		// A demo can have many levels.

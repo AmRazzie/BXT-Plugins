@@ -2,6 +2,7 @@
 
 #include "pages.hpp"
 
+#include <algorithm>
 #include <ctime>
 #include <set>
 #include <utility>
@@ -16,19 +17,43 @@ namespace camera
 	namespace
 	{
 		// A click shouldn't end the game or another demo by accident, so it needs two.
-		std::string PlayDemo(const std::string& name)
+		bool Sure(const std::string& what)
 		{
 			static std::string asked;
 			static double asked_at = -100;
 			constexpr double ASK_SECONDS = 5;
-			if (asked != name || Now() - asked_at > ASK_SECONDS) {
-				asked = name;
-				asked_at = Now();
-				return "Click again to play \"" + name + "\"." + (game->PlayingDemo() ? "" : " This ends the game that you play now.");
-			}
-			asked.clear();
+			const bool sure = asked == what && Now() - asked_at <= ASK_SECONDS;
+			asked = sure ? "" : what;
+			asked_at = Now();
+			return sure;
+		}
+
+		std::string AskToPlay(const std::string& what)
+		{
+			return "Click again to play " + what + "." + (game->PlayingDemo() ? "" : " This ends the game that you play now.");
+		}
+
+		std::string PlayDemo(const std::string& name)
+		{
+			if (!Sure(name))
+				return AskToPlay("\"" + name + "\"");
 			demo::Play(name);
 			return "Starting the demo \"" + name + "\".";
+		}
+
+		// The first demo is an empty text for the whole folder.
+		std::string PlayFolder(const std::vector<DemoFile>& files, const std::string& folder, const std::string& first)
+		{
+			auto demos = FolderDemos(files, folder, ReadOrder(camera::Text(cvars.demo_sort)));
+			if (!first.empty())
+				demos.erase(demos.begin(), std::find(demos.begin(), demos.end(), first));
+			if (demos.empty())
+				return "There are no demos.";
+			const auto count = std::to_string(demos.size()) + (demos.size() == 1 ? " demo" : " demos");
+			if (!Sure("folder " + folder + "\n" + first))
+				return AskToPlay(first.empty() ? "the " + count + " in \"" + folder + "\"" : count + " from \"" + first + "\" on");
+			demo::PlayAll(demos, folder);
+			return "Playing " + count + ".";
 		}
 
 		Row SortRow()
@@ -67,6 +92,7 @@ namespace camera
 				last = now;
 				recorded = demo::Recording();
 
+				const auto playing = demo::PlayingFolder();
 				std::vector<Row> rows;
 				for (const auto& item : DemoTree(demos, open, ReadOrder(order).column == DemoOrder::NAME && ReadOrder(order).reversed)) {
 					const std::string indent(item.depth * 4, ' ');
@@ -78,7 +104,9 @@ namespace camera
 								open.insert(path);
 							return std::string();
 						} };
-						row.columns = { std::to_string(item.count) + (item.count == 1 ? " demo" : " demos") };
+						row.columns = { playing.count && playing.folder == path ? std::to_string(playing.at) + " of " + std::to_string(playing.count)
+							: std::to_string(item.count) + (item.count == 1 ? " demo" : " demos") };
+						row.play_folder = [path] { return PlayFolder(demos, path, ""); };
 						row.folder = is_open ? Setting::Folder::OPEN : Setting::Folder::CLOSED;
 						rows.push_back(std::move(row));
 						continue;
@@ -87,6 +115,8 @@ namespace camera
 					const bool plays = game->PlayingDemo() && SameName(demo::name, path);
 					Row row{ indent + item.name, nullptr, 0, 0, 1, { "" }, 0, [path](int) { return PlayDemo(path); } };
 					row.columns = { file.map, file.seconds > 0 ? TimeText(file.seconds) : "", plays ? "Playing" : DayText(file.Time(), std::time(nullptr)) };
+					const auto end = path.rfind('/');
+					row.play_folder = [path, folder = end == std::string::npos ? "" : path.substr(0, end)] { return PlayFolder(demos, folder, path); };
 					rows.push_back(std::move(row));
 				}
 				return rows;
@@ -96,6 +126,7 @@ namespace camera
 			{
 				return {
 					SortRow(),
+					Switch("Sounds in new levels", cvars.demo_reset_sounds, "Continue", "Start again"),
 					Switch("Record the whole level", cvars.demo_everything),
 					{ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 },
 					MenuPositionRow(),
@@ -104,7 +135,11 @@ namespace camera
 
 			bool Enabled(MenuAction action) override
 			{
+				const auto playing = demo::PlayingFolder();
 				switch (action) {
+				case MenuAction::PLAY_FOLDER: return playing.count > 0;
+				case MenuAction::PREVIOUS_DEMO: return playing.count > 0 && playing.at > 1;
+				case MenuAction::NEXT_DEMO: return playing.at < playing.count;
 				case MenuAction::RECORD_DEMO: return !game->PlayingDemo();
 				case MenuAction::WHOLE_LEVEL: return true;
 				default: return game->PlayingDemo();
@@ -116,6 +151,7 @@ namespace camera
 				const auto seconds = [] { return NumberText(demo::Seconds()) + " s"; };
 				switch (action) {
 				case MenuAction::DEMO_PAUSE: return !game->PlayingDemo() ? "" : demo::AtEnd() ? "Play again" : demo::Paused() ? "Resume" : "";
+				case MenuAction::PLAY_FOLDER: return demo::PlayingFolder().count ? "Stop folder" : "";
 				case MenuAction::DEMO_BACK: return "Back " + seconds();
 				case MenuAction::DEMO_FORWARD: return "Forward " + seconds();
 				case MenuAction::RECORD_DEMO: return demo::Recording() ? "Stop demo" : "";
@@ -128,6 +164,9 @@ namespace camera
 			{
 				switch (action) {
 				case MenuAction::RECORD_DEMO: return RunCommand(demo::RecordCommand);
+				case MenuAction::PLAY_FOLDER: return RunCommand(demo::FolderCommand);
+				case MenuAction::PREVIOUS_DEMO: return RunCommand(demo::PreviousCommand);
+				case MenuAction::NEXT_DEMO: return RunCommand(demo::NextCommand);
 				case MenuAction::DEMO_BACK: return RunCommand(demo::BackCommand);
 				case MenuAction::DEMO_PAUSE: return RunCommand(demo::PauseCommand);
 				case MenuAction::DEMO_FORWARD: return RunCommand(demo::ForwardCommand);

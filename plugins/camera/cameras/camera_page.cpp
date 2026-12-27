@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "game_menu.hpp"
+#include "hud.hpp"
 #include "record.hpp"
 #include "scene.hpp"
 
@@ -129,6 +130,7 @@ namespace camera
 				case MenuAction::PLACE:
 				case MenuAction::LOAD_ALL:
 				case MenuAction::PICTURE:
+				case MenuAction::HIDE_HUD:
 					return true;
 				case MenuAction::RECORD:
 					return Selected() || recording->Active();
@@ -146,6 +148,8 @@ namespace camera
 					return "Unlock camera";
 				if (action == MenuAction::PICTURE && !camera::Enabled(cvars.show))
 					return "Show picture";
+				if (action == MenuAction::HIDE_HUD && camera::Enabled(cvars.hide_hud))
+					return "Show HUD";
 				return "";
 			}
 
@@ -167,6 +171,7 @@ namespace camera
 				case MenuAction::PICTURE:
 					SetNumber(cvars.show, camera::Enabled(cvars.show) ? 0.0f : 1.0f);
 					return "";
+				case MenuAction::HIDE_HUD: return RunCommand(HudCommand);
 				case MenuAction::SAVE_ALL: return RunCommand(SaveAllCommand);
 				case MenuAction::LOAD_ALL: return RunCommand(LoadAllCommand);
 				case MenuAction::RECORD: return RunCommand(RecordCommand);

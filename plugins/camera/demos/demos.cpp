@@ -222,4 +222,25 @@ namespace camera
 		AddFolder(demos, open, "", 0, reverse_folders, rows);
 		return rows;
 	}
+
+	std::vector<std::string> FolderDemos(std::vector<DemoFile> demos, const std::string& folder, const DemoOrder& order)
+	{
+		SortDemos(demos, order);
+		std::set<std::string> open;
+		for (const auto& demo : demos)
+			for (auto end = demo.name.find('/'); end != std::string::npos; end = demo.name.find('/', end + 1))
+				open.insert(demo.name.substr(0, end));
+		std::string prefix;
+		for (const auto& name : open)
+			if (SameName(name, folder))
+				prefix = name + '/';
+		std::vector<DemoRow> rows;
+		if (folder.empty() || !prefix.empty())
+			AddFolder(demos, open, prefix, 0, order.column == DemoOrder::NAME && order.reversed, rows);
+		std::vector<std::string> names;
+		for (const auto& row : rows)
+			if (row.file)
+				names.push_back(row.path);
+		return names;
+	}
 }

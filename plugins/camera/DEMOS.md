@@ -6,6 +6,7 @@ This page is about playing and recording demos with the [camera plugin](README.m
 - [Commands](#commands)
 - [Settings](#settings)
 - [Playing demos](#playing-demos)
+- [Playing a whole folder](#playing-a-whole-folder)
 - [Recording demos](#recording-demos)
 - [The whole level in a demo](#the-whole-level-in-a-demo)
 - [Problems](#problems)
@@ -27,8 +28,10 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 - Click a folder to open or close it, or use the left and right arrow keys. Page Up and Page Down go through a long list faster.
 - Click a heading above the list to sort by it, and again for the other way around. **Sort demos** in the options does the same. Folders always come first.
 - Click a demo two times to play it. The first click only asks, because playing a demo ends the game that you play. The menu stays open while the demo loads.
+- **Play folder** plays [all demos of the selected folder](#playing-a-whole-folder). If a demo is selected, it's **Play from here**, which plays that one and the ones after it. **Previous** and **Next** go to another demo of the folder.
 - The timeline below the list is for the demo that plays. Click it or drag its handle to go to another place, and the demo moves there when you let go. The white lines are where new levels start, and next to the pointer you see the time and the map.
 - **Pause**, **Back** and **Forward** are for the demo that plays. Their keys work on the tab for cameras too.
+- **Hide HUD** hides [the HUD](README.md#hiding-the-hud), and the same button shows it again.
 - **Record demo** starts recording [a demo](#recording-demos), and the same button stops it.
 - **Whole level** turns `bxt_camera_demo_everything` [on and off](#the-whole-level-in-a-demo).
 
@@ -41,6 +44,9 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 | `bxt_camera_demo_forward [seconds]` | Goes forward in a demo. Without a number, by `bxt_camera_demo_seconds`. |
 | `bxt_camera_demo_back [seconds]` | Goes back in a demo. Without a number, by `bxt_camera_demo_seconds`. |
 | `bxt_camera_demo_goto <time>` | Goes to a time in the demo, in seconds or such as `1:30`. |
+| `bxt_camera_demo_play_folder [folder]` | Plays [all demos of a folder](#playing-a-whole-folder), such as `runs/easy`, or `/` for all that you have. Without a name, it stops after the demo that plays now. |
+| `bxt_camera_demo_next` | Goes to the next demo of the folder that plays. |
+| `bxt_camera_demo_previous` | Goes to the demo before. |
 | `bxt_camera_demo_record [name]` | Records a demo to [the folder `demos`](#recording-demos). Use it again to stop. |
 
 ## Settings
@@ -49,6 +55,7 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 | --- | --- | --- |
 | `bxt_camera_demo_seconds` | `5` | How many seconds the buttons and the commands without a number go back and forward. |
 | `bxt_camera_demo_sort` | `date` | The order of the list: `name`, `map`, `length` or `date`. With a `-` in front, such as `-name`, it's the other way around. |
+| `bxt_camera_demo_reset_sounds` | `1` | `1` stops all sounds when a demo loads a level, so that the ones from the level before don't go on. `0` leaves them like in the game. It's **Sounds in new levels** in the options. |
 | `bxt_camera_demo_everything` | `0` | `1` puts everything in the level into the demos you record, not only what is near you. |
 
 ## Playing demos
@@ -60,6 +67,16 @@ bind LEFTARROW "bxt_camera_demo_back 10"
 - If you paused the game while you recorded, nothing changes in that part of the demo, and the timeline goes to its start.
 - A video that you record waits while the demo is paused or moves to another place.
 - Your keys work while a demo plays, instead of opening the menu.
+
+## Playing a whole folder
+
+Select a folder in the menu and click **Play folder** two times, or use `bxt_camera_demo_play_folder`. The demos play one after the other, in the same order as in the list, so sort the list first.
+
+- Folders inside the folder are played too, and they come first, like in the list. The order doesn't change anymore while the folder plays.
+- Each demo stops a moment before its end and the next one loads, so you don't see the game's main menu in between. After the last one, it's the same as with a single demo.
+- In the list, the folder shows which demo plays, such as `2 of 12`.
+- A demo that can't be played is skipped.
+- It's over if you leave the demo, start another one, or click **Stop folder**. With that button, the demo that plays now goes on.
 
 ## Recording demos
 
@@ -81,5 +98,6 @@ A demo only has what the game sent to you while you recorded it, and nothing can
 | --- | --- |
 | Far monsters are missing in a demo | It was recorded without `bxt_camera_demo_everything 1`. |
 | The mouse doesn't turn the camera in a demo | Press a movement key after you close the console or the menu. |
+| Sounds of the level before go on in the next one | Set `bxt_camera_demo_reset_sounds` to `1`. |
 | The timeline stays empty | The plugin needs the file of the demo, so start it in the menu or with `playdemo <name>`. |
 | A demo is not in the list | The list has the files that end with `.dem` in the folder of the running game. Close the menu for a moment, and it looks again. |

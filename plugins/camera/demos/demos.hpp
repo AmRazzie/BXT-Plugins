@@ -48,4 +48,8 @@ namespace camera
 
 	// The folders come first. Only the open ones show what's inside.
 	std::vector<DemoRow> DemoTree(const std::vector<DemoFile>& demos, const std::set<std::string>& open, bool reverse_folders = false);
+
+	// The names of all demos in a folder and the folders inside of it, in the order of the list when everything is open.
+	// An empty name is for all demos.
+	std::vector<std::string> FolderDemos(std::vector<DemoFile> demos, const std::string& folder, const DemoOrder& order);
 }

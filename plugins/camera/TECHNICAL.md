@@ -53,7 +53,8 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`demos.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/demos.cpp) | Finds demos, also in folders, and reads their map and length from the start of the file. |
 | [`playback.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/playback.cpp) | Finds the engine's clock, and pauses and moves demos with it. |
 | [`times.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/times.cpp) | Reads from a demo's file when its levels start, and how the time in a level goes with the time in the demo. |
-| [`player.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/player.cpp) | The commands for that. |
+| [`player.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/player.cpp) | The commands for that, and playing a whole folder. |
+| [`stop_sounds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/stop_sounds.cpp) | Stops the sounds when a demo loads a level. The function for that is the one that the engine gives to its command `stopsound`. |
 | [`recorder.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/recorder.cpp) | Records demos, also with what the game wouldn't put there. |
 | [`demo_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/demo_page.cpp) | The tab for demos in the menu. |
 
@@ -70,6 +71,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`sound.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sound.cpp), [`sounds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sounds.cpp) | Mixes the game's sounds again, as heard from the camera, and finds out about them. |
 | [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp), `encoder_*` | See [the video encoder](ENCODER.md#for-developers). |
 | [`game.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/game.cpp) | What the other files need from the game. |
+| [`hud.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/hud.cpp) | Hides the HUD. |
 | [`keys.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/keys.cpp) | Gets the keys before the game does, for the menu and while a demo plays. |
 | [`mouse.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/mouse.cpp), [`pointer.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/pointer.cpp) | The mouse in demos, for engines that don't use it there. |
 
@@ -91,6 +93,7 @@ A hook puts a function of the plugin in front of a function of the game. The plu
 | `HUD_AddEntity`, `HUD_TempEntUpdate` | Keeping far entities and effects for the camera |
 | `AddToFullPack` | Getting far entities from the server |
 | `HUD_Redraw`, `HUD_Frame` | Cleaning up after all views, and the copy of the picture while recording |
+| `DrawCrosshair` | Hiding the crosshair |
 | `CL_CreateMove` | Moving the camera instead of the player |
 | `S_StartDynamicSound`, `pfnEmitSound`, `pfnEmitAmbientSound`, `EV_PlaySound`, `EV_StopSound` | The sound of the videos |
 | `pfnMessageBegin`, `Demo_ReadBuffer` | Far effects and sounds in demos |
@@ -118,7 +121,7 @@ What else has to be right:
 - **Field of view:** The engine keeps it in its own variable, `scr_fov_value`. The plugin changes it in `R_SetFrustum`, and puts it back when the camera's view is over. The engine also uses it to skip what's outside of the view, so changing only the drawing would leave holes.
 - **Weapon:** The model of the weapon is taken away during the camera's view and given back after it.
 - **The player:** Your own model isn't in the first-person view, so it's added to the list of visible entities for the camera. That list starts empty in every frame, so nothing has to be removed.
-- **The HUD:** `HUD_Redraw` runs after all views, and ends the camera's part of the frame.
+- **The HUD:** `HUD_Redraw` runs after all views, and ends the camera's part of the frame. For `bxt_camera_hide_hud`, the numbers of `bxt_disable_hud` and `bxt_hud` are different only during this call, and their texts never change, so the console shows what you chose and nothing is saved. The engine draws the crosshair in `DrawCrosshair`. In versions of the game where that isn't found, the number of `crosshair` is `0` instead.
 
 `bxt_camera_switch` uses the same three views, but the camera's rectangle is the whole window.
 
