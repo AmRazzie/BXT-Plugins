@@ -49,8 +49,12 @@ namespace camera
 				{ MenuAction::CONTROL, "Fly it", "fly", 'f' },
 				{ MenuAction::TURN, "Turn with mouse", "turn", 't' },
 				{ MenuAction::SWITCH, "Switch view", "view", 'c' },
+				{ MenuAction::NEXT, "Next camera", "next", 'x' },
+				{ MenuAction::AUTO, "Switching", "switching", 'a' },
+				{ MenuAction::MOMENT, "Switch now", "moment", 'j' },
 				{ MenuAction::RENAME, "Rename", "rename", 'r' },
 				{ MenuAction::REMOVE, "Remove", "remove", K_DEL },
+				{ MenuAction::LOCK, "Lock camera", "lock", 'k' },
 				{ MenuAction::PICTURE, "Hide picture", "picture", 'h' },
 				{ MenuAction::SAVE_ALL, "Save all", "save", 's' },
 				{ MenuAction::LOAD_ALL, "Load all", "load", 'l' },
@@ -60,8 +64,7 @@ namespace camera
 				{ MenuAction::PAGE, "Options", "options", 'o' },
 				{ MenuAction::HIDE_HUD, "Hide HUD", "hud", 'u' },
 				{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
-				// Only a key, because a row of the settings does the same.
-				{ MenuAction::LOCK, "Lock camera", "lock", 'k' },
+				// These are only keys.
 				{ MenuAction::SCROLL, "Hold it and scroll", "scroll", K_ALT },
 				{ MenuAction::TAB, "Other tab", "tab", K_TAB },
 			},
@@ -292,6 +295,9 @@ namespace camera
 			for (const auto& action : ACTIONS[i])
 				keys[i].push_back(action.key);
 		}
+		std::vector<bool> chosen[TAB_COUNT];
+		for (int i = 0; i < TAB_COUNT; ++i)
+			chosen[i].resize(keys[i].size());
 		std::istringstream stream(actions.Keys());
 		for (std::string word; stream >> word;) {
 			const auto split = word.find('=');
@@ -301,9 +307,17 @@ namespace camera
 			for (int i = 0; i < TAB_COUNT; ++i)
 				for (size_t action = 0; action < keys[i].size(); ++action)
 					for (int key = 1; key < 256 && ACTIONS[i][action].name == name; ++key)
-						if (KeyName(key) == key_name && !IsFixed(key))
+						if (KeyName(key) == key_name && !IsFixed(key)) {
 							keys[i][action] = key;
+							chosen[i][action] = true;
+						}
 		}
+		// A button from a newer version doesn't take a key that the player gave to another one.
+		for (int i = 0; i < TAB_COUNT; ++i)
+			for (size_t action = 0; action < keys[i].size(); ++action)
+				for (size_t other = 0; other < keys[i].size() && !chosen[i][action]; ++other)
+					if (chosen[i][other] && keys[i][other] == keys[i][action])
+						keys[i][action] = 0;
 	}
 
 	// In capital letters, like the names from KeyName().
@@ -362,7 +376,7 @@ namespace camera
 					keys[i][action] = key;
 				else if (here && keys[i][action] == key)
 					keys[i][action] = old;
-				if (*info.name && keys[i][action] != info.key)
+				if (*info.name && keys[i][action] && keys[i][action] != info.key)
 					all[info.name] = keys[i][action];
 			}
 		}
@@ -468,6 +482,9 @@ namespace camera
 			break;
 		case MenuAction::TAB:
 			ShowTab(OtherTab(tab));
+			break;
+		case MenuAction::AUTO:
+			ShowPage(page == MenuPage::AUTO ? MenuPage::MAIN : MenuPage::AUTO);
 			break;
 		case MenuAction::PAGE:
 			ShowPage(page == MenuPage::MAIN ? MenuPage::OPTIONS : page == MenuPage::OPTIONS ? MenuPage::KEYS : MenuPage::MAIN);
@@ -823,6 +840,7 @@ namespace camera
 		const int start = tabs[TAB_COUNT - 1].x + width + 2 * GAP, room = area.x + area.width - start;
 		const auto text = Fit(canvas, page == MenuPage::KEYS ? "Keys for " + name
 			: page == MenuPage::KINDS ? "Kind of the new camera"
+			: page == MenuPage::AUTO ? cameras.empty() ? "Switching to the next camera" : "Switching, and for \"" + cameras[camera] + "\""
 			: page == MenuPage::OPTIONS ? "Options for " + name
 			: tab == MenuTab::DEMOS ? "Demos in the folder of the game"
 			: cameras.empty() ? "" : "Settings of \"" + cameras[camera] + "\"", room);
@@ -976,6 +994,8 @@ namespace camera
 			auto text = actions.Text(info.action);
 			if (info.action == MenuAction::PAGE && page != MenuPage::MAIN)
 				text = page == MenuPage::OPTIONS ? "Keys" : TabName(tab);
+			if (page == MenuPage::AUTO && info.action == MenuAction::AUTO)
+				text = "Camera settings";
 			if (page == MenuPage::KINDS && info.action == MenuAction::ADD)
 				text = "Add this kind";
 			if (page == MenuPage::KINDS && info.action == MenuAction::REMOVE)

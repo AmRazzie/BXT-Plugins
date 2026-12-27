@@ -208,7 +208,8 @@ namespace camera
 
 			static std::vector<Row> Rows(MenuTab tab, MenuPage page)
 			{
-				return page == MenuPage::OPTIONS ? Part(tab).Options() : page == MenuPage::KINDS ? Part(tab).Kinds() : Part(tab).Main();
+				return page == MenuPage::OPTIONS ? Part(tab).Options() : page == MenuPage::KINDS ? Part(tab).Kinds()
+					: page == MenuPage::AUTO ? Part(tab).Auto() : Part(tab).Main();
 			}
 		};
 
@@ -290,6 +291,11 @@ namespace camera
 	bool MenuOpen()
 	{
 		return menu.IsOpen();
+	}
+
+	bool MenuShowsCameras()
+	{
+		return menu.IsOpen() && menu.Tab() == MenuTab::CAMERAS;
 	}
 
 	void CloseMenu()
@@ -439,9 +445,9 @@ namespace camera
 
 			void RunInGame(MenuAction action)
 			{
-				const bool needs_menu = action == MenuAction::ADD || action == MenuAction::RENAME || action == MenuAction::PAGE;
+				const bool needs_menu = action == MenuAction::ADD || action == MenuAction::AUTO || action == MenuAction::RENAME || action == MenuAction::PAGE;
 				std::string text;
-				if (action != MenuAction::PAGE && !menu_actions.Enabled(action)) {
+				if (action != MenuAction::PAGE && action != MenuAction::AUTO && !menu_actions.Enabled(action)) {
 					text = "There's no camera on this map.";
 				} else if (needs_menu) {
 					if (OpenMenu())

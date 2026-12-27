@@ -32,7 +32,8 @@ namespace camera
 	// The player removed these, but they are still in the file.
 	extern std::vector<CameraKey> removed_cameras;
 	PlacedCamera FromFile(const SavedCamera& camera);
-	void SelectCamera(int number); // In the list of this map, from 0.
+	// In the list of this map, from 0. The view shows its name if the player did this.
+	void SelectCamera(int number, bool show_name = true);
 	// Where the player looks from, and selects it. Without a name, it gets a number. Returns nullptr if that's not possible, and
 	// tells why.
 	PlacedCamera* AddHere(std::string name);
@@ -138,6 +139,30 @@ namespace camera
 	void KeepProjection();
 	std::string AimStatus();
 
+	// Whether the camera sees the player now, or would if it was selected.
+	bool SeesPlayer(const PlacedCamera& camera);
+
+	// Selects the next camera without the player.
+	namespace auto_switch
+	{
+		// After some seconds, some seconds after the camera saw the player for the first time, when the player is out of its view,
+		// or at moments of the demo.
+		enum class When { OFF, TIME, SEEN, VIEW, DEMO };
+		extern const std::vector<std::string> WHEN; // In the variable.
+		When Mode();
+		// The player flies a camera or changes its settings now.
+		bool Waits();
+		// Before the camera is moved in a frame.
+		void Update(double passed);
+
+		constexpr size_t MOST_MOMENTS = 100;
+		std::string MomentText(double time);
+		// The nearest one if it isn't further away than this. Returns false if there's none.
+		bool RemoveMoment(PlacedCamera& camera, double time, double most_away);
+		void BXT_CALL MomentCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+		void BXT_CALL RemoveMomentCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	}
+
 	namespace effects
 	{
 		using AddEntity = int (*)(cl_entity_t*);
@@ -176,6 +201,7 @@ namespace camera
 
 	void BXT_CALL PlaceCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL AddCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	void BXT_CALL NextCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL SelectCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL RenameCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*);

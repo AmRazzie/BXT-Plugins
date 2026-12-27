@@ -429,7 +429,9 @@ static cvar_t game_cvars[] = {
 	{ const_cast<char*>("bxt_cross_top_line"), number_one, 0, 1, &game_cvars[9] },
 	{ const_cast<char*>("bxt_cross_left_line"), number_one, 0, 1, &game_cvars[10] },
 	{ const_cast<char*>("bxt_cross_outline"), cross_outline, 0, 0, &game_cvars[11] },
-	{ const_cast<char*>("bxt_cross_dot_size"), const_cast<char*>("3"), 0, 3, nullptr },
+	{ const_cast<char*>("bxt_cross_dot_size"), const_cast<char*>("3"), 0, 3, &game_cvars[12] },
+	{ const_cast<char*>("m_side"), const_cast<char*>("0.8"), 0, 0.8f, &game_cvars[13] },
+	{ const_cast<char*>("m_forward"), const_cast<char*>("1"), 0, 1, nullptr },
 };
 static cvar_t* first_cvar = game_cvars;
 static int huds = 0, crosshairs = 0, crosses = 0;
@@ -525,6 +527,8 @@ static const float* game_turns_by = nullptr;
 // The mouse look of the game, which turns off with -mlook.
 static struct { int down[2], state; } mouse_look = { {}, 4 };
 static void* __cdecl GameFindKey(const char* name) { return std::string(name) == "in_mlook" ? &mouse_look : nullptr; }
+// How far the mouse moved while +strafe is held.
+static float strafe_mouse[2];
 static void __cdecl GameCreateMove(float, usercmd_t* cmd, int active)
 {
 	if (active && game_turns)
@@ -532,6 +536,9 @@ static void __cdecl GameCreateMove(float, usercmd_t* cmd, int active)
 	for (int i = mouse_look.state & 1 ? 0 : 1; active && game_turns_by && i < 2; ++i)
 		fake.angles[i] += game_turns_by[i];
 	*cmd = keys;
+	cmd->sidemove += game_cvars[12].value * strafe_mouse[0];
+	cmd->forwardmove -= game_cvars[13].value * strafe_mouse[1];
+	strafe_mouse[0] = strafe_mouse[1] = 0;
 	for (int i = 0; i < 3; ++i)
 		cmd->viewangles[i] = fake.angles[i];
 }
@@ -959,6 +966,25 @@ static void TestControl()
 	CHECK(cmd.forwardmove == 0 && cmd.sidemove == 0 && cmd.buttons == IN_DUCK && !cmd.impulse && !cmd.weaponselect);
 	CHECK(cmd.viewangles[0] == 10 && cmd.viewangles[1] == 25);
 	CHECK(camera_at("bxt_camera_set 10.00 -5.00 0.00 0.00 0.00"));
+
+	// With +strafe, the game walks with the mouse, but the camera still turns.
+	game_turns = false;
+	const auto old_setting = fake.client.pfnGetCvarFloat;
+	fake.client.pfnGetCvarFloat = [](char* name) { return std::string(name) == "m_yaw" ? 0.022f : std::string(name) == "m_pitch" ? 0.02f : 3.0f; };
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	keys = {};
+	keys.forwardmove = 100;
+	strafe_mouse[0] = -500;
+	strafe_mouse[1] = 200;
+	move(0.1f, &cmd, 1);
+	CHECK(std::abs(game_cvars[12].value - 0.8f) < 0.0001f && game_cvars[13].value == 1);
+	CHECK(camera_at("bxt_camera_set 9.79 1.90 -0.70 4.00 11.00"));
+	strafe_mouse[0] = 0.4f;
+	move(0, &cmd, 1);
+	CHECK(camera_at("bxt_camera_set 9.79 1.90 -0.70 4.00 10.99"));
+	fake.client.pfnGetCvarFloat = old_setting;
+	game_turns = true;
+	Command("bxt_camera_set", { "10", "-5", "0", "0", "0" });
 
 	// Up, and a long frame counts as a short one.
 	keys = {};
@@ -2205,6 +2231,37 @@ static void TestTimeline()
 	// It doesn't end the demo.
 	Command("bxt_camera_demo_goto", { "100" });
 	CHECK(run(20.75));
+	// Cameras for moments of the demo, also after going to another place in it.
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	Command("bxt_camera_auto_moment", { "12" });
+	Command("bxt_camera_add", { "late" });
+	fake.console.clear();
+	Command("bxt_camera_auto_moment");
+	CHECK(Printed("The camera \"late\" gets selected at 0:"));
+	Command("bxt_camera_auto_moment", { "18" });
+	fake.cvars["bxt_camera_auto"] = "demo";
+	const auto late = [] {
+		fake.console.clear();
+		Command("bxt_camera_list");
+		const auto at = fake.console.find("(selected)"), line = fake.console.find("late at");
+		return at != std::string::npos && line != std::string::npos && at > line;
+	};
+	fake.ran.clear();
+	Command("bxt_camera_demo_goto", { "14" });
+	add_text(fake.ran.c_str());
+	start(false);
+	run(5);
+	CHECK(demo_start == 1 && !late());
+	Command("bxt_camera_demo_goto", { "19" });
+	CHECK(run(10) && late());
+	Command("bxt_camera_previous");
+	DemoFrame();
+	CHECK(!late());
+	fake.cvars["bxt_camera_auto"] = "off";
+	Command("bxt_camera_select", { "late" });
+	Command("bxt_camera_remove");
+	Command("bxt_camera_demo_goto", { "100" });
+	CHECK(run(20.75));
 	Command("bxt_camera_demo_pause");
 	std::filesystem::remove_all(folder);
 	fake.level = "maps/c1a0.bsp";
@@ -2228,9 +2285,9 @@ static void TestPlayback()
 	StartDemo();
 	// The demo can't turn off the mouse look, but the player can.
 	added_text.clear();
-	for (const auto text : { "-mlook", "\n", "-mlook\n", "-mlook 45\n", "-moveleft\n" })
+	for (const auto text : { "-mlook", "\n", "-mlook\n", "+strafe\n", "-mlook 45\n", "-moveleft\n", "+strafe 45\n" })
 		add_text(text);
-	CHECK(added_text == "\n-mlook 45\n-moveleft\n");
+	CHECK(added_text == "\n-mlook 45\n-moveleft\n+strafe 45\n");
 	const auto is = [](double time) { return std::abs(client_time - time) < 0.02; };
 	for (int i = 0; i < 1000; ++i)
 		DemoFrame();
@@ -2508,6 +2565,185 @@ static void RemoveCameras()
 	} while (!Printed("There's no camera on this map"));
 }
 
+static void TestAuto()
+{
+	auto& cvars = fake.cvars;
+	RemoveCameras();
+	const auto old_time = params.frametime;
+	params.frametime = 0.1f;
+	const auto name = [] {
+		fake.console.clear();
+		Command("bxt_camera_list");
+		const auto selected = fake.console.find(" (selected)");
+		const auto line = fake.console.rfind('\n', selected);
+		const auto start = fake.console.find(". ", line) + 2;
+		return selected == std::string::npos ? "" : fake.console.substr(start, fake.console.find(" at ", start) - start);
+	};
+	const auto wait = [](double seconds) {
+		for (int i = 0; i < static_cast<int>(seconds * 10 + 0.5); ++i)
+			DrawFrame();
+	};
+	// The player is at 11 0 0.
+	Command("bxt_camera_add", { "a" });
+	Command("bxt_camera_set", { "-200", "0", "0", "0", "0" });
+	Command("bxt_camera_add", { "b" });
+	Command("bxt_camera_set", { "-300", "0", "0", "0", "180" });
+	Command("bxt_camera_add", { "c" });
+	Command("bxt_camera_set", { "-100", "0", "0", "0", "0" });
+	wait(10);
+	CHECK(name() == "c");
+
+	// After some seconds, or after its own ones.
+	cvars["bxt_camera_auto"] = "time";
+	cvars["bxt_camera_auto_seconds"] = "3";
+	wait(2.5);
+	CHECK(name() == "c");
+	wait(1);
+	CHECK(name() == "a");
+	cvars["bxt_camera_auto_own_seconds"] = "6";
+	wait(4);
+	CHECK(name() == "a");
+	wait(2.5);
+	CHECK(name() == "b" && cvars["bxt_camera_auto_own_seconds"] == "0");
+	// One that doesn't take part gets skipped, also in random order.
+	Command("bxt_camera_select", { "c" });
+	DrawFrame();
+	cvars["bxt_camera_auto_use"] = "0";
+	Command("bxt_camera_select", { "b" });
+	wait(3.5);
+	CHECK(name() == "a");
+	cvars["bxt_camera_auto_random"] = "1";
+	wait(6.5);
+	CHECK(name() == "b");
+	cvars["bxt_camera_auto_random"] = "0";
+	// Not while the player flies it or uses the menu.
+	Command("bxt_camera_control");
+	wait(10);
+	CHECK(name() == "b");
+	Command("bxt_camera_control");
+	Command("bxt_camera_menu");
+	wait(10);
+	CHECK(name() == "b");
+	Command("bxt_camera_menu");
+	wait(3.5);
+	CHECK(name() == "a");
+
+	// The time starts when it sees the player, which only a and c do.
+	Command("bxt_camera_select", { "b" });
+	cvars["bxt_camera_auto"] = "seen";
+	wait(10);
+	CHECK(name() == "b");
+	Command("bxt_camera_set", { "-300", "0", "0", "0", "0" });
+	wait(2);
+	Command("bxt_camera_set", { "-300", "0", "0", "0", "180" });
+	wait(0.5);
+	CHECK(name() == "b");
+	wait(1);
+	CHECK(name() == "a");
+
+	// Only when the player is out of its view, and then the nearest one that sees them.
+	cvars["bxt_camera_auto"] = "view";
+	cvars["bxt_camera_auto_lost"] = "1";
+	cvars["bxt_camera_auto_shortest"] = "2";
+	wait(20);
+	CHECK(name() == "a");
+	Command("bxt_camera_select", { "c" });
+	DrawFrame();
+	cvars["bxt_camera_auto_use"] = "1";
+	Command("bxt_camera_select", { "b" });
+	wait(1.5);
+	CHECK(name() == "b");
+	wait(1);
+	CHECK(name() == "c");
+	// One that moves behind the player is for when no other one sees them.
+	Command("bxt_camera_add", { "behind" });
+	Command("bxt_camera_follow", { "player", "behind" });
+	wait(1.5);
+	CHECK(name() == "behind");
+	wait(1);
+	CHECK(name() == "c");
+	for (const auto camera : { "a", "c" }) {
+		Command("bxt_camera_select", { camera });
+		Command("bxt_camera_set", { "-300", "0", "0", "0", "180" });
+	}
+	wait(2.5);
+	CHECK(name() == "behind");
+	wait(5);
+	CHECK(name() == "behind");
+	// One that looks at the player turns to them.
+	Command("bxt_camera_select", { "a" });
+	Command("bxt_camera_follow", { "player" });
+	Command("bxt_camera_select", { "behind" });
+	wait(2.5);
+	CHECK(name() == "a");
+
+	// The moments of demos. These are saved, but not in kinds of cameras.
+	cvars["bxt_camera_auto"] = "demo";
+	wait(3);
+	CHECK(name() == "a");
+	fake.console.clear();
+	Command("bxt_camera_auto_moment");
+	CHECK(Printed("There's no demo now"));
+	Command("bxt_camera_auto_moment", { "x" });
+	CHECK(Printed("Usage: bxt_camera_auto_moment") && Printed("has no moments."));
+	Command("bxt_camera_auto_moment", { "1:05" });
+	Command("bxt_camera_auto_moment", { "10.5" });
+	Command("bxt_camera_auto_moment", { "20" });
+	CHECK(Printed("The camera \"a\" gets selected at 0:10.5, 0:20, 1:05."));
+	Command("bxt_camera_select", { "b" });
+	Command("bxt_camera_auto_moment", { "20" });
+	CHECK(Printed("The camera \"b\" gets selected at 0:20."));
+	Command("bxt_camera_select", { "a" });
+	Command("bxt_camera_save_kind", { "with moments" });
+	Command("bxt_camera_save_all");
+	Command("bxt_camera_auto_moment_remove", { "all" });
+	fake.console.clear();
+	Command("bxt_camera_load_all");
+	Command("bxt_camera_auto_moment_remove", { "0:10" });
+	CHECK(Printed("The camera \"a\" gets selected at 1:05."));
+	fake.console.clear();
+	Command("bxt_camera_auto_moment_remove", { "30" });
+	CHECK(Printed("Usage: bxt_camera_auto_moment_remove"));
+	fake.console.clear();
+	Command("bxt_camera_add_kind", { "with moments" });
+	Command("bxt_camera_auto_moment_remove", { "all" });
+	Command("bxt_camera_auto_moment", { "x" });
+	CHECK(!Printed("gets selected at"));
+	Command("bxt_camera_remove_kind", { "with moments" });
+
+	// The page in the menu.
+	const auto key = [](int key) {
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+		fake.drawn.clear();
+		DrawFrame();
+	};
+	const auto drawn = [](const char* text) { return fake.drawn.find(text) != std::string::npos; };
+	Command("bxt_camera_select", { "a" });
+	key('z'); // The last key before it would close it.
+	Command("bxt_camera_menu");
+	key('a');
+	CHECK(drawn("Switching, and for \"a\"") && drawn("At moments of the demo") && drawn("Takes part"));
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_auto"] == "off");
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_auto"] == "time" && drawn("This starts when you close the menu."));
+	for (int i = 0; i < 10; ++i)
+		key(K_DOWNARROW);
+	CHECK(drawn("At 1:05"));
+	key(K_ENTER);
+	CHECK(!drawn("At 1:05"));
+	key('a');
+	CHECK(drawn("Settings of \"a\""));
+	key('x');
+	CHECK(drawn("Settings of \"b\""));
+	Command("bxt_camera_menu");
+	cvars["bxt_camera_auto"] = "off";
+	cvars["bxt_camera_auto_seconds"] = "5";
+	params.frametime = old_time;
+	RemoveCameras();
+}
+
 static void TestSaved(const std::filesystem::path& file)
 {
 	std::filesystem::remove(file);
@@ -2733,21 +2969,21 @@ static void TestLists()
 		draw();
 	};
 	draw();
-	// The menu is 604 x 448 at 0 0. The keys that open it also change the tab.
+	// The menu is 604 x 452 at 0 0. The keys that open it also change the tab.
 	key(K_F1 + 8);
 	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0));
 	key(K_F1 + 7);
 	CHECK(menu.Tab() == MenuTab::CAMERAS && !shows(0));
 	point(120, 20);
 	key(K_MOUSE1);
-	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(7) && !shows(8));
+	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(8) && !shows(9));
 
 	// Dragging the bar, which is at the right side of the list. It doesn't select anything.
 	point(594, 70);
 	menu.KeyDown(K_MOUSE1, false);
 	menu.MoveMouse(0, 120);
 	draw();
-	CHECK(!shows(0) && shows(712));
+	CHECK(!shows(0) && shows(619));
 	menu.MoveMouse(-300, 1000);
 	draw();
 	CHECK(shows(999) && actions.played == -1);
@@ -2761,15 +2997,15 @@ static void TestLists()
 	CHECK(shows(0));
 	point(300, 200);
 	key(K_MWHEELDOWN);
-	CHECK(!shows(2) && shows(3) && shows(10) && !shows(11));
+	CHECK(!shows(2) && shows(3) && shows(11) && !shows(12));
 	key(K_MWHEELUP);
 	key(K_MWHEELUP);
 	CHECK(shows(0));
 	// The keys go on from the selected one.
 	key(K_PGDN);
-	CHECK(shows(8) && !shows(0));
+	CHECK(shows(9) && !shows(0));
 	key(K_ENTER);
-	CHECK(actions.played == 8);
+	CHECK(actions.played == 9);
 	point(100, 64 + 3 * 24 + 5);
 	key(K_MOUSE1);
 	CHECK(actions.played == 3 || shows(actions.played));
@@ -2958,7 +3194,7 @@ static void TestMenu()
 	// To the top left corner of the screen, and then to the slider of the distance in the sixth row.
 	point(-1000, -1000);
 	CHECK(fake.angles[0] == 7 && fake.angles[1] == 8 && cmd.viewangles[1] == 8 && cmd.forwardmove == 100 && mouse_look.state == 4);
-	// The picture is at the top left, so the menu is at the bottom right: 604 x 448, from 28 24.
+	// The picture is at the top left, so the menu is at the bottom right: 604 x 452, from 28 20.
 	point(400, 64 + 5 * 24 + 10);
 	key(K_MWHEELUP);
 	CHECK(cvars["bxt_camera_follow_distance"] == "160");
@@ -2989,7 +3225,7 @@ static void TestMenu()
 	Command("bxt_camera_menu");
 	key('o');
 	draw();
-	CHECK(drawn("Options for cameras") && drawn("Default distance"));
+	CHECK(drawn("Options for cameras") && drawn("Flying speed"));
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera"] == "0");
 	key(K_LEFTARROW);
@@ -3048,6 +3284,12 @@ static void TestMenu()
 	key('o');
 	cvars["bxt_camera_menu_keys"] = "place=ESCAPE nothing add= what=G add=NOTHING";
 	key('p');
+	draw();
+	CHECK(drawn("Placed the camera"));
+	// A button that the player didn't change has no key if they gave it to another one.
+	cvars["bxt_camera_menu_keys"] = "place=J";
+	draw();
+	key('j');
 	draw();
 	CHECK(drawn("Placed the camera"));
 	cvars["bxt_camera_menu_keys"] = "";
@@ -3184,14 +3426,14 @@ static void TestMenu()
 	key(K_MOUSE1, 0);
 	point(100, 100);
 	draw();
-	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.562");
+	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.500");
 	key(K_ESCAPE);
 	Command("bxt_camera_menu");
 	draw();
 	point(-1000, -1000);
 	point(100, 5);
 	key(K_MOUSE1);
-	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.562");
+	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.500");
 	key('o');
 	key(K_UPARROW);
 	for (int i = 0; i < 40; ++i)
@@ -4334,6 +4576,7 @@ int main(int, char** argv)
 	TestSound();
 	TestGameSounds();
 	TestRecording(std::filesystem::absolute(argv[0]).parent_path());
+	TestAuto();
 	TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
 	TestBelongs(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
 	TestKinds(std::filesystem::absolute(argv[0]).parent_path() / "kinds.txt");

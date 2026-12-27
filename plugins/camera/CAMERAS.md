@@ -6,6 +6,7 @@ This page is about the cameras of the [camera plugin](README.md). They work whil
 - [Commands](#commands)
 - [Settings](#settings)
 - [Multiple cameras](#multiple-cameras)
+- [Switching by itself](#switching-by-itself)
 - [Locking a camera](#locking-a-camera)
 - [Following](#following)
 - [Controlling the camera](#controlling-the-camera)
@@ -37,6 +38,7 @@ bind KP_MINUS "bxt_camera_zoom_out"
 - **Turn with mouse** lets you [turn a camera](#turning-it-with-the-mouse) that moves behind you with your mouse. The menu closes, and the same button stops it. **After turning** chooses if the camera goes back behind you then, or keeps the angle.
 - **Angle sideways** and **Angle up, down** are from where the camera sees its target.
 - **Switch view** shows the camera on the whole screen, and your own view again after that. **Hide picture** hides the camera's picture.
+- **Next camera** selects the next one, and **Switching** has the settings for [switching by itself](#switching-by-itself).
 - **Follows** goes from nothing to you, and then to the monster or object in the middle of your screen, if there is one. So look at it before you open the menu.
 - **Out of view** is what the camera does when it can't see its target anymore: it keeps following, stays where it is, or goes back to where it started. **Seconds until then** is how long it waits before that.
 - **Use defaults** gives the camera the default settings for following, and **Make default** uses the ones of this camera for all new cameras.
@@ -75,6 +77,8 @@ While you fly a camera, opening the menu stops it until you close the menu. The 
 | `bxt_camera_remove_kind <name>` | Removes a kind that you saved. |
 | `bxt_camera_select <name>` | Selects a camera, by its name or its number in the list. |
 | `bxt_camera_next`, `bxt_camera_previous` | Selects the next camera, or the one before. |
+| `bxt_camera_auto_moment [time]` | The selected camera [gets selected at this time of a demo](#at-moments-of-a-demo), such as `65` or `1:05`. Without a time, it's the one of the demo now. |
+| `bxt_camera_auto_moment_remove <time \| all>` | Removes the moment that is the nearest to this time, or all moments of the selected camera. |
 | `bxt_camera_lock` | Locks the selected camera in its place. Use it again to unlock it. |
 | `bxt_camera_rename <name>` | Gives the selected camera another name. |
 | `bxt_camera_list` | Lists the cameras of the map. |
@@ -109,6 +113,25 @@ While you fly a camera, opening the menu stops it until you close the menu. The 
 | `bxt_camera_far_entities` | `1` | Whether the camera shows entities, such as monsters and doors, outside the area you could see from your position. |
 | `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
 | `bxt_camera_default_belongs_to` | `map` | What new cameras belong to: `map`, `demo` or `folder`. Without a demo it's always the map. |
+
+### Settings for switching
+
+These are for [switching by itself](#switching-by-itself).
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `bxt_camera_auto` | `off` | When the next camera gets selected: `off`, `time`, `seen`, `view` or `demo`. |
+| `bxt_camera_auto_seconds` | `5` | How many seconds every camera has with `time` and `seen`. |
+| `bxt_camera_auto_lost` | `1` | With `view`, how many seconds you have to be out of the camera's view. |
+| `bxt_camera_auto_shortest` | `2` | How many seconds a camera has at least before the next one comes. It isn't used with `demo`. |
+| `bxt_camera_auto_random` | `0` | `1` selects any other camera instead of the next one in the list. |
+
+Every camera has its own values of these two, and they are saved with it:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `bxt_camera_auto_use` | `1` | `0` skips this camera. You can still select it yourself. |
+| `bxt_camera_auto_own_seconds` | `0` | The seconds of this camera, instead of `bxt_camera_auto_seconds`. With `0` it's the same as for the others. |
 
 ### Settings for following
 
@@ -177,6 +200,35 @@ If you only use `bxt_camera_place`, there's just one camera, and you don't need 
 | **Free camera that follows** | The same, but it always looks at you. |
 
 You can click a kind, or press its number in the list. To make your own, set up a camera the way you like it, and choose **Another kind** at the end of the list. It saves the zoom, how the camera follows you, and all of its settings for that, but not its place. Your kinds are in `kinds.txt` in the plugin's folder, and **Remove kind** removes the selected one.
+
+## Switching by itself
+
+The plugin can select the next camera for you, while you play, while a demo plays, and while you record a video. A video goes on without a cut. **Switching** in the menu has all settings, and `bxt_camera_auto` chooses when it happens:
+
+| Value | When the next camera comes |
+| --- | --- |
+| `time` | After `bxt_camera_auto_seconds`. |
+| `seen` | The same, but the time starts when the camera sees you for the first time. Until then it waits for you. |
+| `view` | When you were out of the camera's view for `bxt_camera_auto_lost` seconds. Then it's the nearest camera that sees you, like on TV. If none does, it's one that moves behind you, and otherwise the camera stays. |
+| `demo` | At the [moments of a demo](#at-moments-of-a-demo) that you choose. |
+
+- A camera sees you if you are in its picture and there's no wall in between. A camera that looks at you turns to you, so only walls count.
+- `bxt_camera_select_time` is for a smooth move to the next camera instead of a cut.
+- Nothing switches while you fly a camera or have the menu open on the tab for cameras.
+- You can still select a camera yourself, and the time starts again.
+- The time stands still while the game or the demo is paused.
+- A camera that waits for you with `bxt_camera_follow_wait 1` goes back to its place when the next one comes.
+
+### At moments of a demo
+
+This is for videos where you want to decide every cut:
+
+1. Play the demo and add your cameras. Pause where a camera should start, for example with the timeline.
+2. Select the camera, and press **Switch now** in the menu or run `bxt_camera_auto_moment`. One camera can have many moments.
+3. Set **Next camera** on the page **Switching** to **At moments of the demo**, or run `bxt_camera_auto demo`.
+4. Close the menu and play the demo. If you go to another place in it, the right camera gets selected there too.
+
+The page **Switching** shows the moments of the selected camera, and a click on one removes it. They are saved with the camera. If it [belongs to the demo](#cameras-for-demos-and-folders), they are only used in that demo. Otherwise, they are used in every demo on that map.
 
 ## Locking a camera
 

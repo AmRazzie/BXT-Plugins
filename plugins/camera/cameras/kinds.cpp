@@ -124,7 +124,9 @@ namespace camera
 			Print("The kind \"" + same->name + "\" is always the same. Choose another name.");
 			return;
 		}
-		auto camera = ToSaved(name, *placed);
+		auto here = *placed;
+		here.moments.clear();
+		auto camera = ToSaved(name, here);
 		// Without what only makes sense for this one.
 		camera.map.clear();
 		camera.belongs = {};

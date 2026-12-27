@@ -220,7 +220,10 @@ namespace camera
 				const std::string command = text ? text : "";
 				// When a level loads, the game lets go of all keys, and that's also in the demo. Mouse look isn't a key for
 				// most players, so it would stay off for the menu, the camera, and the game after the demo.
-				if (command.substr(0, command.find_first_of("\r\n")) == "-mlook" && game->PlayingDemo())
+				// With +strafe the mouse doesn't turn anything, and it would stay on if the demo ends in the middle of it.
+				// The player's own keys have a number behind the command.
+				const auto name = command.substr(0, command.find_first_of("\r\n"));
+				if ((name == "-mlook" || name == "+strafe") && game->PlayingDemo())
 					return;
 				if (command.compare(0, 9, "playdemo ") == 0) {
 					const auto start = command.find_first_not_of(" \t\"", 9);

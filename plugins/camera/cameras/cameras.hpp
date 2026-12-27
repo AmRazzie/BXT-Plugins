@@ -45,6 +45,9 @@ namespace camera
 		// From where it sees the target, in degrees away from its place behind it. The tilt is the angle up and down.
 		float side = 0, tilt = 0;
 		float keep_angle = 0; // 0 or 1. The angle to which the player turned it stays, and is the one above.
+		// For selecting the next camera without the player: whether it can be this one, and after how many seconds comes the
+		// next one, or 0 if it's the same as for other cameras.
+		float auto_use = 1, auto_seconds = 0;
 	};
 
 	// The player turns the camera around the target with the mouse, while the player can still move.
@@ -96,6 +99,8 @@ namespace camera
 		bool flown = false;
 		Place behind = {};
 		Orbit orbit = {};
+
+		std::vector<double> moments = {}; // When it gets selected in demos, sorted.
 
 		Belongs belongs = {};
 		// For the ones of demos and folders: their map, where they are on that map while they aren't used or are on another

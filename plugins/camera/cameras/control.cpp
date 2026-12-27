@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "game_menu.hpp"
+#include "hud.hpp"
 #include "mouse.hpp"
 
 namespace camera
@@ -73,6 +74,46 @@ namespace camera
 				}
 			};
 
+			// With +strafe, the game walks with the mouse instead of turning. A demo can also have that from the player who
+			// recorded it. These make the mouse so strong that it's easy to see in the movement, and then how far it went.
+			struct MouseWalk
+			{
+				static constexpr float STRENGTH = 10000000, LEAST = 100000;
+
+				struct Variable
+				{
+					cvar_t* cvar;
+					float old;
+
+					Variable(const char* name, float value)
+						: cvar(FindVariable(name)), old(cvar ? cvar->value : 0)
+					{
+						if (cvar)
+							cvar->value = value;
+					}
+
+					~Variable()
+					{
+						if (cvar)
+							cvar->value = old;
+					}
+				};
+
+				const Variable side{ "m_side", STRENGTH }, forward{ "m_forward", STRENGTH }, strafe{ "lookstrafe", 0 };
+
+				// Returns false if the mouse didn't do this.
+				bool Read(const usercmd_t& cmd, float& x, float& y) const
+				{
+					const auto moved = [](const Variable& variable, float movement) {
+						return variable.cvar && std::abs(movement) > LEAST ? movement / STRENGTH : 0;
+					};
+					x = moved(side, cmd.sidemove);
+					// In noclip, the mouse goes up and down instead.
+					y = -moved(forward, cmd.forwardmove) - moved(forward, cmd.upmove);
+					return x != 0 || y != 0;
+				}
+			};
+
 			void Turn(cl_enginefunc_t& client, Place& placed, float frame_time, usercmd_t* cmd)
 			{
 				// The game turns the camera as if it was the player, with the same sensitivity and limits.
@@ -80,11 +121,26 @@ namespace camera
 				float player[3], turned[] = { angles.x, angles.y, 0 };
 				client.GetViewAngles(player);
 				client.SetViewAngles(turned);
+				float x = 0, y = 0;
+				bool walked;
 				{
 					const MouseLook look;
+					const MouseWalk walk;
 					original(frame_time, cmd, 1);
+					walked = walk.Read(*cmd, x, y);
 				}
 				client.GetViewAngles(turned);
+				if (walked) {
+					// The mouse doesn't move anymore, so this is only the player's keys.
+					usercmd_t keys = {};
+					original(0, &keys, 1);
+					cmd->forwardmove = keys.forwardmove;
+					cmd->sidemove = keys.sidemove;
+					cmd->upmove = keys.upmove;
+					const auto setting = [&](const char* name) { return client.pfnGetCvarFloat(const_cast<char*>(name)); };
+					turned[1] -= setting("m_yaw") * x;
+					turned[0] = std::min(std::max(turned[0] + setting("m_pitch") * y, -89.0f), 89.0f);
+				}
 				client.SetViewAngles(player);
 				angles = { turned[0], turned[1], 0 };
 			}

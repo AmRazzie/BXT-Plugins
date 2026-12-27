@@ -62,6 +62,13 @@ namespace camera
 		bxt_cvar* follow_tilt;
 		bxt_cvar* follow_keep_angle;
 		bxt_cvar* orbit_player;
+		bxt_cvar* auto_when;
+		bxt_cvar* auto_seconds;
+		bxt_cvar* auto_lost;
+		bxt_cvar* auto_shortest;
+		bxt_cvar* auto_random;
+		bxt_cvar* auto_use;
+		bxt_cvar* auto_own_seconds;
 		bxt_cvar* default_belongs;
 		bxt_cvar* default_distance;
 		bxt_cvar* default_height;

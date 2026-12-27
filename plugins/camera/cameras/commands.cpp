@@ -23,10 +23,14 @@ namespace camera
 		{ "side", cvars.follow_side, nullptr, &FollowSettings::side, -180, 180 },
 		{ "tilt", cvars.follow_tilt, nullptr, &FollowSettings::tilt, -89, 89 },
 		{ "keep_angle", cvars.follow_keep_angle, &cvars.default_keep_angle, &FollowSettings::keep_angle, 0, 1 },
+		{ "auto", cvars.auto_use, nullptr, &FollowSettings::auto_use, 0, 1 },
+		{ "auto_seconds", cvars.auto_own_seconds, nullptr, &FollowSettings::auto_seconds, 0, 3600 },
 	};
 
 	namespace
 	{
+		const std::string MOMENT = "moment_"; // With a number behind it.
+
 		// The camera that has its settings in the variables.
 		int settings_owner = 0;
 	}
@@ -105,6 +109,8 @@ namespace camera
 			result.settings[setting.name] = camera.settings.*setting.value;
 		if (camera.locked)
 			result.settings["locked"] = 1;
+		for (size_t i = 0; i < camera.moments.size(); ++i)
+			result.settings[MOMENT + std::to_string(i + 1)] = camera.moments[i];
 		result.follow = camera.follow;
 		result.belongs = camera.belongs;
 		return result;
@@ -117,6 +123,13 @@ namespace camera
 			if (value != from.settings.end())
 				camera.settings.*setting.value = std::min(std::max(static_cast<float>(value->second), setting.min), setting.max);
 		}
+		// Files from before that don't have these.
+		if (from.settings.count("auto"))
+			camera.moments.clear();
+		for (const auto& setting : from.settings)
+			if (setting.first.rfind(MOMENT, 0) == 0 && setting.second >= 0 && camera.moments.size() < auto_switch::MOST_MOMENTS)
+				camera.moments.push_back(setting.second);
+		std::sort(camera.moments.begin(), camera.moments.end());
 		if (from.follow)
 			camera.follow = *from.follow;
 		camera.state = PlacedCamera::State::NEW;
@@ -210,10 +223,11 @@ namespace camera
 		}
 
 		// The view goes from what it shows now to the selected camera.
-		void ShowSelected()
+		void ShowSelected(bool show_name = true)
 		{
 			UpdateSettings();
-			selected_at = Now();
+			if (show_name)
+				selected_at = Now();
 			const float seconds = Number(cvars.select_time, 0, 60);
 			if (shown)
 				glide.Start(*shown, seconds);
@@ -248,11 +262,6 @@ namespace camera
 			}
 			list.Step(direction);
 			ShowSelected();
-		}
-
-		void BXT_CALL NextCommand(bxt_plugin*, int, const char* const*, void*)
-		{
-			StepCamera(1);
 		}
 
 		void BXT_CALL PreviousCommand(bxt_plugin*, int, const char* const*, void*)
@@ -492,6 +501,11 @@ namespace camera
 		}
 	}
 
+	void BXT_CALL NextCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		StepCamera(1);
+	}
+
 	void BXT_CALL SelectCommand(bxt_plugin*, int argc, const char* const* argv, void*)
 	{
 		const auto old = FindCamera();
@@ -698,7 +712,7 @@ namespace camera
 		return placed;
 	}
 
-	void SelectCamera(int number)
+	void SelectCamera(int number, bool show_name)
 	{
 		const auto old = Selected();
 		if (!old)
@@ -706,7 +720,7 @@ namespace camera
 		const int old_id = old->id;
 		cameras[Map()].SelectAt(number);
 		if (Selected()->id != old_id)
-			ShowSelected();
+			ShowSelected(show_name);
 	}
 
 	void BXT_CALL BelongsCommand(bxt_plugin*, int argc, const char* const* argv, void*)
@@ -742,6 +756,8 @@ namespace camera
 			{ "bxt_camera_select", SelectCommand },
 			{ "bxt_camera_next", NextCommand },
 			{ "bxt_camera_previous", PreviousCommand },
+			{ "bxt_camera_auto_moment", auto_switch::MomentCommand },
+			{ "bxt_camera_auto_moment_remove", auto_switch::RemoveMomentCommand },
 			{ "bxt_camera_lock", LockCommand },
 			{ "bxt_camera_rename", RenameCommand },
 			{ "bxt_camera_list", ListCommand },

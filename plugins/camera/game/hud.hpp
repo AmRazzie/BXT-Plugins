@@ -26,7 +26,9 @@ namespace camera
 	void DrawOwnCrosshairs(const bxt_screen& screen);
 	std::string CrosshairStatus();
 
-	// A variable of the game or of Bunnymod XT, like the player chose it.
+	// A variable of the game or of Bunnymod XT, or nullptr.
+	cvar_t* FindVariable(const char* name);
+	// Like the player chose it.
 	std::string GameText(const char* name);
 	float GameNumber(const char* name);
 	// The same as Bunnymod XT's crosshair, but with its middle at that point. In bxt_cross.cpp.

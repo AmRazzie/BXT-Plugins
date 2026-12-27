@@ -157,6 +157,35 @@ namespace camera
 				return rows;
 			}
 
+			std::vector<Row> Auto() override
+			{
+				using namespace auto_switch;
+				std::vector<Row> rows = {
+					{ "Next camera", cvars.auto_when, 0, 0, 1, { "Only when you choose it", "After some seconds", "After it first sees you",
+						"When it doesn't see you", "At moments of the demo" }, static_cast<int>(Mode()), [](int value) {
+							api->cvar_set(plugin, cvars.auto_when, WHEN[value].c_str());
+							return std::string(value ? "This starts when you close the menu." : "");
+						} },
+					{ "Seconds", cvars.auto_seconds, 0.5f, 60, 0.5f },
+					{ "Seconds out of view", cvars.auto_lost, 0, 10, 0.25f },
+					{ "Shortest time", cvars.auto_shortest, 0, 30, 0.5f },
+					Switch("Order", cvars.auto_random, "Like in the list", "Random"),
+					{ "Glide seconds", cvars.select_time, 0, 10, 0.25f },
+				};
+				const auto placed = Selected();
+				if (!placed)
+					return rows;
+				rows.push_back(Switch("This camera", cvars.auto_use, "Gets skipped", "Takes part"));
+				rows.push_back({ "Its own seconds", cvars.auto_own_seconds, 0, 60, 0.5f });
+				for (const auto moment : placed->moments)
+					rows.push_back({ "At " + MomentText(moment), nullptr, 0, 0, 1, { "Remove this moment" }, 0, [moment](int) {
+						if (const auto placed = Selected())
+							RemoveMoment(*placed, moment, 0);
+						return std::string();
+					} });
+				return rows;
+			}
+
 			bool Enabled(MenuAction action) override
 			{
 				switch (action) {
@@ -186,6 +215,8 @@ namespace camera
 					return "Show picture";
 				if (action == MenuAction::HIDE_HUD && camera::Enabled(cvars.hide_hud))
 					return "Show HUD";
+				if (action == MenuAction::LOCK && placed && placed->locked)
+					return "Unlock camera";
 				return "";
 			}
 
@@ -208,6 +239,8 @@ namespace camera
 					return text;
 				}
 				case MenuAction::SWITCH: return RunCommand(SwitchCommand);
+				case MenuAction::NEXT: return RunCommand(NextCommand);
+				case MenuAction::MOMENT: return RunCommand(auto_switch::MomentCommand);
 				case MenuAction::LOCK: return RunCommand(LockCommand);
 				case MenuAction::PICTURE:
 					SetNumber(cvars.show, camera::Enabled(cvars.show) ? 0.0f : 1.0f);
@@ -220,7 +253,12 @@ namespace camera
 				case MenuAction::DEFAULTS:
 					if (!placed)
 						return "";
-					placed->settings = DefaultSettings();
+					{
+						auto settings = DefaultSettings();
+						settings.auto_use = placed->settings.auto_use;
+						settings.auto_seconds = placed->settings.auto_seconds;
+						placed->settings = settings;
+					}
 					ShowSettings();
 					return "The camera has the default settings for following now.";
 				case MenuAction::MAKE_DEFAULT:

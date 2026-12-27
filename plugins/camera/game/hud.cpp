@@ -104,6 +104,11 @@ namespace camera
 		}
 	}
 
+	cvar_t* FindVariable(const char* name)
+	{
+		return Find(name);
+	}
+
 	std::string GameText(const char* name)
 	{
 		const auto cvar = Find(name);

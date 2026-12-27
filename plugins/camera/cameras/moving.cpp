@@ -41,6 +41,13 @@ namespace camera
 				&& (target.brush || game->Trace(camera.place.origin, target.center) == 1);
 		}
 
+		// The same, but it may turn first.
+		bool WouldSee(const PlacedCamera& camera, const Target& target)
+		{
+			return camera.settings.wait != 0 && camera.state != PlacedCamera::State::FOLLOWS ? Sees(camera, target)
+				: game->Trace(camera.place.origin, target.center) == 1;
+		}
+
 		// Whether it can follow the target now, or still has to wait for it.
 		bool StartsFollowing(PlacedCamera& camera, const Target& target)
 		{
@@ -81,6 +88,14 @@ namespace camera
 		}
 	}
 
+	bool SeesPlayer(const PlacedCamera& camera)
+	{
+		Target target;
+		FindTarget(0, target);
+		const bool looks = camera.follow.mode == Follow::Mode::LOOK && camera.follow.entity == 0;
+		return looks ? WouldSee(camera, target) : Sees(camera, target);
+	}
+
 	void MoveCamera()
 	{
 		const double now = Now();
@@ -88,10 +103,11 @@ namespace camera
 		const double real = std::min(now - last, 0.25), passed = view_seconds;
 		last = now;
 		view_seconds = 0;
-		const auto placed = Selected();
-		if (!placed)
+		if (!Selected())
 			return;
 		UpdateSettings();
+		auto_switch::Update(passed);
+		const auto placed = Selected();
 		if (placed->away && !placed->Travels()) {
 			placed->away = false;
 			placed->map = Map();

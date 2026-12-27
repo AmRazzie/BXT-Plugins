@@ -44,6 +44,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`moving.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/moving.cpp) | Moves the cameras that follow something. |
 | [`belongs.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/belongs.cpp) | Brings the cameras of a demo or a folder when it plays, and puts them away after. |
 | [`kinds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/kinds.cpp) | The kinds of cameras to add, and `kinds.txt`. |
+| [`auto.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/auto.cpp) | Selects the next camera without the player. |
 | [`crosshair.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/crosshair.cpp) | Where the player aims in the camera's view. |
 | [`control.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/control.cpp) | Flying the camera with the player's keys and mouse. |
 | [`commands.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/commands.cpp), [`camera_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/camera_page.cpp) | The commands for cameras, and their tab in the menu. |
@@ -269,6 +270,8 @@ While a demo plays, the engine opens the menu for every key. The plugin sets the
 Some engines also ask for the player's movement in demos, and then the camera uses the mouse as described above. If an engine doesn't, the plugin reads the mouse pointer itself.
 
 A demo that starts while a level loads has the command `-mlook`, which turns off looking up and down with the mouse until the player uses `+mlook`. The plugin doesn't let a demo do that.
+
+With `+strafe`, the game walks with the mouse instead of turning. A demo also has that command if the player who recorded it used it, so the plugin leaves it out too. If your own key does it, the plugin makes `m_side` and `m_forward` very big for the moment in which the game reads the mouse. Then it's easy to see in the movement how far the mouse went, and the plugin turns the camera or moves the pointer by that. After that, it asks the game a second time for the movement of the keys alone.
 
 ## Differences between versions of the game
 

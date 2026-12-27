@@ -7,6 +7,7 @@
 namespace camera
 {
 	bool MenuOpen();
+	bool MenuShowsCameras(); // It's open with that tab.
 	void CloseMenu();
 	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*);
