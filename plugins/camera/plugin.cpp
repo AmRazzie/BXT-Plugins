@@ -165,7 +165,7 @@ namespace camera
 				{ "bxt_camera_record", RecordCommand },
 				{ "bxt_camera_status", StatusCommand },
 			};
-			for (const auto& part : { CameraCommands(), demo::Commands() })
+			for (const auto& part : { CameraCommands(), KindCommands(), demo::Commands() })
 				all.insert(all.end(), part.begin(), part.end());
 			return all;
 		}
@@ -215,6 +215,7 @@ namespace camera
 				&& cvar(cvars.default_keep_angle, "bxt_camera_default_keep_angle", "0")
 				&& cvar(cvars.menu_speed, "bxt_camera_menu_speed", "1")
 				&& cvar(cvars.menu_keys, "bxt_camera_menu_keys", "")
+				&& cvar(cvars.game_keys, "bxt_camera_game_keys", "0")
 				&& cvar(cvars.menu_position, "bxt_camera_menu_position", "")
 				&& cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 				&& cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
@@ -329,6 +330,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	mixer = std::make_unique<Mixer>(*game);
 	plugin_folder = Folder();
 	saved = std::make_unique<SavedCameras>(plugin_folder / "cameras.txt");
+	OpenKinds();
 
 	if (!MakeCvars())
 		return 0;

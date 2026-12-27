@@ -62,6 +62,7 @@ namespace camera
 				{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
 				// Only a key, because a row of the settings does the same.
 				{ MenuAction::LOCK, "Lock camera", "lock", 'k' },
+				{ MenuAction::SCROLL, "Hold it and scroll", "scroll", K_ALT },
 				{ MenuAction::TAB, "Other tab", "tab", K_TAB },
 			},
 			{
@@ -204,7 +205,7 @@ namespace camera
 		if (open && page == MenuPage::MAIN)
 			left_at[static_cast<int>(tab)] = { setting, setting_list.first };
 		open = false;
-		typing = false;
+		typing = opened_for_adding = false;
 		changed_key = -1;
 		dragged = -1;
 		moving = seeking = false;
@@ -240,6 +241,50 @@ namespace camera
 		ShowPage(MenuPage::MAIN);
 	}
 
+	void Menu::OpenFor(MenuAction action)
+	{
+		ShowTab(action >= MenuAction::PLAY ? MenuTab::DEMOS : MenuTab::CAMERAS);
+		opened_for_adding = action == MenuAction::ADD;
+		Run(action);
+	}
+
+	MenuAction Menu::GameAction(int key, bool demo)
+	{
+		ReadKeys();
+		const auto find = [&](MenuTab where) {
+			const auto& all = keys[static_cast<int>(where)];
+			const auto found = std::find(all.begin(), all.end(), key);
+			return found == all.end() ? MenuAction::NONE : ACTIONS[static_cast<int>(where)][found - all.begin()].action;
+		};
+		const auto camera_action = find(MenuTab::CAMERAS), demo_action = find(MenuTab::DEMOS);
+		switch (demo_action) {
+		case MenuAction::PREVIOUS_DEMO:
+		case MenuAction::NEXT_DEMO:
+		case MenuAction::DEMO_PAUSE:
+		case MenuAction::DEMO_BACK:
+		case MenuAction::DEMO_FORWARD:
+			if (demo)
+				return demo_action;
+			break;
+		case MenuAction::RECORD_DEMO:
+			if (!demo && camera_action == MenuAction::NONE)
+				return demo_action;
+			break;
+		default:
+			break;
+		}
+		const bool only_menu = camera_action == MenuAction::CLOSE || camera_action == MenuAction::TAB || camera_action == MenuAction::SCROLL;
+		return only_menu ? MenuAction::NONE : camera_action;
+	}
+
+	bool Menu::IsScrollKey(int key)
+	{
+		ReadKeys();
+		const auto& all = ACTIONS[static_cast<int>(MenuTab::CAMERAS)];
+		const auto scroll = std::find_if(all.begin(), all.end(), [](const ActionInfo& info) { return info.action == MenuAction::SCROLL; });
+		return keys[static_cast<int>(MenuTab::CAMERAS)][scroll - all.begin()] == key;
+	}
+
 	void Menu::ReadKeys()
 	{
 		for (int i = 0; i < TAB_COUNT; ++i) {
@@ -273,7 +318,7 @@ namespace camera
 	// Gives the action of the row another key. If another action has that key, it gets the old one.
 	void Menu::ChangeKey(int key)
 	{
-		const int row = changed_key;
+		const int row = changed_key - 1; // After the switch.
 		const auto name = KeyName(key);
 		if (key == K_ESCAPE) {
 			changed_key = -1;
@@ -350,6 +395,7 @@ namespace camera
 				row.slider = false;
 				settings.push_back(row);
 			};
+			add("These keys work", actions.KeysInGame() ? "In the menu and the game" : "Only in the menu");
 			const auto& all = ACTIONS[static_cast<int>(tab)];
 			for (size_t i = 0; i < all.size(); ++i) {
 				if (!*all[i].name)
@@ -361,6 +407,13 @@ namespace camera
 			add("All keys of the menu", "Back to normal");
 		} else {
 			settings = actions.Settings(tab, page);
+			if (page == MenuPage::KINDS && !cameras.empty()) {
+				Setting row;
+				row.name = "Another kind";
+				row.text = "Save this camera's settings";
+				row.slider = false;
+				settings.push_back(row);
+			}
 		}
 		setting = Clamp(setting, 0, static_cast<int>(settings.size()) - 1);
 		if (cameras.empty())
@@ -376,6 +429,10 @@ namespace camera
 		case MenuAction::PAGE:
 		case MenuAction::CLOSE:
 			return true;
+		case MenuAction::SCROLL:
+			return true;
+		case MenuAction::REMOVE:
+			return page == MenuPage::KINDS || actions.Enabled(action);
 		case MenuAction::PLAY:
 			return ShowsDemos() && !settings.empty();
 		case MenuAction::PLAY_FOLDER:
@@ -390,7 +447,22 @@ namespace camera
 		if (!Enabled(action))
 			return;
 		message.clear();
+		if (page == MenuPage::KINDS && action == MenuAction::ADD) {
+			Step(setting, 1);
+			return;
+		}
+		if (page == MenuPage::KINDS && action == MenuAction::REMOVE) {
+			message = actions.RemoveKind(setting);
+			Refresh();
+			return;
+		}
 		switch (action) {
+		case MenuAction::ADD:
+			ShowPage(MenuPage::KINDS);
+			break;
+		case MenuAction::SCROLL:
+			message = "Hold this key in the game and turn the mouse wheel to change the distance of the camera.";
+			break;
 		case MenuAction::CLOSE:
 			Close();
 			break;
@@ -409,6 +481,7 @@ namespace camera
 			break;
 		case MenuAction::RENAME:
 			typing = true;
+			naming_kind = false;
 			typed = cameras[camera];
 			break;
 		default:
@@ -421,7 +494,7 @@ namespace camera
 	{
 		while (!typed.empty() && typed.back() == ' ')
 			typed.pop_back();
-		message = typed.empty() ? "Type a name first." : actions.Rename(typed);
+		message = typed.empty() ? "Type a name first." : naming_kind ? actions.SaveKind(typed) : actions.Rename(typed);
 		// It tells what's wrong with the name.
 		typing = !message.empty();
 		Refresh();
@@ -448,7 +521,35 @@ namespace camera
 	{
 		if (index < 0 || index >= static_cast<int>(settings.size()))
 			return;
-		if (page == MenuPage::KEYS && index > static_cast<int>(key_rows.size())) {
+		if (page == MenuPage::KINDS) {
+			if (direction < 0)
+				return;
+			// The last one isn't a kind.
+			if (!cameras.empty() && index == static_cast<int>(settings.size()) - 1) {
+				typing = naming_kind = true;
+				typed.clear();
+				message.clear();
+				return;
+			}
+			const size_t before = cameras.size();
+			message = actions.Set(tab, page, index, 0);
+			Refresh();
+			if (cameras.size() == before)
+				return;
+			if (opened_for_adding)
+				Close();
+			else
+				ShowPage(MenuPage::MAIN);
+			return;
+		}
+		if (page == MenuPage::KEYS && index == 0) {
+			actions.SetKeysInGame(!actions.KeysInGame());
+			message = actions.KeysInGame() ? "The keys also work while the menu is closed now. Keys for moving and shooting stay as they are."
+				: "The keys only work in the menu now, and do what they did before in the game.";
+			Refresh();
+			return;
+		}
+		if (page == MenuPage::KEYS && index > static_cast<int>(key_rows.size()) + 1) {
 			actions.SetKeys("");
 			message = "The buttons have their normal keys again.";
 			Refresh();
@@ -580,7 +681,7 @@ namespace camera
 		constexpr int ROWS = 3;
 		for (auto list : { &camera_list, &setting_list }) {
 			// Nothing should start there only because of scrolling.
-			const bool scrolls = list == &setting_list && (page == MenuPage::KEYS || ShowsDemos());
+			const bool scrolls = list == &setting_list && (page == MenuPage::KEYS || page == MenuPage::KINDS || ShowsDemos());
 			if (scrolls ? list->area.Has(mouse_x, mouse_y) : list->bar.height > 0 && list->Track().Has(mouse_x, mouse_y)) {
 				list->Scroll(list->first - direction * ROWS);
 				return;
@@ -624,6 +725,11 @@ namespace camera
 			return;
 		}
 
+		if (page == MenuPage::KINDS && key >= '1' && key <= '9' && key - '1' < static_cast<int>(settings.size())) {
+			setting = key - '1';
+			Step(setting, 1);
+			return;
+		}
 		switch (key) {
 		case K_MOUSE1: Click(); return;
 		case K_MWHEELUP: Wheel(1); return;
@@ -716,6 +822,7 @@ namespace camera
 		const std::string name = tab == MenuTab::CAMERAS ? "cameras" : "demos";
 		const int start = tabs[TAB_COUNT - 1].x + width + 2 * GAP, room = area.x + area.width - start;
 		const auto text = Fit(canvas, page == MenuPage::KEYS ? "Keys for " + name
+			: page == MenuPage::KINDS ? "Kind of the new camera"
 			: page == MenuPage::OPTIONS ? "Options for " + name
 			: tab == MenuTab::DEMOS ? "Demos in the folder of the game"
 			: cameras.empty() ? "" : "Settings of \"" + cameras[camera] + "\"", room);
@@ -869,6 +976,10 @@ namespace camera
 			auto text = actions.Text(info.action);
 			if (info.action == MenuAction::PAGE && page != MenuPage::MAIN)
 				text = page == MenuPage::OPTIONS ? "Keys" : TabName(tab);
+			if (page == MenuPage::KINDS && info.action == MenuAction::ADD)
+				text = "Add this kind";
+			if (page == MenuPage::KINDS && info.action == MenuAction::REMOVE)
+				text = "Remove kind";
 			if (info.action == MenuAction::PLAY && Enabled(info.action) && settings[setting].folder != Setting::Folder::NO)
 				text = settings[setting].folder == Setting::Folder::OPEN ? "Close folder" : "Open folder";
 			// From the selected demo on.
@@ -1018,7 +1129,8 @@ namespace camera
 			const std::string label = "New name: ";
 			canvas.Text(left, bottom, label, WHITE);
 			canvas.Text(left + canvas.TextWidth(label), bottom, typed + "_", ACCENT);
-			canvas.Text(left, bottom + line, message.empty() ? "Enter renames it, and Esc cancels." : message, GRAY);
+			canvas.Text(left, bottom + line, !message.empty() ? message
+				: naming_kind ? "Enter saves it as a kind, and Esc cancels." : "Enter renames it, and Esc cancels.", GRAY);
 		} else {
 			DrawWrapped(canvas, left, bottom, inside, message, WHITE);
 		}

@@ -30,6 +30,7 @@ bind KP_MINUS "bxt_camera_zoom_out"
 `bxt_camera_menu` opens [the menu](README.md#the-menu). On the tab **Cameras**:
 
 - **On the left** are the cameras of the map. Click one to select it, or use Page Up and Page Down.
+- **New camera** asks for the [kind of camera](#kinds-of-cameras) that you want.
 - **On the right** are the settings of the selected camera. Drag the sliders, turn the mouse wheel over them, or use the arrow keys. The camera's picture shows the change right away.
 - **Position** locks the camera, so that it can't be moved by accident. The key K does the same.
 - **Belongs to** chooses if the camera is for the map, or for [a demo or a folder](#cameras-for-demos-and-folders). You can change it while a demo plays.
@@ -69,6 +70,9 @@ While you fly a camera, opening the menu stops it until you close the menu. The 
 | Command | What it does |
 | --- | --- |
 | `bxt_camera_add [name]` | Adds another camera where you are, or where the camera is while you control it, and selects it. Without a name, it gets a number. |
+| `bxt_camera_add_kind <kind>` | Adds a camera of this [kind](#kinds-of-cameras). Without a name, it lists the kinds. |
+| `bxt_camera_save_kind <name>` | Saves the settings of the selected camera as a kind. |
+| `bxt_camera_remove_kind <name>` | Removes a kind that you saved. |
 | `bxt_camera_select <name>` | Selects a camera, by its name or its number in the list. |
 | `bxt_camera_next`, `bxt_camera_previous` | Selects the next camera, or the one before. |
 | `bxt_camera_lock` | Locks the selected camera in its place. Use it again to unlock it. |
@@ -161,6 +165,18 @@ When you select another camera, its name is shown in the picture for a moment. T
 
 If you only use `bxt_camera_place`, there's just one camera, and you don't need any of this.
 
+## Kinds of cameras
+
+**New camera** in the menu, or `bxt_camera_add_kind`, adds one of these:
+
+| Kind | What it does |
+| --- | --- |
+| **Third person** | Follows behind you, and [your mouse turns it](#turning-it-with-the-mouse) right away. |
+| **Free camera** | Stays where you are, and you can [fly it](#controlling-the-camera). |
+| **Free camera that follows** | The same, but it always looks at you. |
+
+You can click a kind, or press its number in the list. To make your own, set up a camera the way you like it, and choose **Another kind** at the end of the list. It saves the zoom, how the camera follows you, and all of its settings for that, but not its place. Your kinds are in `kinds.txt` in the plugin's folder, and **Remove kind** removes the selected one.
+
 ## Locking a camera
 
 A locked camera can't be placed somewhere else, flown, moved behind something, replaced by a saved one, or removed, until you unlock it with `bxt_camera_lock` or in the menu. It can still turn to look at something, and when that stops, it looks where it did when you locked it. You can still change its settings. Locked cameras are saved as locked.
@@ -191,6 +207,10 @@ With `bxt_camera_orbit` or **Turn with mouse** in the menu, your mouse turns a c
 - If the camera follows a monster or something else, you can turn it around that, and you don't turn yourself.
 - With `bxt_camera_follow_level 1`, it only turns sideways.
 - While the camera waits for its target or has lost it, the mouse is for you.
+
+### Distance with the mouse wheel
+
+Hold Alt and turn the mouse wheel to bring a camera behind you closer or further away. For other cameras, the same zooms. Without Alt, the wheel does what it normally does in the game. You can choose another key in the menu, on the page **Keys** under **Hold it and scroll**.
 
 ## Controlling the camera
 

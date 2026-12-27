@@ -147,6 +147,15 @@ namespace camera
 				};
 			}
 
+			std::vector<Row> Kinds() override
+			{
+				std::vector<Row> rows;
+				for (const auto& kind : camera::Kinds())
+					rows.push_back({ kind.name, nullptr, 0, 0, 1, { kind.text }, 0,
+						[name = kind.name](int) { return RunCommand(AddKindCommand, { name.c_str() }); } });
+				return rows;
+			}
+
 			bool Enabled(MenuAction action) override
 			{
 				switch (action) {
@@ -183,7 +192,6 @@ namespace camera
 			{
 				const auto placed = Selected();
 				switch (action) {
-				case MenuAction::ADD: return RunCommand(AddCommand);
 				case MenuAction::PLACE: return RunCommand(PlaceCommand);
 				case MenuAction::CONTROL: {
 					// It can already be on from before the menu was opened.

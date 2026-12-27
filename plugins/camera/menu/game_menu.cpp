@@ -151,6 +151,28 @@ namespace camera
 				api->cvar_set(plugin, cvars.menu_keys, keys.c_str());
 			}
 
+			bool KeysInGame() override
+			{
+				return camera::Enabled(cvars.game_keys);
+			}
+
+			void SetKeysInGame(bool on) override
+			{
+				SetNumber(cvars.game_keys, on);
+			}
+
+			std::string SaveKind(const std::string& name) override
+			{
+				const auto text = RunCommand(SaveKindCommand, { name.c_str() });
+				return text.rfind("Saved", 0) == 0 ? "" : text;
+			}
+
+			std::string RemoveKind(int kind) override
+			{
+				const auto rows = Rows(MenuTab::CAMERAS, MenuPage::KINDS);
+				return kind < static_cast<int>(rows.size()) ? RunCommand(RemoveKindCommand, { rows[kind].name.c_str() }) : "";
+			}
+
 			std::string OpenKey(MenuTab tab) override
 			{
 				const auto client = game->Client();
@@ -186,13 +208,22 @@ namespace camera
 
 			static std::vector<Row> Rows(MenuTab tab, MenuPage page)
 			{
-				return page == MenuPage::OPTIONS ? Part(tab).Options() : Part(tab).Main();
+				return page == MenuPage::OPTIONS ? Part(tab).Options() : page == MenuPage::KINDS ? Part(tab).Kinds() : Part(tab).Main();
 			}
 		};
 
 		GameMenuActions menu_actions;
 		Menu menu(menu_actions);
 		int menu_frames = 0; // Since the menu was drawn.
+		// What a key did while the menu was closed.
+		std::string notice;
+		double notice_time = -100;
+
+		void ShowNotice(const std::string& text)
+		{
+			notice = text;
+			notice_time = Now();
+		}
 
 		struct GameCanvas : Canvas
 		{
@@ -368,6 +399,83 @@ namespace camera
 		}
 	}
 
+	namespace menu_keys
+	{
+		namespace
+		{
+			bool ScrollKeyHeld()
+			{
+				return std::any_of(pressed.begin(), pressed.end(), [](const auto& key) { return menu.IsScrollKey(key.first); });
+			}
+
+			// The distance of a camera that moves behind something, and the zoom of others.
+			bool Scroll(int direction)
+			{
+				const auto placed = Selected();
+				if (!placed || !Enabled(cvars.show))
+					return false;
+				const bool behind = placed->follow.mode == Follow::Mode::BEHIND;
+				constexpr float STEP = 10, MOST = 1000;
+				const auto cvar = behind ? cvars.follow_distance : cvars.fov;
+				const float step = behind ? STEP : Number(cvars.fov_step, 0.1f, MAX_FOV);
+				const float value = Number(cvar, behind ? 0 : MIN_FOV, behind ? MOST : MAX_FOV) - direction * step;
+				SetNumber(cvar, std::min(std::max(value, behind ? 0 : MIN_FOV), behind ? MOST : MAX_FOV));
+				UpdateSettings();
+				ShowNotice((behind ? "Distance: " : "Field of view: ") + NumberText(api->cvar_float(plugin, cvar)));
+				return true;
+			}
+
+			// A key for moving or shooting. While a demo plays, these do nothing, except for flying a camera.
+			bool IsForPlayer(const std::string& binding)
+			{
+				if (binding.empty() || binding[0] != '+')
+					return false;
+				if (!game->PlayingDemo() || control::enabled)
+					return true;
+				const char* const unused[] = { "+forward", "+back", "+moveleft", "+moveright", "+left", "+right", "+jump", "+duck", "+speed",
+					"+attack", "+attack2", "+use", "+reload" };
+				return std::find(std::begin(unused), std::end(unused), binding) == std::end(unused);
+			}
+
+			void RunInGame(MenuAction action)
+			{
+				const bool needs_menu = action == MenuAction::ADD || action == MenuAction::RENAME || action == MenuAction::PAGE;
+				std::string text;
+				if (action != MenuAction::PAGE && !menu_actions.Enabled(action)) {
+					text = "There's no camera on this map.";
+				} else if (needs_menu) {
+					if (OpenMenu())
+						menu.OpenFor(action);
+					// Another press is for the menu.
+					opened_with = 0;
+				} else {
+					text = action == MenuAction::CONTROL ? RunCommand(ControlCommand) : menu_actions.Run(action);
+				}
+				if (text.empty())
+					return;
+				ShowNotice(text);
+				Print(text);
+			}
+		}
+
+		bool PressInGame(int key, const char* binding)
+		{
+			if (MenuOpen() || Map().empty())
+				return false;
+			if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && ScrollKeyHeld() && Scroll(key == K_MWHEELUP ? 1 : -1))
+				return true;
+			const std::string bound = binding ? binding : "";
+			if (!Enabled(cvars.game_keys) || IsForPlayer(bound)
+				|| std::find(std::begin(OPEN_COMMANDS), std::end(OPEN_COMMANDS), bound) != std::end(OPEN_COMMANDS))
+				return false;
+			const auto action = menu.GameAction(key, game->PlayingDemo());
+			if (action == MenuAction::NONE)
+				return false;
+			RunInGame(action);
+			return true;
+		}
+	}
+
 	bool ClosesMenu(const std::string& command)
 	{
 		return command == OPEN_COMMANDS[static_cast<int>(MenuTab::CAMERAS)]
@@ -395,8 +503,12 @@ namespace camera
 	void DrawMenu(const bxt_screen& screen, const Area& picture)
 	{
 		menu_frames = 0;
-		if (!menu.IsOpen())
+		if (!menu.IsOpen()) {
+			constexpr double NOTICE_SECONDS = 3;
+			if (Now() - notice_time < NOTICE_SECONDS && !Enabled(cvars.hide_hud))
+				api->draw_text(plugin, MARGIN, screen.height - 3 * MARGIN - 2 * screen.line_height, notice.c_str(), nullptr);
 			return;
+		}
 		GameCanvas canvas(screen);
 		menu.Draw(canvas, picture.width > 0 ? &picture : nullptr);
 	}

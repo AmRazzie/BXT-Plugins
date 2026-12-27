@@ -35,6 +35,7 @@ namespace camera
 		virtual ~MenuPart() = default;
 		virtual std::vector<Row> Main() = 0;
 		virtual std::vector<Row> Options() = 0;
+		virtual std::vector<Row> Kinds() { return {}; }
 		virtual bool Enabled(MenuAction action) = 0;
 		virtual std::string Text(MenuAction action) = 0;
 		virtual std::string Run(MenuAction action) = 0;

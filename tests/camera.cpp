@@ -474,7 +474,8 @@ static void __cdecl GameKey(int key, int down)
 	if (key == '`' && down)
 		console_open = !console_open;
 }
-static int __cdecl GameClientKey(int, int, const char*) { return 1; }
+static int game_key = 0; // The last one that the game got.
+static int __cdecl GameClientKey(int down, int key, const char*) { game_key = down ? key : game_key; return 1; }
 static int mouse_x = 0, mouse_y = 0;
 namespace camera
 {
@@ -2525,6 +2526,10 @@ static void TestLists()
 		std::string MoveDemo(double position) override { moved = position; return ""; }
 		std::string Rename(const std::string&) override { return ""; }
 		size_t LongestName() override { return 32; }
+		std::string SaveKind(const std::string&) override { return ""; }
+		std::string RemoveKind(int) override { return ""; }
+		bool KeysInGame() override { return false; }
+		void SetKeysInGame(bool) override {}
 		std::string Keys() override { return ""; }
 		void SetKeys(const std::string&) override {}
 		std::string open_keys[2] = { "f8", "f9" };
@@ -2693,10 +2698,13 @@ static void TestMenu()
 	CHECK(key_saw_demo != -1);
 
 	Command("bxt_camera_menu");
-	key('n');
-	key('n');
+	Command("bxt_camera_add");
+	Command("bxt_camera_add");
 	draw();
-	CHECK(drawn("Settings of \"2\"") && drawn("Added the camera \"2\" and selected it.") && !drawn("To put it here again"));
+	CHECK(drawn("Settings of \"2\""));
+	key('p');
+	draw();
+	CHECK(drawn("Placed the camera \"2\".") && !drawn("To put it here again"));
 	key(K_PGUP);
 	draw();
 	CHECK(drawn("Settings of \"1\""));
@@ -2824,9 +2832,10 @@ static void TestMenu()
 	// Other keys for the buttons.
 	key('o');
 	draw();
-	CHECK(drawn("Keys for cameras") && !drawn("Open this menu"));
+	CHECK(drawn("Keys for cameras") && !drawn("Open this menu") && drawn("Only in the menu"));
 	key(K_UPARROW);
 	key(K_UPARROW);
+	key(K_DOWNARROW);
 	draw();
 	key(K_ENTER);
 	draw();
@@ -2848,7 +2857,7 @@ static void TestMenu()
 	key(K_F1);
 	draw();
 	CHECK(drawn("Placed the camera"));
-	for (int i = 0; i < 20; ++i)
+	for (int i = 0; i < 40; ++i)
 		key(K_DOWNARROW);
 	key(K_ENTER);
 	draw();
@@ -2872,7 +2881,7 @@ static void TestMenu()
 	CHECK(drawn("Placed the camera"));
 	cvars["bxt_camera_menu_keys"] = "";
 	// The key that opens it.
-	for (int i = 0; i < 20; ++i)
+	for (int i = 0; i < 40; ++i)
 		key(K_DOWNARROW);
 	key(K_UPARROW);
 	draw();
@@ -3014,7 +3023,7 @@ static void TestMenu()
 	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.562");
 	key('o');
 	key(K_UPARROW);
-	for (int i = 0; i < 20; ++i)
+	for (int i = 0; i < 40; ++i)
 		key(K_DOWNARROW);
 	draw();
 	CHECK(drawn("Menu position") && drawn("Yours"));
@@ -3969,6 +3978,172 @@ static void TestBelongs(const std::filesystem::path& file)
 	std::filesystem::remove(file);
 }
 
+// The kinds of cameras, and the keys of the menu while it's closed.
+static void TestKinds(const std::filesystem::path& file)
+{
+	auto& cvars = fake.cvars;
+	const auto key = [](int key, int down = 2) {
+		game_key = 0;
+		if (down)
+			Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		if (down != 1)
+			Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+	};
+	const auto drawn = [](const char* text) {
+		fake.drawn.clear();
+		DrawFrame();
+		return fake.drawn.find(text) != std::string::npos;
+	};
+	const auto command = [](const char* name, std::vector<const char*> args = {}) {
+		fake.console.clear();
+		Command(name, args);
+	};
+	const auto list = [&] {
+		command("bxt_camera_list");
+		return fake.console;
+	};
+	const auto has = [&](const char* text) { return list().find(text) != std::string::npos; };
+	demo_playing = 0;
+	console_open = false;
+	tells_game = true;
+	std::filesystem::remove(file);
+	RemoveCameras();
+	cvars["bxt_camera_fov"] = "90";
+	cvars["bxt_camera_default_distance"] = "150";
+
+	command("bxt_camera_add_kind");
+	CHECK(Printed("Usage: bxt_camera_add_kind <kind>") && Printed("Third person: Follows behind you") && Printed("Free camera that follows: Stands and looks at you"));
+	command("bxt_camera_add_kind", { "third", "PERSON" });
+	CHECK(Printed("Added the camera \"Third person\". Your mouse turns it while the menu is closed."));
+	CHECK(has("1. Third person") && has("moves behind the player"));
+	command("bxt_camera_orbit");
+	CHECK(Printed("The mouse is for the player again"));
+	command("bxt_camera_add_kind", { "third person" });
+	command("bxt_camera_add_kind", { "free camera that follows" });
+	CHECK(has("2. Third person 2") && has("3. Free camera that follows") && has("(selected), looks at the player"));
+	command("bxt_camera_add_kind", { "nothing" });
+	CHECK(Printed("There's no kind of camera with the name \"nothing\"."));
+
+	// Your own ones.
+	command("bxt_camera_select", { "1" });
+	cvars["bxt_camera_follow_distance"] = "80";
+	cvars["bxt_camera_follow_side"] = "45";
+	cvars["bxt_camera_fov"] = "70";
+	command("bxt_camera_save_kind", { "Third person" });
+	CHECK(Printed("is always the same"));
+	command("bxt_camera_save_kind", { "from the side" });
+	CHECK(Printed("Saved the kind of camera \"from the side\".") && std::filesystem::exists(file));
+	RemoveCameras();
+	cvars["bxt_camera_fov"] = "90";
+	command("bxt_camera_add_kind", { "from the side" });
+	CHECK(cvars["bxt_camera_follow_distance"] == "80" && cvars["bxt_camera_follow_side"] == "45" && cvars["bxt_camera_fov"] == "70");
+	CHECK(has("moves behind the player"));
+	command("bxt_camera_remove_kind", { "free camera" });
+	CHECK(Printed("This kind is always there."));
+
+	// The wheel, while the key for it is held. Up is closer.
+	key(K_MWHEELUP);
+	CHECK(cvars["bxt_camera_follow_distance"] == "80" && game_key == K_MWHEELUP);
+	key(K_ALT, 1);
+	CHECK(game_key == K_ALT);
+	key(K_MWHEELUP);
+	CHECK(cvars["bxt_camera_follow_distance"] == "70" && game_key == 0 && drawn("Distance: 70"));
+	for (int i = 0; i < 9; ++i)
+		key(K_MWHEELUP);
+	CHECK(cvars["bxt_camera_follow_distance"] == "0");
+	key(K_MWHEELDOWN);
+	CHECK(cvars["bxt_camera_follow_distance"] == "10");
+	command("bxt_camera_follow", { "off" });
+	key(K_MWHEELDOWN);
+	CHECK(cvars["bxt_camera_fov"] == "75" && drawn("Field of view: 75"));
+	key(K_ALT, 0);
+	key(K_MWHEELDOWN);
+	CHECK(cvars["bxt_camera_fov"] == "75" && game_key == K_MWHEELDOWN);
+
+	// The other keys only work in the game if the player wants that.
+	key('f');
+	CHECK(game_key == 'f');
+	Command("bxt_camera_menu");
+	CHECK(drawn("Settings of"));
+	key('o');
+	key('o');
+	key(K_ENTER);
+	CHECK(cvars["bxt_camera_game_keys"] == "1" && drawn("In the menu and the game"));
+	key(K_ESCAPE);
+	CHECK(!drawn("Keys for cameras"));
+	fake.console.clear();
+	key('f');
+	CHECK(game_key == 0 && Printed("You control the camera.") && drawn("Controlling the camera"));
+	key('f');
+	CHECK(game_key == 0 && Printed("You control the player again.") && !drawn("Controlling the camera"));
+	key('p');
+	CHECK(drawn("Placed the camera"));
+	// The player still walks, and other keys do the same as before.
+	key('d');
+	CHECK(game_key == 'd');
+	key('y');
+	CHECK(game_key == 'y');
+	key(K_TAB);
+	CHECK(game_key == K_TAB);
+	// Demo keys only while a demo plays.
+	key(',');
+	CHECK(game_key == ',');
+	console_open = true;
+	key('p');
+	CHECK(game_key == 0 && !Printed("Placed the camera\nPlaced"));
+	console_open = false;
+
+	// A new camera, with the number of the kind.
+	RemoveCameras();
+	key('l', 2);
+	key('k');
+	CHECK(drawn("There's no camera on this map."));
+	key('n');
+	CHECK(drawn("Kind of the new camera") && drawn("Third person") && drawn("Yours: Follows behind you") && !drawn("Another kind"));
+	key('2');
+	CHECK(!drawn("Kind of the new camera") && has("1. Free camera at") && !has("follows"));
+	key('n');
+	CHECK(drawn("Another kind"));
+	key(K_MWHEELDOWN);
+	key(K_ENTER);
+	CHECK(has("2. Third person") && !drawn("Kind of the new camera"));
+	command("bxt_camera_orbit");
+
+	// In the menu it goes on with the settings of the new one.
+	key('y');
+	Command("bxt_camera_menu");
+	key('n');
+	key('n');
+	CHECK(drawn("Settings of \"Third person 2\"") && drawn("Your mouse turns it while the menu is closed."));
+	key('n');
+	key('5');
+	CHECK(drawn("New name: ") && drawn("Enter saves it as a kind"));
+	for (const char letter : std::string("mine"))
+		key(letter);
+	key(K_ENTER);
+	CHECK(drawn("mine") && drawn("Kind of the new camera") && !drawn("New name"));
+	// Removing one of the player's own.
+	for (int i = 0; i < 4; ++i)
+		key(K_UPARROW);
+	key(K_DEL);
+	CHECK(drawn("This kind is always there."));
+	for (int i = 0; i < 4; ++i)
+		key(K_DOWNARROW);
+	key(K_DEL);
+	CHECK(drawn("Removed the kind of camera \"mine\".") && !drawn("mine\n"));
+	key(K_ESCAPE);
+	CHECK(!drawn("Kind of the new camera"));
+	// The mouse turned it, which is saved too.
+	command("bxt_camera_save_kind", { "turns" });
+	RemoveCameras();
+	command("bxt_camera_add_kind", { "turns" });
+	CHECK(Printed("Your mouse turns it"));
+
+	cvars["bxt_camera_game_keys"] = "0";
+	RemoveCameras();
+	std::filesystem::remove(file);
+}
+
 int main(int, char** argv)
 {
 	TestCameraViews();
@@ -3990,6 +4165,7 @@ int main(int, char** argv)
 	TestRecording(std::filesystem::absolute(argv[0]).parent_path());
 	TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
 	TestBelongs(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
+	TestKinds(std::filesystem::absolute(argv[0]).parent_path() / "kinds.txt");
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;
 }

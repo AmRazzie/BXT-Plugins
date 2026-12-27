@@ -28,7 +28,10 @@ namespace camera
 	class SavedCameras
 	{
 	public:
-		explicit SavedCameras(std::filesystem::path path);
+		static constexpr char CAMERAS_HEADER[] = "// Cameras saved with bxt_camera_save: map, name, x, y, z, pitch, yaw, field of view, settings";
+
+		// The first line of a new file explains what's in it.
+		explicit SavedCameras(std::filesystem::path path, std::string header = CAMERAS_HEADER);
 
 		const std::filesystem::path& Path() const { return path; }
 		static bool ValidName(const std::string& name);
@@ -41,6 +44,7 @@ namespace camera
 		std::vector<std::string> Lines() const;
 
 		const std::filesystem::path path;
+		const std::string header;
 	};
 
 	// Without the difference between upper and lower case, like for the names of maps on Windows.

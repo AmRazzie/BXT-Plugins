@@ -88,6 +88,45 @@ namespace camera
 		return placed;
 	}
 
+	std::string FollowText(const Follow& follow)
+	{
+		if (follow.mode == Follow::Mode::OFF)
+			return "";
+		return (follow.mode == Follow::Mode::LOOK ? "looks at " : "moves behind ")
+			+ (follow.entity ? "entity " + std::to_string(follow.entity) + " (" + follow.model + ")" : "the player");
+	}
+
+	SavedCamera ToSaved(const std::string& name, const PlacedCamera& camera, bool used)
+	{
+		const bool here = used && !(camera.away && camera.Travels());
+		const auto& place = here ? camera.OwnPlace() : camera.own;
+		SavedCamera result{ here ? Map() : camera.map, name, { place.origin.x, place.origin.y, place.origin.z, place.angles.x, place.angles.y, camera.fov } };
+		for (const auto& setting : follow_settings)
+			result.settings[setting.name] = camera.settings.*setting.value;
+		if (camera.locked)
+			result.settings["locked"] = 1;
+		result.follow = camera.follow;
+		result.belongs = camera.belongs;
+		return result;
+	}
+
+	void ApplySettings(const SavedCamera& from, PlacedCamera& camera)
+	{
+		for (const auto& setting : follow_settings) {
+			const auto value = from.settings.find(setting.name);
+			if (value != from.settings.end())
+				camera.settings.*setting.value = std::min(std::max(static_cast<float>(value->second), setting.min), setting.max);
+		}
+		if (from.follow)
+			camera.follow = *from.follow;
+		camera.state = PlacedCamera::State::NEW;
+		camera.orbit = {};
+		const auto locked = from.settings.find("locked");
+		if (locked != from.settings.end() && locked->second != 0 && camera.follow.mode != Follow::Mode::BEHIND)
+			camera.Lock();
+		follower.Reset();
+	}
+
 	namespace
 	{
 		void PrintPlace(const std::string& what, const Place& placed)
@@ -170,14 +209,6 @@ namespace camera
 			Zoom(1);
 		}
 
-		std::string FollowText(const Follow& follow)
-		{
-			if (follow.mode == Follow::Mode::OFF)
-				return "";
-			return (follow.mode == Follow::Mode::LOOK ? "looks at " : "moves behind ")
-				+ (follow.entity ? "entity " + std::to_string(follow.entity) + " (" + follow.model + ")" : "the player");
-		}
-
 		// The view goes from what it shows now to the selected camera.
 		void ShowSelected()
 		{
@@ -253,44 +284,12 @@ namespace camera
 			ChangeSpeed(-1);
 		}
 
-		SavedCamera ToSaved(const std::string& name, const PlacedCamera& camera, bool used = true)
-		{
-			const bool here = used && !(camera.away && camera.Travels());
-			const auto& place = here ? camera.OwnPlace() : camera.own;
-			SavedCamera result{ here ? Map() : camera.map, name, { place.origin.x, place.origin.y, place.origin.z, place.angles.x, place.angles.y, camera.fov } };
-			for (const auto& setting : follow_settings)
-				result.settings[setting.name] = camera.settings.*setting.value;
-			if (camera.locked)
-				result.settings["locked"] = 1;
-			result.follow = camera.follow;
-			result.belongs = camera.belongs;
-			return result;
-		}
-
 		Glide::View FromSaved(const SavedCamera& camera)
 		{
 			float values[6];
 			for (int i = 0; i < 6; ++i)
 				values[i] = static_cast<float>(camera.values[i]);
 			return { { { values[0], values[1], values[2] }, { values[3], values[4], 0 } }, std::min(std::max(values[5], MIN_FOV), MAX_FOV) };
-		}
-
-		// What the file doesn't have stays as it is.
-		void ApplySettings(const SavedCamera& from, PlacedCamera& camera)
-		{
-			for (const auto& setting : follow_settings) {
-				const auto value = from.settings.find(setting.name);
-				if (value != from.settings.end())
-					camera.settings.*setting.value = std::min(std::max(static_cast<float>(value->second), setting.min), setting.max);
-			}
-			if (from.follow)
-				camera.follow = *from.follow;
-			camera.state = PlacedCamera::State::NEW;
-			camera.orbit = {};
-			const auto locked = from.settings.find("locked");
-			if (locked != from.settings.end() && locked->second != 0 && camera.follow.mode != Follow::Mode::BEHIND)
-				camera.Lock();
-			follower.Reset();
 		}
 
 		std::string Names(const std::vector<SavedCamera>& all)
@@ -460,31 +459,37 @@ namespace camera
 			: "The whole screen shows the player's view.");
 	}
 
-	void BXT_CALL AddCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+	PlacedCamera* AddHere(std::string name)
 	{
 		const auto map = LoadedMap();
 		if (map.empty())
-			return;
+			return nullptr;
 		auto& list = cameras[map];
-		auto name = JoinName(argc, argv);
 		if (name.empty())
 			name = list.FreeName();
 		if (!SavedCameras::ValidName(name)) {
 			Print("Usage: bxt_camera_add [name]");
-			return;
+			return nullptr;
 		}
 		if (list.HasName(name)) {
 			Print("There's already a camera with the name \"" + name + "\" on this map.");
-			return;
+			return nullptr;
 		}
-		// Where the player looks from, which is the camera while they control it.
+		// This is the camera while they control it.
 		auto place = control::enabled && list.Selected() ? list.Selected()->place : player_view;
 		place.angles.z = 0;
 		AddCamera(list, name, place);
 		glide.Stop();
 		selected_at = Now();
-		PrintPlace("Added the camera \"" + name + "\" and selected it.", place);
-		TellMissing();
+		return list.Selected();
+	}
+
+	void BXT_CALL AddCommand(bxt_plugin*, int argc, const char* const* argv, void*)
+	{
+		if (const auto camera = AddHere(JoinName(argc, argv))) {
+			PrintPlace("Added the camera \"" + camera->name + "\" and selected it.", camera->place);
+			TellMissing();
+		}
 	}
 
 	void BXT_CALL SelectCommand(bxt_plugin*, int argc, const char* const* argv, void*)

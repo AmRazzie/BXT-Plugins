@@ -55,10 +55,12 @@ namespace camera
 
 	enum class MenuTab { CAMERAS, DEMOS };
 	constexpr int TAB_COUNT = 2;
-	enum class MenuPage { MAIN, OPTIONS, KEYS };
+	enum class MenuPage { MAIN, OPTIONS, KEYS,
+		KINDS }; // What kind of camera to add.
 	enum class MenuAction { NONE, TAB, PAGE, CLOSE,
 		// For cameras.
 		ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD,
+		SCROLL, // For its key, which the player holds in the game while they turn the mouse wheel.
 		// For demos.
 		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO, WHOLE_LEVEL };
 
@@ -69,7 +71,8 @@ namespace camera
 		virtual std::vector<std::string> Cameras() = 0;
 		virtual int Selected() = 0;
 		virtual void Select(int camera) = 0;
-		// The main pages have the settings of the selected camera, and the demos. The menu has its own ones for the keys.
+		// The main pages have the settings of the selected camera, and the demos. The menu has its own ones for the
+		// keys. The page with the kinds has a row for each one, and choosing it adds a camera.
 		virtual std::vector<Setting> Settings(MenuTab tab, MenuPage page) = 0;
 		// Changes a setting, and plays a demo.
 		virtual std::string Set(MenuTab tab, MenuPage page, int setting, float value) = 0;
@@ -87,9 +90,15 @@ namespace camera
 		virtual std::string MoveDemo(double position) = 0;
 		virtual std::string Rename(const std::string& name) = 0;
 		virtual size_t LongestName() = 0;
+		// Saves the settings of the selected camera as a kind. Returns what's wrong, like Rename().
+		virtual std::string SaveKind(const std::string& name) = 0;
+		virtual std::string RemoveKind(int kind) = 0;
 		// The changed keys of the menu, such as "add=A place=F3".
 		virtual std::string Keys() = 0;
 		virtual void SetKeys(const std::string& keys) = 0;
+		// Whether they also work while the menu is closed.
+		virtual bool KeysInGame() = 0;
+		virtual void SetKeysInGame(bool on) = 0;
 		// The key that opens the menu with this tab, or an empty text.
 		virtual std::string OpenKey(MenuTab tab) = 0;
 		virtual void SetOpenKey(MenuTab tab, const std::string& key) = 0;
@@ -112,6 +121,11 @@ namespace camera
 		void Close();
 		MenuTab Tab() const { return tab; }
 		void ShowTab(MenuTab tab);
+		// For a button that needs the menu, if its key was pressed while the menu was closed. After a new camera it closes again.
+		void OpenFor(MenuAction action);
+		// What a key does while the menu is closed.
+		MenuAction GameAction(int key, bool demo);
+		bool IsScrollKey(int key);
 		bool IsOpen() const { return open; }
 		// All keys are for a name now, or for choosing a key.
 		bool Typing() const { return typing || changed_key >= 0; }
@@ -181,6 +195,8 @@ namespace camera
 
 		MenuActions& actions;
 		bool open = false, typing = false;
+		bool naming_kind = false; // The typed name is for a kind of camera, and not for the selected one.
+		bool opened_for_adding = false;
 		MenuTab tab = MenuTab::CAMERAS;
 		MenuPage page = MenuPage::MAIN;
 		std::vector<std::string> cameras;

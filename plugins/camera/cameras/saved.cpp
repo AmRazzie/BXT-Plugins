@@ -13,8 +13,6 @@ namespace camera
 {
 	namespace
 	{
-		const char HEADER[] = "// Cameras saved with bxt_camera_save: map, name, x, y, z, pitch, yaw, field of view, settings";
-
 		// "off", or how and what: "look player", "behind 8 models/zombie.mdl".
 		void ParseFollow(std::istream& stream, SavedCamera& camera)
 		{
@@ -89,8 +87,8 @@ namespace camera
 		});
 	}
 
-	SavedCameras::SavedCameras(std::filesystem::path path)
-		: path(std::move(path))
+	SavedCameras::SavedCameras(std::filesystem::path path, std::string header)
+		: path(std::move(path)), header(std::move(header))
 	{
 	}
 
@@ -131,7 +129,7 @@ namespace camera
 
 		auto lines = Lines();
 		if (!exists)
-			lines.push_back(HEADER);
+			lines.push_back(header);
 
 		lines.erase(std::remove_if(lines.begin(), lines.end(), [&](const std::string& line) {
 			SavedCamera camera;

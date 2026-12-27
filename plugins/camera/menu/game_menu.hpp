@@ -26,5 +26,7 @@ namespace camera
 		bool Take(int key, int down);
 		// For the menu. The key that opened it also closes it.
 		void Give(int key, bool closes);
+		// For keys that do something while the menu is closed. Returns false if the game should get it.
+		bool PressInGame(int key, const char* binding);
 	}
 }

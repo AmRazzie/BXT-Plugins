@@ -35,7 +35,7 @@ The plugin is made for versions 3248, 4554 and 6153 of the game, and works with 
 | `plugin.json` | The name and version of the plugin. |
 | `README.md`, `CAMERAS.md`, `DEMOS.md`, `ENCODER.md`, `TECHNICAL.md` | These pages. |
 
-To update, run `bxt_plugin_unload camera`, copy the new files over the old ones, and run `bxt_plugin_load camera`. Keep `cameras.txt` and `videos`, which are yours. If you have the very old camera with a `main.lua`, delete that file, because a plugin can't have both.
+To update, run `bxt_plugin_unload camera`, copy the new files over the old ones, and run `bxt_plugin_load camera`. Keep `cameras.txt`, `kinds.txt` and `videos`, which are yours. If you have the very old camera with a `main.lua`, delete that file, because a plugin can't have both.
 
 ## Getting started
 
@@ -65,12 +65,23 @@ These need a key, because the menu doesn't work while the console is open.
 - Drag the top of the menu to move it, and it stays there. **Menu position** in the options puts it back next to the camera's picture.
 - **Options** has the settings of the tab. Click it again for the keys.
 - To change a key, click its row and press the new key. If another button has that key, the two are swapped. The last rows are for the key that opens the menu, and for bringing back the normal keys.
+- **These keys work**, in the first row, chooses if the keys also work [while the menu is closed](#the-keys-in-the-game).
 
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera_menu_speed` | `1` | Speed of the mouse pointer in the menu. |
+| `bxt_camera_game_keys` | `0` | `1` makes the keys of the menu also work while it's closed. |
 | `bxt_camera_menu_keys` | | The buttons whose keys were changed in the menu, such as `add=A place=F3`. |
 | `bxt_camera_menu_position` | | Where you moved the menu, as a part of the screen, such as `0.5 1`. Nothing puts it next to the camera's picture. |
+
+### The keys in the game
+
+With `bxt_camera_game_keys 1`, the keys of the menu also work while it's closed. For example, F flies the camera and T turns it with your mouse. A text at the bottom of the screen tells what a key did.
+
+- Your binds aren't changed. While this is on, a key of the menu does what the button does, and your bind for that key works again when you turn it off.
+- Keys for moving, shooting and other commands that start with `+` stay as they are. If a button has such a key, for example S for saving, choose another key for it.
+- While a demo plays, the keys for pausing and moving in it work too, and also the ones that you would move with, unless you fly a camera.
+- With the Presets plugin you can switch between your normal keys and the ones for cameras. Save one preset with this on and one with it off, both with **Plugin settings**. They also have the keys that you changed. If a preset loads when the game starts, update it after changing keys.
 
 ## Hiding the HUD
 
@@ -109,6 +120,6 @@ The page about demos has [its own list](DEMOS.md#problems).
 ## What the plugin does on your computer
 
 - It changes how the game draws, plays sounds and records demos, but only in memory. It doesn't change the game's files.
-- In its own folder, it only makes these files: `cameras.txt` when you save a camera, and the videos in `videos`. The game itself makes the demos that you record, in its folder `demos`, and the plugin makes that folder if it's missing.
+- In its own folder, it only makes these files: `cameras.txt` when you save a camera, `kinds.txt` when you save a [kind of camera](CAMERAS.md#kinds-of-cameras), and the videos in `videos`. The game itself makes the demos that you record, in its folder `demos`, and the plugin makes that folder if it's missing.
 - It starts one program, `video-encoder.exe`, and only when you record. [Its page](ENCODER.md) tells everything it does.
 - It doesn't use the internet, and it sends nothing to anyone.

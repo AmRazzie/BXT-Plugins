@@ -33,6 +33,27 @@ namespace camera
 	extern std::vector<CameraKey> removed_cameras;
 	PlacedCamera FromFile(const SavedCamera& camera);
 	void SelectCamera(int number); // In the list of this map, from 0.
+	// Where the player looks from, and selects it. Without a name, it gets a number. Returns nullptr if that's not possible, and
+	// tells why.
+	PlacedCamera* AddHere(std::string name);
+	std::string FollowText(const Follow& follow); // Such as "moves behind the player".
+	SavedCamera ToSaved(const std::string& name, const PlacedCamera& camera, bool used = true);
+	// What the file doesn't have stays as it is.
+	void ApplySettings(const SavedCamera& from, PlacedCamera& camera);
+
+	// A kind of camera to add. Some are always there, and the others are in a file.
+	struct Kind
+	{
+		std::string name, text; // The text tells what it does.
+		SavedCamera camera; // Only its settings, with a field of view of 0 if it has none.
+		bool own; // From the file.
+	};
+	void OpenKinds();
+	std::vector<Kind> Kinds();
+	std::vector<Command> KindCommands();
+	void BXT_CALL AddKindCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	void BXT_CALL SaveKindCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	void BXT_CALL RemoveKindCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 
 	extern bool whole_screen; // The camera's picture covers the player's view.
 	extern double selected_at; // For showing the name of the camera.
