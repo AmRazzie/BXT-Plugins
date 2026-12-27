@@ -134,6 +134,7 @@ namespace camera
 			if (view->DrawingCamera()) {
 				CallGame("client:HUD_DrawTransparentTriangles");
 				KeepProjection();
+				path::DrawInPicture(view->DrawingVideo());
 			}
 			view->EndTriangles();
 		}

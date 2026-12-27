@@ -3,6 +3,7 @@
 This page is about the cameras of the [camera plugin](README.md). They work while you play and while a [demo](DEMOS.md) plays.
 
 - [The tab for cameras](#the-tab-for-cameras)
+- [The tab for paths](#the-tab-for-paths)
 - [Commands](#commands)
 - [Settings](#settings)
 - [Multiple cameras](#multiple-cameras)
@@ -40,13 +41,22 @@ bind KP_MINUS "bxt_camera_zoom_out"
 - **Angle sideways** and **Angle up, down** are from where the camera sees its target.
 - **Switch view** shows the camera on the whole screen, and your own view again after that. **Hide picture** hides the camera's picture.
 - **Next camera** selects the next one, and **Switching** has the settings for [switching by itself](#switching-by-itself).
-- **Path** has the points of the camera's [path](#moving-along-a-path). **New point**, **Play path** and **Remove point** also work on the other pages.
 - **Follows** goes from nothing to you, and then to the monster or object in the middle of your screen, if there is one. So look at it before you open the menu.
 - **Out of view** is what the camera does when it can't see its target anymore: it keeps following, stays where it is, or goes back to where it started. **Seconds until then** is how long it waits before that.
 - **Use defaults** gives the camera the default settings for following, and **Make default** uses the ones of this camera for all new cameras.
 - **Options** has the settings for all cameras, and the default settings of new ones.
 
 While you fly a camera, opening the menu stops it until you close the menu. The keys to pause a demo and move in it work on this tab too.
+
+## The tab for paths
+
+The tab **Path** is for [moving a camera along a path](#moving-along-a-path). `bxt_camera_path_menu` opens the menu with it.
+
+- **On the left** are the same cameras, and **on the right** is the path of the selected one, with its points at the end. Click a point to go there.
+- **New point** adds one where the camera is. **Move point** puts the point that you added or clicked last where the camera is now, and **Remove point** removes it.
+- **Remove path** removes all points. It has no key, so that it isn't pressed by accident.
+- **Pause**, **Back** and **Forward** are for the demo.
+- **Options** has the line in the level, and the same line in the camera's picture.
 
 ## Commands
 
@@ -103,6 +113,7 @@ These are for [moving along a path](#moving-along-a-path). The points have numbe
 
 | Command | What it does |
 | --- | --- |
+| `bxt_camera_path_menu` | Opens and closes the menu on the tab for paths. |
 | `bxt_camera_path` | Lists the points of the selected camera's path. |
 | `bxt_camera_path_add [seconds]` | Adds a point where the camera is, with its angles and zoom. In a demo, it's for the time of the demo now. In the game, it comes this many seconds after the last point. |
 | `bxt_camera_path_set <point>` | Moves a point to where the camera is. |
@@ -155,7 +166,7 @@ Every camera has its own values of the next ones, and they are saved with it. Th
 
 ### Settings for paths
 
-Every camera has its own values of these, except for the last one, and they are saved with it.
+Every camera has its own values of the first four, and they are saved with it.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -163,9 +174,10 @@ Every camera has its own values of these, except for the last one, and they are 
 | `bxt_camera_path_repeat` | `0` | `1` starts the path again at its end. |
 | `bxt_camera_path_speed` | `1` | How fast the camera goes through the whole path, from `0.05` to `20`. `2` is twice as fast. |
 | `bxt_camera_path_seconds` | `3` | How many seconds a new point comes after the last one. |
-| `bxt_camera_path_show` | `1` | Shows the path of the selected camera as a line in the level. Only you see it, and not the camera or a video. |
+| `bxt_camera_path_show` | `1` | Shows the path of the selected camera as a line in the level. |
+| `bxt_camera_path_show_in_picture` | `0` | `1` shows the line in the camera's picture too, also when the camera covers the whole screen. Videos that you record never have it. |
 
-While a demo plays, a path that was made in a demo only uses the last one, because it has the times of the demo.
+While a demo plays, a path that was made in a demo only uses the two for the line, because it has the times of the demo.
 
 ### Settings for following
 
@@ -283,7 +295,7 @@ A camera can move smoothly through points that you choose, like on rails. Every 
 3. Let the demo go on, or move in it, and pause again. Fly the camera to the next place, and add another point.
 4. Go back in the demo and watch. The camera is always where it should be at that time, also when you pause or use the timeline.
 
-To change a point, click it on the page **Path**. The demo goes to its time and the camera to its place. Fly the camera somewhere else and press **New point** again. At the same time, it replaces the old one. After you fly the camera or put it somewhere else, it stays there until the demo goes on.
+To change a point, click it on the tab **Path**. The demo goes to its time and the camera to its place. Fly the camera somewhere else and press **Move point**. After you fly the camera or put it somewhere else, it stays there until the demo goes on.
 
 **In the game**, the camera needs the seconds between the points instead. Fly to a place, add a point, fly to the next one, and so on. **New point after** is for the points that you add next, and **Seconds to point** changes the last one that you added or clicked. **Play path** starts it.
 
@@ -291,7 +303,7 @@ To change a point, click it on the page **Path**. The demo goes to its time and 
 - With the same place twice, the camera stands still for the time between these points.
 - **At the end** chooses what happens after the last point: the camera stays there, the next camera comes, or the path starts again. If the last point is where the first one is, it goes around and around without stopping.
 - If the camera also [looks at something](#following), it moves along the path and turns to it. A camera that moves behind something can't have a path.
-- The line in the level is the path of the selected camera. The green point is the one that you added or clicked last, and the short line at a point shows where the camera looks there.
+- The line in the level is the path of the selected camera. The camera's picture only has it if you turn that on in the options, and videos never have it. The green point is the one that you added or clicked last, and the short line at a point shows where the camera looks there.
 - A path is saved with its camera. A path from a demo is used in every demo on that map, so let the camera [belong to the demo](#cameras-for-demos-and-folders).
 - A path with the times of a demo can also be played in the game, with the same seconds between its points.
 

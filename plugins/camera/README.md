@@ -50,12 +50,12 @@ bind F8 "bxt_camera_menu"
 
 ## The menu
 
-The menu has a tab for each part, **Cameras** and **Demos**. Click a tab or press Tab to change it. Each tab has its own buttons, options and keys, and what they do is on the pages for [cameras](CAMERAS.md#the-tab-for-cameras) and [demos](DEMOS.md#the-tab-for-demos).
+The menu has the tabs **Cameras**, **Path** and **Demos**. Click a tab or press Tab to change it. Each tab has its own buttons, options and keys, and what they do is on the pages for [cameras](CAMERAS.md#the-tab-for-cameras), [paths](CAMERAS.md#the-tab-for-paths) and [demos](DEMOS.md#the-tab-for-demos).
 
 | Command | What it does |
 | --- | --- |
 | `bxt_camera_menu` | Opens and closes the menu, on the tab that was open the last time. |
-| `bxt_camera_demo_menu` | Opens and closes the menu on the tab for demos. If the other tab is open, it changes the tab. |
+| `bxt_camera_path_menu`, `bxt_camera_demo_menu` | Opens and closes the menu on the tab for paths or for demos. If another tab is open, it changes the tab. |
 
 These need a key, because the menu doesn't work while the console is open.
 
@@ -63,14 +63,15 @@ These need a key, because the menu doesn't work while the console is open.
 - Drag the bar at the side of a list to go through it quickly, or use the mouse wheel.
 - Drag the top of the menu to move it, and it stays there. **Menu position** in the options puts it back next to the camera's picture.
 - **Options** has the settings of the tab. Click it again for the keys.
-- To change a key, click its row and press the new key. If another button has that key, the two are swapped. The last rows are for the key that opens the menu, and for bringing back the normal keys.
+- To change a key, click its row and press the new key. If another button has that key, the two are swapped. A button that's on more than one tab has the same key everywhere. The last rows are for the key that opens the menu, and for bringing back the normal keys.
+- To remove a key, click its row and hold Esc for a moment. A short press on Esc keeps the key.
 - **These keys work**, in the first row, chooses if the keys also work [while the menu is closed](#the-keys-in-the-game).
 
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera_menu_speed` | `1` | Speed of the mouse pointer in the menu. |
 | `bxt_camera_game_keys` | `0` | `1` makes the keys of the menu also work while it's closed. |
-| `bxt_camera_menu_keys` | | The buttons whose keys were changed in the menu, such as `add=A place=F3`. |
+| `bxt_camera_menu_keys` | | The buttons whose keys were changed in the menu, such as `add=A place=F3`. `NONE` is for a button without a key. |
 | `bxt_camera_menu_position` | | Where you moved the menu, as a part of the screen, such as `0.5 1`. Nothing puts it next to the camera's picture. |
 
 ### The keys in the game
@@ -79,12 +80,13 @@ With `bxt_camera_game_keys 1`, the keys of the menu also work while it's closed.
 
 - Your binds aren't changed. While this is on, a key of the menu does what the button does, and your bind for that key works again when you turn it off.
 - Keys for moving, shooting and other commands that start with `+` stay as they are. If a button has such a key, for example S for saving, choose another key for it.
+- The keys for the points of a [path](CAMERAS.md#moving-along-a-path) work too, unless a button on the tab **Cameras** has the same key.
 - While a demo plays, the keys for pausing and moving in it work too, and also the ones that you would move with, unless you fly a camera.
 - With the Presets plugin you can switch between your normal keys and the ones for cameras. Save one preset with this on and one with it off, both with **Plugin settings**. They also have the keys that you changed. If a preset loads when the game starts, update it after changing keys.
 
 ## Hiding the HUD
 
-**Hide HUD** in the menu, on both tabs, takes away the HUDs of the game and of Bunnymod XT with the crosshair, for example to watch a demo or to record your screen. What the camera plugin writes about a paused demo is also gone while the menu is closed.
+**Hide HUD** in the menu, on all tabs, takes away the HUDs of the game and of Bunnymod XT with the crosshair, for example to watch a demo or to record your screen. What the camera plugin writes about a paused demo is also gone while the menu is closed.
 
 | Command or variable | Default | What it does |
 | --- | --- | --- |

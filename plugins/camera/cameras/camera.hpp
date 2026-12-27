@@ -115,6 +115,8 @@ namespace camera
 
 		bool DrawingPlayer() const { return pass == Pass::PLAYER; }
 		bool DrawingCamera() const { return pass == Pass::CAMERA; }
+		// Whether the camera's view is drawn for a video, and not only in the corner.
+		bool DrawingVideo() const { return DrawingCamera() && for_video; }
 		// Called when the engine is about to use its field of view. The engine first uses it to skip what's outside of the
 		// view and then again for drawing, so it stays changed until the camera's view is over.
 		void SetFov(float& engine_fov);

@@ -48,7 +48,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`path.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/path.cpp), [`paths.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/paths.cpp) | The way through the points of a path, and moving the cameras along it. |
 | [`crosshair.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/crosshair.cpp) | Where the player aims in the camera's view. |
 | [`control.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/control.cpp) | Flying the camera with the player's keys and mouse. |
-| [`commands.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/commands.cpp), [`camera_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/camera_page.cpp) | The commands for cameras, and their tab in the menu. |
+| [`commands.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/commands.cpp), [`camera_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/camera_page.cpp), [`path_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/path_page.cpp) | The commands for cameras, and the tabs for them and their paths in the menu. |
 | [`saved.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/saved.cpp) | Reads and writes `cameras.txt`. |
 
 ### `demos`
@@ -76,6 +76,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`sound.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sound.cpp), [`sounds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sounds.cpp) | Mixes the game's sounds again, as heard from the camera, and finds out about them. |
 | [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp), `ffmpeg.cpp`, `process.cpp` | See [Making videos](ENCODER.md#for-developers). |
 | [`game.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/game.cpp) | What the other files need from the game. |
+| [`level_draw.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/level_draw.cpp) | Draws the path of a camera into the camera's view. |
 | [`hud.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/hud.cpp) | Hides the HUD, and moves the crosshair. |
 | [`bxt_cross.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/bxt_cross.cpp) | Draws `bxt_cross` where the player aims. |
 | [`keys.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/keys.cpp) | Gets the keys before the game does, for the menu and while a demo plays. |
@@ -148,6 +149,8 @@ Between two points of a path, every value is a curve with the third power of the
 In a demo, the time is the one of [the timeline](#the-timeline), but the times in the file aren't perfectly even. So the time of the path goes on with the time of the game, and only slowly corrects the difference. After a bigger difference, for example when the demo goes somewhere else, it's the time of the demo right away.
 
 The line is drawn when Bunnymod XT tells the plugins to draw in the level. That's only in the player's view, because the camera's view calls the game's function directly.
+
+With `bxt_camera_path_show_in_picture`, the plugin draws the same line itself after the camera's view. While a video is recorded, that view is also the picture for the video. So the picture is copied for the video first, and then the line is drawn, and what's in the corner is a second copy. The engine may have changed how it draws by then, so the plugin remembers the matrices and the depth test from the camera's view. That way, walls hide the line there too.
 
 ## Showing what's far away
 

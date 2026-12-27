@@ -7,11 +7,12 @@
 namespace camera
 {
 	bool MenuOpen();
-	bool MenuShowsCameras(); // It's open with that tab.
+	bool MenuShowsCameras(); // It's open with that tab, or the one for their paths.
 	bool MenuBusy(); // The player types something or holds something with the mouse there.
 	int MenuUses(); // How many times the player used the menu, also only with the mouse.
 	void CloseMenu();
 	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL PathMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	// Whether a key with this command closes the menu that is open now.
 	bool ClosesMenu(const std::string& command);

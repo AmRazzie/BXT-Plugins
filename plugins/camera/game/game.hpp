@@ -1,5 +1,8 @@
 #pragma once
 
+#include <functional>
+#include <utility>
+
 #include <bxt_plugin.h>
 #include <hlsdk.hpp>
 
@@ -25,6 +28,8 @@ namespace camera
 		bool PlayingDemo();
 		// While a demo is paused or goes somewhere else.
 		bool video_waits = false;
+		// Draws what the next picture for the video shouldn't have, but the camera's picture on the screen.
+		std::function<void()> only_on_screen;
 		int CountVisible(unsigned char* player_set) override;
 		void GetViewport(int viewport[4]) override;
 		void SetScissor(const int* rectangle) override;
@@ -41,7 +46,7 @@ namespace camera
 		float TraceSolid(const Vec3& from, const Vec3& to);
 		// The matrix from the level to the screen, column by column, of the view that the engine draws now.
 		void GetProjection(float matrix[16]);
-		void EndVideoPicture(const CameraView& view) override { recording.End(view); }
+		void EndVideoPicture(const CameraView& view) override { recording.End(view, std::exchange(only_on_screen, nullptr)); }
 
 		cl_enginefunc_t* Client() const;
 		edict_t* PlayerEdict() const;

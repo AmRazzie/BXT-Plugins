@@ -38,7 +38,7 @@ namespace camera
 			MenuAction action;
 			const char* text;
 			const char* name; // In the variable with the keys, or an empty text if the key is always the same.
-			int key;
+			int key; // Or 0.
 		};
 
 		// The buttons in rows, and the ones without a button at the end.
@@ -60,17 +60,33 @@ namespace camera
 				{ MenuAction::LOAD_ALL, "Load all", "load", 'l' },
 				{ MenuAction::DEFAULTS, "Use defaults", "defaults", 'd' },
 				{ MenuAction::MAKE_DEFAULT, "Make default", "make_default", 'm' },
-				{ MenuAction::PATH, "Path", "path", 'i' },
-				{ MenuAction::PATH_ADD, "New point", "path_add", K_INS },
-				{ MenuAction::PATH_PLAY, "Play path", "path_play", 'g' },
-				{ MenuAction::PATH_REMOVE, "Remove point", "path_remove", 'z' },
 				{ MenuAction::RECORD, "Record video", "record", 'v' },
 				{ MenuAction::PAGE, "Options", "options", 'o' },
 				{ MenuAction::HIDE_HUD, "Hide HUD", "hud", 'u' },
 				{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
 				// These are only keys.
 				{ MenuAction::SCROLL, "Hold it and scroll", "scroll", K_ALT },
-				{ MenuAction::TAB, "Other tab", "tab", K_TAB },
+				{ MenuAction::TAB, "Next tab", "tab", K_TAB },
+			},
+			// The buttons that are also on other tabs have the same names, so they have the same keys.
+			{
+				{ MenuAction::PATH_ADD, "New point", "path_add", K_INS },
+				{ MenuAction::PATH_SET, "Move point", "path_set", K_HOME },
+				{ MenuAction::PATH_REMOVE, "Remove point", "path_remove", 'z' },
+				{ MenuAction::PATH_PLAY, "Play path", "path_play", 'g' },
+				{ MenuAction::CONTROL, "Fly it", "fly", 'f' },
+				{ MenuAction::SWITCH, "Switch view", "view", 'c' },
+				{ MenuAction::NEXT, "Next camera", "next", 'x' },
+				{ MenuAction::PATH_CLEAR, "Remove path", "path_clear", 0 },
+				{ MenuAction::DEMO_PAUSE, "Pause", "demo_pause", K_SPACE },
+				{ MenuAction::DEMO_BACK, "Back", "demo_back", ',' },
+				{ MenuAction::DEMO_FORWARD, "Forward", "demo_forward", '.' },
+				{ MenuAction::SAVE_ALL, "Save all", "save", 's' },
+				{ MenuAction::RECORD, "Record video", "record", 'v' },
+				{ MenuAction::PAGE, "Options", "options", 'o' },
+				{ MenuAction::HIDE_HUD, "Hide HUD", "hud", 'u' },
+				{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
+				{ MenuAction::TAB, "Next tab", "tab", K_TAB },
 			},
 			{
 				{ MenuAction::PLAY, "Play", "", K_ENTER },
@@ -85,7 +101,7 @@ namespace camera
 				{ MenuAction::WHOLE_LEVEL, "Whole level", "whole_level", 'w' },
 				{ MenuAction::PAGE, "Options", "demo_options", 'o' },
 				{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
-				{ MenuAction::TAB, "Other tab", "tab", K_TAB },
+				{ MenuAction::TAB, "Next tab", "tab", K_TAB },
 			},
 		};
 
@@ -97,13 +113,17 @@ namespace camera
 
 		const char* TabName(MenuTab tab)
 		{
-			return tab == MenuTab::CAMERAS ? "Cameras" : "Demos";
+			return tab == MenuTab::CAMERAS ? "Cameras" : tab == MenuTab::PATH ? "Path" : "Demos";
 		}
 
-		MenuTab OtherTab(MenuTab tab)
+		MenuTab NextTab(MenuTab tab)
 		{
-			return tab == MenuTab::CAMERAS ? MenuTab::DEMOS : MenuTab::CAMERAS;
+			return static_cast<MenuTab>((static_cast<int>(tab) + 1) % TAB_COUNT);
 		}
+
+		// In the variable with the keys, for a button that shouldn't have one.
+		const std::string NO_KEY = "NONE";
+		constexpr double HOLD_SECONDS = 0.8;
 
 		const struct { int key; const char* name; } KEY_NAMES[] = {
 			{ K_TAB, "TAB" }, { K_ENTER, "ENTER" }, { K_ESCAPE, "ESCAPE" }, { K_SPACE, "SPACE" },
@@ -202,7 +222,7 @@ namespace camera
 		mouse_x = mouse_y = -1;
 		buttons.clear();
 		rows.clear();
-		left_at[static_cast<int>(MenuTab::CAMERAS)] = {};
+		left_at[static_cast<int>(MenuTab::CAMERAS)] = left_at[static_cast<int>(MenuTab::PATH)] = {};
 		page = MenuPage::KEYS; // So that nothing is remembered from there.
 		ShowPage(MenuPage::MAIN);
 	}
@@ -214,6 +234,7 @@ namespace camera
 		open = false;
 		typing = opened_for_adding = false;
 		changed_key = -1;
+		escape_since = -1;
 		dragged = -1;
 		moving = seeking = false;
 		scrolled = nullptr;
@@ -244,6 +265,7 @@ namespace camera
 		page = MenuPage::KEYS;
 		typing = false;
 		changed_key = -1;
+		escape_since = -1;
 		message.clear();
 		ShowPage(MenuPage::MAIN);
 	}
@@ -263,7 +285,7 @@ namespace camera
 			const auto found = std::find(all.begin(), all.end(), key);
 			return found == all.end() ? MenuAction::NONE : ACTIONS[static_cast<int>(where)][found - all.begin()].action;
 		};
-		const auto camera_action = find(MenuTab::CAMERAS), demo_action = find(MenuTab::DEMOS);
+		const auto camera_action = find(MenuTab::CAMERAS), path_action = find(MenuTab::PATH), demo_action = find(MenuTab::DEMOS);
 		switch (demo_action) {
 		case MenuAction::PREVIOUS_DEMO:
 		case MenuAction::NEXT_DEMO:
@@ -274,12 +296,15 @@ namespace camera
 				return demo_action;
 			break;
 		case MenuAction::RECORD_DEMO:
-			if (!demo && camera_action == MenuAction::NONE)
+			if (!demo && camera_action == MenuAction::NONE && path_action == MenuAction::NONE)
 				return demo_action;
 			break;
 		default:
 			break;
 		}
+		// The others of that tab are also on the one for cameras.
+		if (camera_action == MenuAction::NONE && path_action >= MenuAction::PATH_ADD && path_action <= MenuAction::PATH_CLEAR)
+			return path_action;
 		const bool only_menu = camera_action == MenuAction::CLOSE || camera_action == MenuAction::TAB || camera_action == MenuAction::SCROLL;
 		return only_menu ? MenuAction::NONE : camera_action;
 	}
@@ -302,6 +327,7 @@ namespace camera
 		std::vector<bool> chosen[TAB_COUNT];
 		for (int i = 0; i < TAB_COUNT; ++i)
 			chosen[i].resize(keys[i].size());
+		chosen_keys.clear();
 		std::istringstream stream(actions.Keys());
 		for (std::string word; stream >> word;) {
 			const auto split = word.find('=');
@@ -310,10 +336,11 @@ namespace camera
 			const auto name = word.substr(0, split), key_name = word.substr(split + 1);
 			for (int i = 0; i < TAB_COUNT; ++i)
 				for (size_t action = 0; action < keys[i].size(); ++action)
-					for (int key = 1; key < 256 && ACTIONS[i][action].name == name; ++key)
-						if (KeyName(key) == key_name && !IsFixed(key)) {
+					for (int key = 0; key < 256 && ACTIONS[i][action].name == name; ++key)
+						if ((key ? KeyName(key) : NO_KEY) == key_name && !IsFixed(key)) {
 							keys[i][action] = key;
 							chosen[i][action] = true;
+							chosen_keys[name] = key_name;
 						}
 		}
 		// A button from a newer version doesn't take a key that the player gave to another one.
@@ -339,10 +366,12 @@ namespace camera
 		const int row = changed_key - 1; // After the switch.
 		const auto name = KeyName(key);
 		if (key == K_ESCAPE) {
-			changed_key = -1;
-			message.clear();
+			// Draw() removes the key after some time, and KeyUp() keeps it before that.
+			if (escape_since < 0)
+				escape_since = actions.Time();
 			return;
 		}
+		escape_since = -1;
 		if (name.empty() || IsFixed(key)) {
 			message = name.empty() ? "This key can't be used." : name + " always does the same in the menu. Press another key.";
 			return;
@@ -354,42 +383,87 @@ namespace camera
 				message = name + " is already used in the menu.";
 				return;
 			}
-			if (OpenKeyName(OtherTab(tab)) == name) {
-				message = name + " already opens the menu with the other tab.";
+			const auto other = OpensTab(name);
+			if (!other.empty() && OpenKeyName(tab) != name) {
+				message = name + " already opens the menu with the tab \"" + other + "\".";
 				return;
 			}
 			actions.SetOpenKey(tab, name);
 			message = name + " opens and closes the menu now. What it did before is replaced.";
 			return;
 		}
-		if (OpenKeyName(MenuTab::CAMERAS) == name || OpenKeyName(MenuTab::DEMOS) == name) {
+		if (!OpensTab(name).empty()) {
 			message = name + " already opens and closes the menu.";
 			return;
 		}
 		const auto& changed = ACTIONS[static_cast<int>(tab)][key_rows[row]];
-		const int old = keys[static_cast<int>(tab)][key_rows[row]];
-		std::map<std::string, int> all;
-		// The key for the other tab is the same on both.
-		for (int i = 0; i < TAB_COUNT; ++i) {
-			const bool here = std::any_of(ACTIONS[i].begin(), ACTIONS[i].end(), [&](const ActionInfo& action) {
-				return changed.name == std::string(action.name);
-			});
-			for (size_t action = 0; action < keys[i].size(); ++action) {
-				const auto& info = ACTIONS[i][action];
-				if (changed.name == std::string(info.name))
-					keys[i][action] = key;
-				else if (here && keys[i][action] == key)
-					keys[i][action] = old;
-				if (*info.name && keys[i][action] && keys[i][action] != info.key)
-					all[info.name] = keys[i][action];
-			}
+		const auto without = SetKey(changed.name, keys[static_cast<int>(tab)][key_rows[row]], key);
+		message = "\"" + std::string(changed.text) + "\" is on " + name + " now." + (without.empty() ? "" : " \"" + without + "\" has no key anymore.");
+		Refresh();
+	}
+
+	void Menu::RemoveKey()
+	{
+		const int row = std::exchange(changed_key, -1) - 1;
+		escape_since = -1;
+		if (row >= static_cast<int>(key_rows.size())) {
+			actions.SetOpenKey(tab, "");
+			message = "No key opens this page now. You can still open it with a command, or choose a key here.";
+		} else {
+			const auto& changed = ACTIONS[static_cast<int>(tab)][key_rows[row]];
+			SetKey(changed.name, keys[static_cast<int>(tab)][key_rows[row]], 0);
+			message = "\"" + std::string(changed.text) + "\" has no key now.";
 		}
+		Refresh();
+	}
+
+	std::string Menu::SetKey(const std::string& name, int old, int key)
+	{
+		std::map<std::string, int> moved = { { name, key } };
+		std::string without;
+		// The same button can be on more than one tab, so an action that gets the old key can need the place of another one there.
+		for (bool more = key != 0; more;) {
+			more = false;
+			for (int i = 0; i < TAB_COUNT; ++i)
+				for (size_t action = 0; action < keys[i].size(); ++action) {
+					const auto& info = ACTIONS[i][action];
+					const int has = keys[i][action];
+					const bool taken = std::any_of(ACTIONS[i].begin(), ACTIONS[i].end(), [&](const ActionInfo& other) {
+						const auto found = moved.find(other.name);
+						return found != moved.end() && found->second == has;
+					});
+					if (!*info.name || !has || !taken || moved.count(info.name))
+						continue;
+					moved[info.name] = has == key ? old : key;
+					if (!moved[info.name])
+						without = info.text;
+					more = true;
+				}
+		}
+		auto all = chosen_keys;
+		for (const auto& tab_actions : ACTIONS)
+			for (const auto& info : tab_actions) {
+				const auto found = moved.find(info.name);
+				if (found == moved.end())
+					continue;
+				if (found->second == info.key)
+					all.erase(info.name);
+				else
+					all[info.name] = found->second ? KeyName(found->second) : NO_KEY;
+			}
 		std::string text;
 		for (const auto& action : all)
-			text += (text.empty() ? "" : " ") + action.first + "=" + KeyName(action.second);
+			text += (text.empty() ? "" : " ") + action.first + "=" + action.second;
 		actions.SetKeys(text);
-		message = "\"" + std::string(changed.text) + "\" is on " + name + " now.";
-		Refresh();
+		return without;
+	}
+
+	std::string Menu::OpensTab(const std::string& key)
+	{
+		for (int i = 0; i < TAB_COUNT; ++i)
+			if (!key.empty() && OpenKeyName(static_cast<MenuTab>(i)) == key)
+				return TabName(static_cast<MenuTab>(i));
+		return "";
 	}
 
 	// Commands can also change everything while the menu is open.
@@ -409,7 +483,7 @@ namespace camera
 			const auto add = [&](const std::string& name, const std::string& text) {
 				Setting row;
 				row.name = name;
-				row.text = static_cast<int>(settings.size()) == changed_key ? "Press a key" : text.empty() ? "None" : text;
+				row.text = static_cast<int>(settings.size()) == changed_key ? escape_since < 0 ? "Press a key" : "Keep holding Esc" : text.empty() ? "None" : text;
 				row.slider = false;
 				settings.push_back(row);
 			};
@@ -489,13 +563,10 @@ namespace camera
 			Close();
 			break;
 		case MenuAction::TAB:
-			ShowTab(OtherTab(tab));
+			ShowTab(NextTab(tab));
 			break;
 		case MenuAction::AUTO:
 			ShowPage(page == MenuPage::AUTO ? MenuPage::MAIN : MenuPage::AUTO);
-			break;
-		case MenuAction::PATH:
-			ShowPage(page == MenuPage::PATH ? MenuPage::MAIN : MenuPage::PATH);
 			break;
 		case MenuAction::PAGE:
 			ShowPage(page == MenuPage::MAIN ? MenuPage::OPTIONS : page == MenuPage::OPTIONS ? MenuPage::KEYS : MenuPage::MAIN);
@@ -585,7 +656,7 @@ namespace camera
 		}
 		if (page == MenuPage::KEYS) {
 			changed_key = index;
-			message = "Press the new key, or Esc to keep the old one.";
+			message = "Press the new key. Hold Esc to have no key, or tap it to keep the old one.";
 			Refresh();
 			return;
 		}
@@ -776,7 +847,7 @@ namespace camera
 		case K_ENTER: case K_KP_ENTER: Step(setting, 1); return;
 		case K_PGUP: case K_KP_PGUP: case K_PGDN: case K_KP_PGDN: {
 			const int direction = key == K_PGUP || key == K_KP_PGUP ? -1 : 1;
-			if (tab == MenuTab::CAMERAS)
+			if (tab != MenuTab::DEMOS)
 				SelectCamera(camera + direction);
 			else
 				SelectSetting(setting + direction * setting_list.rows);
@@ -798,12 +869,19 @@ namespace camera
 		}
 		if (action != MenuAction::NONE)
 			Run(action);
-		else if (OpenKeyName(OtherTab(tab)) == KeyName(key) && !KeyName(key).empty())
-			ShowTab(OtherTab(tab));
+		for (int i = 0; i < TAB_COUNT && action == MenuAction::NONE && !KeyName(key).empty(); ++i)
+			if (static_cast<MenuTab>(i) != tab && OpenKeyName(static_cast<MenuTab>(i)) == KeyName(key)) {
+				ShowTab(static_cast<MenuTab>(i));
+				return;
+			}
 	}
 
 	void Menu::KeyUp(int key)
 	{
+		if (key == K_ESCAPE && std::exchange(escape_since, -1) >= 0 && changed_key >= 0) {
+			changed_key = -1;
+			message.clear();
+		}
 		if (key != K_MOUSE1)
 			return;
 		dragged = -1;
@@ -844,20 +922,19 @@ namespace camera
 			if (current)
 				canvas.Fill({ tabs[i].x, tabs[i].y + tabs[i].height - 2, width, 2 }, ACCENT);
 			canvas.Text(tabs[i].x + GAP, area.y + 4, TabName(shown), current ? ACCENT : WHITE);
-			// The key goes to the other one.
-			if (!current)
+			// The key goes to the next one.
+			if (shown == NextTab(tab))
 				canvas.Text(tabs[i].x + width - GAP - canvas.TextWidth(key), area.y + 4, key, GRAY);
 		}
 
-		const std::string name = tab == MenuTab::CAMERAS ? "cameras" : "demos";
+		const std::string name = tab == MenuTab::CAMERAS ? "cameras" : tab == MenuTab::PATH ? "paths" : "demos";
 		const int start = tabs[TAB_COUNT - 1].x + width + 2 * GAP, room = area.x + area.width - start;
 		const auto text = Fit(canvas, page == MenuPage::KEYS ? "Keys for " + name
 			: page == MenuPage::KINDS ? "Kind of the new camera"
 			: page == MenuPage::AUTO ? cameras.empty() ? "Switching to the next camera" : "Switching from \"" + cameras[camera] + "\""
-			: page == MenuPage::PATH && !cameras.empty() ? "Path of \"" + cameras[camera] + "\""
 			: page == MenuPage::OPTIONS ? "Options for " + name
 			: tab == MenuTab::DEMOS ? "Demos in the folder of the game"
-			: cameras.empty() ? "" : "Settings of \"" + cameras[camera] + "\"", room);
+			: cameras.empty() ? "" : (tab == MenuTab::PATH ? "Path of \"" : "Settings of \"") + cameras[camera] + "\"", room);
 		canvas.Text(area.x + area.width - canvas.TextWidth(text), area.y + 4, text, GRAY);
 	}
 
@@ -953,6 +1030,7 @@ namespace camera
 			list.bar = {};
 			DrawWrapped(canvas, list.area.x + GAP, list.area.y + 4, list.area.width - 2 * GAP,
 				ShowsDemos() ? "There are no demos in the folder of the game. \"Record demo\" makes one."
+				: tab == MenuTab::PATH ? "There's no camera on this map yet. The tab \"Cameras\" adds one."
 				: "There's no camera on this map yet. \"New camera\" adds one where you are.", GRAY);
 			return;
 		}
@@ -1009,8 +1087,6 @@ namespace camera
 			if (info.action == MenuAction::PAGE && page != MenuPage::MAIN)
 				text = page == MenuPage::OPTIONS ? "Keys" : TabName(tab);
 			if (page == MenuPage::AUTO && info.action == MenuAction::AUTO)
-				text = "Camera settings";
-			if (page == MenuPage::PATH && info.action == MenuAction::PATH)
 				text = "Camera settings";
 			if (page == MenuPage::KINDS && info.action == MenuAction::ADD)
 				text = "Add this kind";
@@ -1092,6 +1168,8 @@ namespace camera
 	{
 		if (!open)
 			return;
+		if (escape_since >= 0 && changed_key >= 0 && actions.Time() - escape_since >= HOLD_SECONDS)
+			RemoveKey();
 		Refresh();
 		screen_width = canvas.width;
 		screen_height = canvas.height;
@@ -1103,7 +1181,7 @@ namespace camera
 		const int width = std::min(std::max(canvas.width / 2, COLUMNS * (button + 4) + 2 * GAP), canvas.width - 2 * GAP);
 		const int header = row_height + 2 * GAP;
 		const auto footer = [&](MenuTab tab) { return GAP + ButtonRows(tab) * (row_height + 4) + GAP + 2 * line + GAP; };
-		// Both tabs have the same size, so the one with fewer buttons has more room for its list.
+		// All tabs have the same size, so the ones with fewer buttons have more room for their lists.
 		const int camera_rows = Clamp((canvas.height - 2 * GAP - header - footer(MenuTab::CAMERAS)) / row_height, 1, MOST_ROWS);
 		const int height = header + camera_rows * row_height + footer(MenuTab::CAMERAS);
 
@@ -1134,7 +1212,7 @@ namespace camera
 		DrawTabs(canvas, { left, panel.y + GAP, inside, row_height });
 
 		Area list{ left, panel.y + header, inside, buttons_y - GAP - panel.y - header };
-		if (tab == MenuTab::CAMERAS) {
+		if (tab != MenuTab::DEMOS) {
 			const int list_width = inside * 3 / 10;
 			camera_list.rows = list.height / row_height;
 			camera_list.area = { left, list.y, list_width, camera_list.rows * row_height };

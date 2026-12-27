@@ -2988,6 +2988,29 @@ static void TestPath(const std::filesystem::path& file)
 	cvars["bxt_camera_path_show"] = "0";
 	CHECK(draws() == 0);
 	cvars["bxt_camera_path_show"] = "1";
+	// The camera's picture only has it if the player wants that, and a video never.
+	const auto in_picture = [] {
+		fake_drawing.level.clear();
+		DrawFrame();
+		return fake_drawing.level.size();
+	};
+	CHECK(in_picture() == 0);
+	cvars["bxt_camera_path_show_in_picture"] = "1";
+	CHECK(in_picture() == 3 && fake_drawing.level[0].vertices.size() == 2 * 16 * 6);
+	cvars["bxt_camera_hide_hud"] = "1";
+	CHECK(in_picture() == 0);
+	cvars["bxt_camera_hide_hud"] = "0";
+	Command("bxt_camera_record", { "path" });
+	fake_video.steps.clear();
+	CHECK(in_picture() == 3);
+	const auto take = std::find(fake_video.steps.begin(), fake_video.steps.end(), "take");
+	CHECK(std::count(fake_video.steps.begin(), fake_video.steps.end(), "lines") == 1 && take != fake_video.steps.end() && take[1] == "lines");
+	cvars["bxt_camera_path_show_in_picture"] = "0";
+	fake_video.steps.clear();
+	CHECK(in_picture() == 0 && std::count(fake_video.steps.begin(), fake_video.steps.end(), "take") == 1);
+	Command("bxt_camera_record");
+	Command("bxt_camera_path_play");
+	wait(8);
 
 	// The speed, stopping, and starting again at the end.
 	cvars["bxt_camera_path_speed"] = "2";
@@ -3088,24 +3111,27 @@ static void TestPath(const std::filesystem::path& file)
 	set("0");
 	key('q'); // The last key before it would close it.
 	Command("bxt_camera_menu");
-	key('i');
+	key(K_TAB);
 	CHECK(drawn("Path of \"m\"") && drawn("None yet") && drawn("New point after"));
 	key(K_INS);
 	CHECK(drawn("Point 1 is here.") && drawn("Start"));
 	set("100");
 	key(K_INS);
-	CHECK(drawn("Point 2: 3 seconds after point 1.") && drawn("Seconds to point 2"));
-	for (int i = 0; i < 5; ++i)
+	CHECK(drawn("Point 2: 3 seconds after point 1.") && drawn("Seconds to point 2") && drawn("Move point 2"));
+	set("200");
+	key(K_HOME);
+	CHECK(drawn("Point 2 is here now."));
+	set("100");
+	key(K_HOME);
+	for (int i = 0; i < 4; ++i)
 		key(K_DOWNARROW);
 	key(K_RIGHTARROW);
 	CHECK(drawn("Seconds to point 23.1"));
-	for (int i = 0; i < 3; ++i)
+	for (int i = 0; i < 2; ++i)
 		key(K_DOWNARROW);
 	CHECK(drawn("> Point 23.1 seconds after point 1"));
 	for (int i = 0; i < 3; ++i)
 		key(K_UPARROW);
-	key(K_UPARROW);
-	key(K_UPARROW);
 	key(K_UPARROW);
 	key(K_UPARROW);
 	key(K_RIGHTARROW);
@@ -3119,9 +3145,31 @@ static void TestPath(const std::filesystem::path& file)
 	key('g');
 	key('z');
 	CHECK(drawn("Removed point 2.") && !drawn("Point 2"));
-	key('i');
+	key('o');
+	CHECK(drawn("Options for paths") && drawn("Line in the picture"));
+	key(K_DOWNARROW);
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_path_show_in_picture"] == "1");
+	key(K_TAB);
+	key(K_TAB);
 	CHECK(drawn("Settings of \"m\""));
+	Command("bxt_camera_path_menu");
+	DrawFrame();
+	Command("bxt_camera_path_clear");
+	key(K_F1);
+	CHECK(drawn("Path of \"m\"") && drawn("None yet"));
+	Command("bxt_camera_path_menu");
+	fake.drawn.clear();
+	DrawFrame();
+	CHECK(!drawn("Path of"));
+	// It opens with the last tab.
 	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(drawn("Path of \"m\""));
+	key(K_TAB);
+	key(K_TAB);
+	Command("bxt_camera_menu");
+	cvars["bxt_camera_path_show_in_picture"] = "0";
 	RemoveCameras();
 	fake.level = old_level;
 	params.frametime = old_time;
@@ -3457,9 +3505,12 @@ static void TestLists()
 		std::string RemoveKind(int) override { return ""; }
 		bool KeysInGame() override { return false; }
 		void SetKeysInGame(bool) override {}
-		std::string Keys() override { return ""; }
-		void SetKeys(const std::string&) override {}
-		std::string open_keys[2] = { "f8", "f9" };
+		std::string keys;
+		std::string Keys() override { return keys; }
+		void SetKeys(const std::string& new_keys) override { keys = new_keys; }
+		double time = 100;
+		double Time() override { return time; }
+		std::string open_keys[TAB_COUNT] = { "f8", "", "f9" };
 		std::string OpenKey(MenuTab tab) override { return open_keys[static_cast<int>(tab)]; }
 		void SetOpenKey(MenuTab tab, const std::string& key) override { open_keys[static_cast<int>(tab)] = key; }
 		std::string Position() override { return "0 0"; }
@@ -3495,6 +3546,9 @@ static void TestLists()
 	key(K_F1 + 7);
 	CHECK(menu.Tab() == MenuTab::CAMERAS && !shows(0));
 	point(120, 20);
+	key(K_MOUSE1);
+	CHECK(menu.Tab() == MenuTab::PATH && !shows(0));
+	point(230, 20);
 	key(K_MOUSE1);
 	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(8) && !shows(9));
 
@@ -3584,6 +3638,78 @@ static void TestLists()
 	CHECK(actions.selected == 0);
 	key(K_PGDN);
 	CHECK(actions.selected == 1);
+
+	// Holding Esc removes a key, and a short press keeps it.
+	const auto has = [&](const char* text) { return canvas.drawn.find(text) != std::string::npos; };
+	menu.Close();
+	menu.Open();
+	key('o');
+	key('o');
+	key(K_DOWNARROW);
+	key(K_ENTER);
+	CHECK(has("Press a key") && has("Hold Esc"));
+	key(K_ESCAPE);
+	CHECK(menu.IsOpen() && actions.keys.empty() && !has("Press a key"));
+	key(K_ENTER);
+	menu.KeyDown(K_ESCAPE, false);
+	actions.time += 0.5;
+	// The system repeats the key.
+	menu.KeyDown(K_ESCAPE, false);
+	draw();
+	CHECK(has("Keep holding Esc") && actions.keys.empty());
+	actions.time += 0.4;
+	draw();
+	menu.KeyUp(K_ESCAPE);
+	CHECK(menu.IsOpen() && actions.keys == "add=NONE" && has("\"New camera\" has no key now.") && has("None"));
+	key('n');
+	CHECK(!has("Kind of the new camera"));
+	// Another button's key, which has none after that.
+	key(K_ENTER);
+	key('f');
+	CHECK(actions.keys == "add=F fly=NONE" && has("\"Fly it\" has no key anymore."));
+	// The same button on another tab has none either.
+	key(K_TAB);
+	CHECK(menu.Tab() == MenuTab::PATH && menu.GameAction('f', false) == MenuAction::ADD && menu.GameAction('n', false) == MenuAction::NONE);
+	CHECK(menu.GameAction(K_INS, false) == MenuAction::PATH_ADD && menu.GameAction('g', false) == MenuAction::PATH_PLAY
+		&& menu.GameAction('q', true) == MenuAction::PREVIOUS_DEMO && menu.GameAction(K_TAB, false) == MenuAction::NONE);
+	// Taking the key of a button that's also on another tab. The one that has the old key there gets the new one.
+	actions.keys = "play_folder=Y";
+	key('o');
+	key('o');
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_DOWNARROW);
+	key(K_ENTER);
+	key('v');
+	CHECK(actions.keys == "path_play=V play_folder=Y record=G" && !has("no key"));
+	key(K_ENTER);
+	key('g');
+	CHECK(actions.keys == "play_folder=Y");
+	actions.keys.clear();
+	key(K_ENTER);
+	key(K_SPACE);
+	CHECK(actions.keys == "demo_pause=G path_play=SPACE play_folder=SPACE");
+	actions.keys.clear();
+	// The key that opens the tab.
+	key(K_UPARROW);
+	for (int i = 0; i < 40; ++i)
+		key(K_DOWNARROW);
+	key(K_UPARROW);
+	key(K_ENTER);
+	key(K_F1 + 8);
+	CHECK(has("F9 already opens the menu with the tab \"Demos\".") && actions.open_keys[1].empty());
+	key(K_ENTER);
+	key(K_F1 + 6);
+	CHECK(actions.open_keys[1] == "F7" && has("Open this page"));
+	key(K_ENTER);
+	menu.KeyDown(K_ESCAPE, false);
+	actions.time += 1;
+	draw();
+	menu.KeyUp(K_ESCAPE);
+	CHECK(actions.open_keys[1].empty() && has("No key opens this page now.") && menu.IsOpen());
+	key(K_ESCAPE);
+	CHECK(!menu.IsOpen());
 }
 
 static void TestMenu()
@@ -3794,6 +3920,9 @@ static void TestMenu()
 	CHECK(cvars["bxt_camera_menu_keys"] == "record_demo=TAB tab=B");
 	key('b');
 	draw();
+	CHECK(drawn("Path of"));
+	key('b');
+	draw();
 	CHECK(drawn("Demos in the folder of the game"));
 	key('b');
 	cvars["bxt_camera_menu_keys"] = "";
@@ -3937,20 +4066,20 @@ static void TestMenu()
 	Command("bxt_camera_menu");
 	draw();
 	point(-1000, -1000);
-	point(300, 45);
+	point(500, 45);
 	key(K_MOUSE1, 1);
 	point(-10, -6);
 	key(K_MOUSE1, 0);
 	point(100, 100);
 	draw();
-	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.417");
+	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.500");
 	key(K_ESCAPE);
 	Command("bxt_camera_menu");
 	draw();
 	point(-1000, -1000);
 	point(100, 5);
 	key(K_MOUSE1);
-	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.417");
+	CHECK(cvars["bxt_camera_menu_position"] == "0.500 0.500");
 	key('o');
 	key(K_UPARROW);
 	for (int i = 0; i < 40; ++i)
@@ -4085,9 +4214,10 @@ static void TestMenu()
 	draw();
 	CHECK(drawn("- runs/"));
 	key(K_LEFTARROW);
-	// The page stays the same while the other tab is open.
+	// The page stays the same while another tab is open.
 	key(K_DOWNARROW);
 	key(K_DOWNARROW);
+	key(K_TAB);
 	key(K_TAB);
 	key(K_TAB);
 	fake.ran.clear();

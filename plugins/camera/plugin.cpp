@@ -162,6 +162,7 @@ namespace camera
 		{
 			std::vector<Command> all = {
 				{ "bxt_camera_menu", MenuCommand },
+				{ "bxt_camera_path_menu", PathMenuCommand },
 				{ "bxt_camera_demo_menu", DemoMenuCommand },
 				{ "bxt_camera_hud", HudCommand },
 				{ "bxt_camera_record", RecordCommand },
@@ -199,6 +200,7 @@ namespace camera
 				&& cvar(cvars.path_speed, "bxt_camera_path_speed", "1")
 				&& cvar(cvars.path_seconds, "bxt_camera_path_seconds", "3")
 				&& cvar(cvars.path_show, "bxt_camera_path_show", "1")
+				&& cvar(cvars.path_show_in_picture, "bxt_camera_path_show_in_picture", "0")
 				&& cvar(cvars.follow_distance, "bxt_camera_follow_distance", "150")
 				&& cvar(cvars.follow_height, "bxt_camera_follow_height", "40")
 				&& cvar(cvars.follow_smooth, "bxt_camera_follow_smooth", "0.2")

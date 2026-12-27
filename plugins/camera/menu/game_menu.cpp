@@ -18,7 +18,7 @@ namespace camera
 	namespace
 	{
 		// For each tab.
-		const char* const OPEN_COMMANDS[TAB_COUNT] = { "bxt_camera_menu", "bxt_camera_demo_menu" };
+		const char* const OPEN_COMMANDS[TAB_COUNT] = { "bxt_camera_menu", "bxt_camera_path_menu", "bxt_camera_demo_menu" };
 		int opened_with = 0; // The key that opened the menu.
 		std::string new_open_keys[TAB_COUNT]; // Chosen in the menu for that.
 
@@ -190,7 +190,14 @@ namespace camera
 					api->run(plugin, ("unbind \"" + old + "\"").c_str());
 				opened_with = 0;
 				new_open_keys[static_cast<int>(tab)] = key;
+				if (key.empty())
+					return;
 				api->run(plugin, ("bind \"" + key + "\" \"" + OPEN_COMMANDS[static_cast<int>(tab)] + "\"").c_str());
+			}
+
+			double Time() override
+			{
+				return Now();
 			}
 
 			size_t LongestName() override
@@ -201,19 +208,18 @@ namespace camera
 		private:
 			static MenuPart& Part(MenuTab tab)
 			{
-				return tab == MenuTab::DEMOS ? DemoPart() : CameraPart();
+				return tab == MenuTab::DEMOS ? DemoPart() : tab == MenuTab::PATH ? PathPart() : CameraPart();
 			}
 
 			static MenuPart& Part(MenuAction action)
 			{
-				return Part(action >= MenuAction::PLAY ? MenuTab::DEMOS : MenuTab::CAMERAS);
+				return Part(action >= MenuAction::PLAY ? MenuTab::DEMOS : action >= MenuAction::PATH_ADD ? MenuTab::PATH : MenuTab::CAMERAS);
 			}
 
 			static std::vector<Row> Rows(MenuTab tab, MenuPage page)
 			{
 				return page == MenuPage::OPTIONS ? Part(tab).Options() : page == MenuPage::KINDS ? Part(tab).Kinds()
-					: page == MenuPage::AUTO ? Part(tab).Auto()
-					: page == MenuPage::PATH ? Part(tab).Path() : Part(tab).Main();
+					: page == MenuPage::AUTO ? Part(tab).Auto() : Part(tab).Main();
 			}
 		};
 
@@ -300,7 +306,7 @@ namespace camera
 
 	bool MenuShowsCameras()
 	{
-		return menu.IsOpen() && menu.Tab() == MenuTab::CAMERAS;
+		return menu.IsOpen() && menu.Tab() != MenuTab::DEMOS;
 	}
 
 	bool MenuBusy()
@@ -400,9 +406,9 @@ namespace camera
 			const auto opens = [name = KeyName(key)](MenuTab tab) {
 				return !name.empty() && (name == new_open_keys[static_cast<int>(tab)] || SameName(name, menu_actions.OpenKey(tab)));
 			};
-			// The key for the other tab shows it first.
-			const bool demos = opens(MenuTab::DEMOS);
-			Give(key, opens(MenuTab::CAMERAS) || (demos ? menu.Tab() == MenuTab::DEMOS : key == opened_with));
+			// The key for another tab shows it first.
+			const bool other = opens(MenuTab::PATH) || opens(MenuTab::DEMOS);
+			Give(key, opens(MenuTab::CAMERAS) || (other ? opens(menu.Tab()) : key == opened_with));
 			return true;
 		}
 	}
@@ -467,10 +473,10 @@ namespace camera
 
 			void RunInGame(MenuAction action)
 			{
-				const bool needs_menu = action == MenuAction::ADD || action == MenuAction::AUTO || action == MenuAction::PATH || action == MenuAction::RENAME || action == MenuAction::PAGE;
+				const bool needs_menu = action == MenuAction::ADD || action == MenuAction::AUTO || action == MenuAction::RENAME || action == MenuAction::PAGE;
 				std::string text;
-				if (action != MenuAction::PAGE && action != MenuAction::AUTO && action != MenuAction::PATH && !menu_actions.Enabled(action)) {
-					text = "There's no camera on this map.";
+				if (action != MenuAction::PAGE && action != MenuAction::AUTO && !menu_actions.Enabled(action)) {
+					text = Selected() ? "The path of this camera needs more points for that." : "There's no camera on this map.";
 				} else if (needs_menu) {
 					if (OpenMenu())
 						menu.OpenFor(action);
@@ -506,8 +512,7 @@ namespace camera
 
 	bool ClosesMenu(const std::string& command)
 	{
-		return command == OPEN_COMMANDS[static_cast<int>(MenuTab::CAMERAS)]
-			|| (command == OPEN_COMMANDS[static_cast<int>(MenuTab::DEMOS)] && menu.Tab() == MenuTab::DEMOS);
+		return command == OPEN_COMMANDS[static_cast<int>(MenuTab::CAMERAS)] || command == OPEN_COMMANDS[static_cast<int>(menu.Tab())];
 	}
 
 	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*)
@@ -518,14 +523,25 @@ namespace camera
 			OpenMenu();
 	}
 
+	namespace
+	{
+		void OpenTab(MenuTab tab)
+		{
+			if (menu.IsOpen() && menu.Tab() == tab)
+				menu.Close();
+			else if (menu.IsOpen() || OpenMenu())
+				menu.ShowTab(tab);
+		}
+	}
+
+	void BXT_CALL PathMenuCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		OpenTab(MenuTab::PATH);
+	}
+
 	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*)
 	{
-		if (menu.IsOpen() && menu.Tab() == MenuTab::DEMOS) {
-			menu.Close();
-			return;
-		}
-		if (menu.IsOpen() || OpenMenu())
-			menu.ShowTab(MenuTab::DEMOS);
+		OpenTab(MenuTab::DEMOS);
 	}
 
 	void DrawMenu(const bxt_screen& screen, const Area& picture)

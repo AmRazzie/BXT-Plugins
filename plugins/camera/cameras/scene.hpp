@@ -183,14 +183,17 @@ namespace camera
 		bool Moves(const PlacedCamera& camera);
 		bool Ended(const PlacedCamera& camera);
 		std::string PointText(const Path& path, size_t number); // When the camera is there.
-		// The line in the level, only for the player's view.
+		// The line in the level, for the player's view.
 		void Draw();
+		// The same for the camera's view, if the player wants that. A video never has it.
+		void DrawInPicture(bool video);
 
 		void BXT_CALL AddCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		void BXT_CALL SetCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		void BXT_CALL TimeCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		void BXT_CALL GoCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		void BXT_CALL RemoveCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+		void BXT_CALL ClearCommand(bxt_plugin*, int, const char* const*, void*);
 		void BXT_CALL PlayCommand(bxt_plugin*, int, const char* const*, void*);
 		void BXT_CALL StopCommand(bxt_plugin*, int, const char* const*, void*);
 		std::vector<Command> Commands();

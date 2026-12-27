@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -19,8 +20,9 @@ namespace camera
 		// pictures from Fetch(), and can be smaller than the window.
 		bool SavePlayer(const int window[4], const int size[2]);
 		// Copies the camera's view, puts the player's view back and starts reading the picture from the graphics card. The
-		// count is what the picture gets from Fetch().
-		bool TakePicture(int count);
+		// count is what the picture gets from Fetch(). If there's an only_on_screen, it draws more into the view, which is in
+		// DrawPicture() but not in Fetch().
+		bool TakePicture(int count, const std::function<void()>& only_on_screen);
 		// Draws the last picture with a black border. Does nothing if there isn't one.
 		void DrawPicture(const int rectangle[4], int border);
 
@@ -42,6 +44,7 @@ namespace camera
 		bool Prepare(int new_width, int new_height, const int new_size[2]);
 		bool MakeImage(Image& image, int image_width, int image_height);
 		void CopyTo(const Image& image);
+		void CopyForScreen(const std::function<void()>& draw);
 		void Draw(const Image& image, const int rectangle[4], int filter, int border);
 		bool Fail(const std::string& text);
 
@@ -51,7 +54,8 @@ namespace camera
 		int size[2] = {};
 		Image player, picture;
 		Image small_picture; // Only if the size isn't the window's.
-		bool has_picture = false;
+		Image screen_picture; // Only if something was drawn into the view after the picture.
+		bool has_picture = false, has_screen_picture = false;
 		unsigned buffers[BUFFERS] = {};
 		int counts[BUFFERS] = {};
 		int next = 0, waiting = 0;

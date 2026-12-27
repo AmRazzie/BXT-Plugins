@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -54,18 +55,18 @@ namespace camera
 		std::vector<Level> levels;
 	};
 
-	enum class MenuTab { CAMERAS, DEMOS };
-	constexpr int TAB_COUNT = 2;
+	enum class MenuTab { CAMERAS, PATH, DEMOS };
+	constexpr int TAB_COUNT = 3;
 	enum class MenuPage { MAIN, OPTIONS, KEYS,
 		KINDS, // What kind of camera to add.
-		AUTO, // When the next camera gets selected.
-		PATH }; // The points of its path.
+		AUTO }; // When the next camera gets selected.
 	enum class MenuAction { NONE, TAB, PAGE, CLOSE,
 		// For cameras.
 		ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT, AUTO, MOMENT,
 		AUTO_DEFAULTS, AUTO_MAKE_DEFAULT, // The same buttons as above on the page for switching.
-		PATH, PATH_ADD, PATH_PLAY, PATH_REMOVE,
 		SCROLL, // For its key, which the player holds in the game while they turn the mouse wheel.
+		// For the path of a camera.
+		PATH_ADD, PATH_SET, PATH_REMOVE, PATH_PLAY, PATH_CLEAR,
 		// For demos.
 		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO, WHOLE_LEVEL };
 
@@ -106,10 +107,13 @@ namespace camera
 		virtual void SetKeysInGame(bool on) = 0;
 		// The key that opens the menu with this tab, or an empty text.
 		virtual std::string OpenKey(MenuTab tab) = 0;
+		// An empty text removes it.
 		virtual void SetOpenKey(MenuTab tab, const std::string& key) = 0;
 		// Where the player moved the menu: two numbers from 0 to 1, or an empty text.
 		virtual std::string Position() = 0;
 		virtual void SetPosition(const std::string& position) = 0;
+		// In real seconds.
+		virtual double Time() = 0;
 	};
 
 	// The name of a key in the console, or an empty text if it can't be bound.
@@ -172,6 +176,11 @@ namespace camera
 		void Refresh();
 		void ReadKeys();
 		void ChangeKey(int key);
+		void RemoveKey();
+		// Actions that have this key get the old one. Returns the button that has no key after that, if there is one.
+		std::string SetKey(const std::string& name, int old, int key);
+		// The tab that already opens with this key, or an empty text.
+		std::string OpensTab(const std::string& key);
 		std::string OpenKeyName(MenuTab tab);
 		void ShowPage(MenuPage page);
 		// The one with the demos doesn't have values, and clicks start or open something.
@@ -213,9 +222,11 @@ namespace camera
 		List camera_list, setting_list;
 		bool show_setting = false; // The list has to scroll to the selected one.
 		struct { int setting = 0, first = 0; } left_at[TAB_COUNT]; // On the main pages.
-		std::vector<int> keys[TAB_COUNT]; // For each action.
+		std::vector<int> keys[TAB_COUNT]; // For each action, or 0.
+		std::map<std::string, std::string> chosen_keys; // The ones that the player changed.
 		std::vector<int> key_rows; // The actions on the page with the keys.
 		int changed_key = -1; // The row of the key that gets chosen now.
+		double escape_since = -1; // The player holds Esc to remove that key.
 		int dragged = -1; // The setting whose slider moves with the pointer.
 		std::string typed, message;
 		bool moved = false; // The player chose where the menu is, as a part of the room on the screen.

@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "demo.hpp"
+#include "level_draw.hpp"
 #include "times.hpp"
 
 namespace camera
@@ -380,53 +381,75 @@ namespace camera
 			};
 		}
 
+		namespace
+		{
+			// The path of the selected camera, or nothing if there's none.
+			std::vector<LevelLines> Lines()
+			{
+				const auto placed = Enabled(cvars.hide_hud) ? nullptr : Selected();
+				if (!placed || placed->path.points.empty() || IsBehind(*placed))
+					return {};
+				const auto& path = placed->path;
+				std::vector<float> line, marks, current;
+				const auto add = [](std::vector<float>& to, const Vec3& a, const Vec3& b) {
+					to.insert(to.end(), { a.x, a.y, a.z, b.x, b.y, b.z });
+				};
+				constexpr int PARTS = 16;
+				const bool round = Repeats(*placed);
+				for (size_t i = 0; i + 1 < path.points.size(); ++i) {
+					const double start = path.points[i].time, part = (path.points[i + 1].time - start) / PARTS;
+					auto from = path.points[i].place.origin;
+					for (int j = 1; j <= PARTS; ++j) {
+						const auto to = j == PARTS ? path.points[i + 1].place.origin : path.At(start + part * j, round).place.origin;
+						add(line, from, to);
+						from = to;
+					}
+				}
+				// A small cross at every point, with a line to where the camera looks there.
+				for (size_t i = 0; i < path.points.size(); ++i) {
+					constexpr float SIZE = 4, LOOK = 24;
+					const auto& at = path.points[i].place;
+					auto& to = i == path.current ? current : marks;
+					const auto& origin = at.origin;
+					add(to, { origin.x - SIZE, origin.y, origin.z }, { origin.x + SIZE, origin.y, origin.z });
+					add(to, { origin.x, origin.y - SIZE, origin.z }, { origin.x, origin.y + SIZE, origin.z });
+					add(to, { origin.x, origin.y, origin.z - SIZE }, { origin.x, origin.y, origin.z + SIZE });
+					const float angles[] = { at.angles.x, at.angles.y, 0 };
+					float forward[3], right[3], up[3];
+					AngleVectors(angles, forward, right, up);
+					add(to, origin, { origin.x + forward[0] * LOOK, origin.y + forward[1] * LOOK, origin.z + forward[2] * LOOK });
+				}
+				return { { line, { 1, 0.69f, 0.1f, 1 }, 2 }, { marks, { 1, 1, 1, 1 }, 2 }, { current, { 0.2f, 1, 0.3f, 1 }, 3 } };
+			}
+		}
+
 		void Draw()
 		{
-			const auto placed = Enabled(cvars.path_show) && !Enabled(cvars.hide_hud) ? Selected() : nullptr;
-			if (!placed || placed->path.points.empty() || IsBehind(*placed))
+			const auto all = Enabled(cvars.path_show) ? Lines() : std::vector<LevelLines>();
+			if (all.empty())
 				return;
-			const auto& path = placed->path;
-			std::vector<float> line, marks, current;
-			const auto add = [](std::vector<float>& to, const Vec3& a, const Vec3& b) {
-				to.insert(to.end(), { a.x, a.y, a.z, b.x, b.y, b.z });
-			};
-			constexpr int PARTS = 16;
-			const bool round = Repeats(*placed);
-			for (size_t i = 0; i + 1 < path.points.size(); ++i) {
-				const double start = path.points[i].time, part = (path.points[i + 1].time - start) / PARTS;
-				auto from = path.points[i].place.origin;
-				for (int j = 1; j <= PARTS; ++j) {
-					const auto to = j == PARTS ? path.points[i + 1].place.origin : path.At(start + part * j, round).place.origin;
-					add(line, from, to);
-					from = to;
-				}
-			}
-			// A small cross at every point, with a line to where the camera looks there.
-			for (size_t i = 0; i < path.points.size(); ++i) {
-				constexpr float SIZE = 4, LOOK = 24;
-				const auto& at = path.points[i].place;
-				auto& to = i == path.current ? current : marks;
-				const auto& origin = at.origin;
-				add(to, { origin.x - SIZE, origin.y, origin.z }, { origin.x + SIZE, origin.y, origin.z });
-				add(to, { origin.x, origin.y - SIZE, origin.z }, { origin.x, origin.y + SIZE, origin.z });
-				add(to, { origin.x, origin.y, origin.z - SIZE }, { origin.x, origin.y, origin.z + SIZE });
-				const float angles[] = { at.angles.x, at.angles.y, 0 };
-				float forward[3], right[3], up[3];
-				AngleVectors(angles, forward, right, up);
-				add(to, origin, { origin.x + forward[0] * LOOK, origin.y + forward[1] * LOOK, origin.z + forward[2] * LOOK });
-			}
-			const auto draw = [](const std::vector<float>& vertices, const Color& color, float width) {
-				if (vertices.empty())
-					return;
-				api->draw_color(plugin, &color.r);
-				api->draw_line_width(plugin, width);
-				api->draw_vertices(plugin, BXT_LINES, vertices.data(), vertices.size() / 3);
-			};
 			api->draw_mode(plugin, BXT_RENDER_COLOR);
-			draw(line, { 1, 0.69f, 0.1f, 1 }, 2);
-			draw(marks, { 1, 1, 1, 1 }, 2);
-			draw(current, { 0.2f, 1, 0.3f, 1 }, 3);
+			for (const auto& lines : all) {
+				if (lines.vertices.empty())
+					continue;
+				api->draw_color(plugin, &lines.color.r);
+				api->draw_line_width(plugin, lines.width);
+				api->draw_vertices(plugin, BXT_LINES, lines.vertices.data(), lines.vertices.size() / 3);
+			}
 			api->draw_line_width(plugin, 1);
+		}
+
+		void DrawInPicture(bool video)
+		{
+			game->only_on_screen = nullptr;
+			const auto lines = Enabled(cvars.path_show_in_picture) ? Lines() : std::vector<LevelLines>();
+			if (lines.empty())
+				return;
+			const auto view = GetLevelView();
+			if (video)
+				game->only_on_screen = [lines, view] { DrawInLevel(lines, view); };
+			else
+				DrawInLevel(lines, view);
 		}
 	}
 }
