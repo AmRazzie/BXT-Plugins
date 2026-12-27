@@ -17,7 +17,7 @@ Plugins for [BunnymodXT-Plugin](https://github.com/AmRazzie/BunnymodXT-Plugin/tr
 ## Installing
 
 1. Copy the plugin's folder to `bxt_plugins` next to `BunnymodXT-Plugin.dll`. For DLL plugins you need the compiled folder, not the one with the code.
-2. Run `bxt_plugins_enable 1` in the console.
+2. Run `bxt_plugins_enable 1` in the console, and then `bxt_plugins_load <name>`, with the name of the plugin's folder. You only need to do this once for each plugin.
 
 The compiled plugins are under Artifacts in the latest run on the [Actions](https://github.com/AmRazzie/BXT-Plugins/actions) page, each as its own download. The commands for managing plugins are in the [plugin system's guide](https://github.com/AmRazzie/BunnymodXT-Plugin/blob/plugin-system/plugins/README.md#using-plugins).
 
