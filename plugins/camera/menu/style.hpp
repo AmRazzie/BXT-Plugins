@@ -14,8 +14,8 @@ namespace camera
 	inline const Color BUTTON{ 1, 1, 1, 0.08f };
 	inline const Color HOVER{ 1, 0.63f, 0, 0.35f };
 	inline const Color SELECTED{ 1, 0.63f, 0, 0.22f };
-	// For rows below headers. Those already have some orange, so the other color is enough for them.
-	inline const Color SELECTED_IN_BOX{ 1, 0.63f, 0, 0.42f };
+	// In a list with headers. It has to look different from the headers themselves.
+	inline const Color SELECTED_IN_BOX{ 1, 0.63f, 0, 0.14f };
 	inline const Color ACCENT{ 1, 0.69f, 0.1f };
 	inline const Color WHITE{ 0.95f, 0.95f, 0.95f };
 	inline const Color GRAY{ 0.62f, 0.62f, 0.62f };
