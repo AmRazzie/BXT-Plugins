@@ -105,6 +105,11 @@ namespace camera
 				static std::string sorted;
 				const double now = Now();
 				const auto order = camera::Text(cvars.demo_sort);
+				// The player can have added some in the meantime.
+				static bool was_in_front = true;
+				const bool in_front = GameInFront();
+				if (!std::exchange(was_in_front, in_front) && in_front)
+					last_read = -100;
 				if (now - last_read > CLOSED_SECONDS || recorded != demo::Recording()) {
 					demos = FindDemos(demo::GameFolder());
 					sorted.clear();
@@ -170,6 +175,7 @@ namespace camera
 				case MenuAction::PLAY_FOLDER: return playing.count > 0;
 				case MenuAction::PREVIOUS_DEMO: return playing.count > 0 && playing.at > 1;
 				case MenuAction::NEXT_DEMO: return playing.at < playing.count;
+				case MenuAction::OPEN_FOLDER: return true;
 				case MenuAction::RECORD_DEMO: return !game->PlayingDemo();
 				default: return game->PlayingDemo();
 				}
@@ -204,6 +210,11 @@ namespace camera
 			{
 				switch (action) {
 				case MenuAction::RECORD_DEMO: return RunCommand(demo::RecordCommand);
+				case MenuAction::OPEN_FOLDER: {
+					const auto folder = demo::GameFolder();
+					const auto problem = OpenFolder(folder);
+					return problem.empty() ? "Opened the folder \"" + folder.u8string() + "\"." : problem;
+				}
 				// One click too many when it starts shouldn't stop it.
 				case MenuAction::PLAY_FOLDER: return Sure("stop") ? RunCommand(demo::FolderCommand) : "Click again to stop the folder after this demo.";
 				case MenuAction::PREVIOUS_DEMO: return RunCommand(demo::PreviousCommand);

@@ -2361,6 +2361,7 @@ namespace camera
 		case MenuAction::DEMO_PAUSE: symbol = on ? Symbol::PLAY : Symbol::PAUSE; break;
 		case MenuAction::DEMO_SLOWER: symbol = Symbol::MINUS; break;
 		case MenuAction::DEMO_FASTER: symbol = Symbol::PLUS; break;
+		case MenuAction::OPEN_FOLDER: symbol = Symbol::FOLDER; break;
 		case MenuAction::PLAY_FOLDER: symbol = Symbol::LIST; break;
 		case MenuAction::RECORD_DEMO: symbol = on ? Symbol::STOP : Symbol::RECORD; break;
 		default: break;
@@ -2379,13 +2380,14 @@ namespace camera
 
 	int Menu::SymbolsWidth() const
 	{
-		return 4 * (row_height * 3 / 2 + 4) + 2 * row_height;
+		const int width = row_height * 3 / 2;
+		return std::max(MovingWidth(), SpeedWidth() + GAP + 3 * width + 2 * 4);
 	}
 
 	int Menu::DrawSymbols(Canvas& canvas, const Area& area, bool two_rows, std::vector<Button>& drawn)
 	{
 		const int width = row_height * 3 / 2, high = SymbolsHeight(), low = (high - row_height) / 2;
-		int x = two_rows ? area.x + (area.width - SymbolsWidth()) / 2 : area.x;
+		int x = two_rows ? area.x + (area.width - MovingWidth()) / 2 : area.x;
 		const auto play = actions.Enabled(MenuAction::DEMO_PAUSE) ? MenuAction::DEMO_PAUSE : MenuAction::PLAY;
 		for (const auto action : { MenuAction::PREVIOUS_DEMO, MenuAction::DEMO_BACK, play, MenuAction::DEMO_FORWARD, MenuAction::NEXT_DEMO }) {
 			const bool big = action == play;
@@ -2394,7 +2396,7 @@ namespace camera
 			x += place.width + 4;
 		}
 		// The speed, then the others.
-		const int others = 4 * row_height + 2 * 4 + GAP + 2 * width + 4;
+		const int others = SpeedWidth() + GAP + 3 * width + 2 * 4;
 		x = two_rows ? area.x + (area.width - others) / 2 : area.x + area.width - others;
 		const int y = two_rows ? area.y + high + 4 : area.y + low;
 		for (const auto action : { MenuAction::DEMO_SLOWER, MenuAction::DEMO_SPEED, MenuAction::DEMO_FASTER }) {
@@ -2402,7 +2404,7 @@ namespace camera
 			DrawSymbolButton(canvas, action, { x, y, speed_width, row_height }, drawn);
 			x += speed_width + (action == MenuAction::DEMO_FASTER ? GAP : 4);
 		}
-		for (const auto action : { MenuAction::PLAY_FOLDER, MenuAction::RECORD_DEMO }) {
+		for (const auto action : { MenuAction::PLAY_FOLDER, MenuAction::OPEN_FOLDER, MenuAction::RECORD_DEMO }) {
 			DrawSymbolButton(canvas, action, { x, y, width, row_height }, drawn);
 			x += width + 4;
 		}

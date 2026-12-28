@@ -101,7 +101,7 @@ namespace camera
 		// For the path of a camera.
 		PATH_ADD, PATH_SET, PATH_REMOVE, PATH_PLAY, PATH_CLEAR,
 		// For demos.
-		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, DEMO_SLOWER, DEMO_SPEED, DEMO_FASTER, RECORD_DEMO,
+		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, DEMO_SLOWER, DEMO_SPEED, DEMO_FASTER, OPEN_FOLDER, RECORD_DEMO,
 		RENAME_DEMO, DELETE_DEMO, // Only in the dropdown menu.
 		HIDE_OWN }; // For the pin of a menu that the player made.
 
@@ -491,7 +491,9 @@ namespace camera
 		void DrawSymbolButton(Canvas& canvas, MenuAction action, const Area& area, std::vector<Button>& drawn);
 		// The buttons for demos with their symbols, in one row or in two. Returns the height.
 		int DrawSymbols(Canvas& canvas, const Area& area, bool two_rows, std::vector<Button>& drawn);
-		int SymbolsWidth() const;
+		int SymbolsWidth() const; // Of the wider row.
+		int MovingWidth() const { return 4 * (row_height * 3 / 2 + 4) + 2 * row_height; }
+		int SpeedWidth() const { return 4 * row_height + 2 * 4; }
 		int SymbolsHeight() const { return row_height + 8; }
 		void DrawDemos(Canvas& canvas, const Piece& piece, Area inside);
 		void DrawHelp(Canvas& canvas);

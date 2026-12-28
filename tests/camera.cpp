@@ -4149,8 +4149,9 @@ static void TestLists()
 	};
 	CHECK(symbol(40, symbols) == MenuAction::PREVIOUS_DEMO && symbol(80, symbols) == MenuAction::DEMO_BACK && symbol(132, symbols) == MenuAction::DEMO_PAUSE
 		&& symbol(180, symbols) == MenuAction::DEMO_FORWARD && symbol(220, symbols) == MenuAction::NEXT_DEMO);
-	CHECK(symbol(50, symbols + 32) == MenuAction::DEMO_SLOWER && symbol(90, symbols + 32) == MenuAction::DEMO_SPEED && symbol(130, symbols + 32) == MenuAction::DEMO_FASTER);
-	CHECK(symbol(168, symbols + 32) == MenuAction::PLAY_FOLDER && symbol(208, symbols + 32) == MenuAction::RECORD_DEMO);
+	CHECK(symbol(30, symbols + 32) == MenuAction::DEMO_SLOWER && symbol(70, symbols + 32) == MenuAction::DEMO_SPEED && symbol(110, symbols + 32) == MenuAction::DEMO_FASTER);
+	CHECK(symbol(148, symbols + 32) == MenuAction::PLAY_FOLDER && symbol(188, symbols + 32) == MenuAction::OPEN_FOLDER
+		&& symbol(228, symbols + 32) == MenuAction::RECORD_DEMO);
 	// Without a demo, the one in the middle plays the selected one.
 	actions.disabled = { MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK };
 	draw();

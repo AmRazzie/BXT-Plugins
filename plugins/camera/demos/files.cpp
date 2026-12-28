@@ -41,6 +41,33 @@ namespace camera
 		return error ? "This demo can't be renamed now. Something else may use it." : "";
 	}
 
+	std::string OpenFolder(const std::filesystem::path& folder)
+	{
+		std::error_code error;
+		const auto path = std::filesystem::absolute(folder, error);
+		if (error || !std::filesystem::is_directory(path, error))
+			return "The folder isn't there.";
+#ifdef _WIN32
+		auto text = path.wstring();
+		std::replace(text.begin(), text.end(), L'/', L'\\');
+		// More than 32 means that it worked.
+		if (reinterpret_cast<intptr_t>(ShellExecuteW(nullptr, L"open", text.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+			return "Windows couldn't open the folder " + path.u8string() + ".";
+#endif
+		return "";
+	}
+
+	bool GameInFront()
+	{
+#ifdef _WIN32
+		DWORD process = 0;
+		GetWindowThreadProcessId(GetForegroundWindow(), &process);
+		return process == GetCurrentProcessId();
+#else
+		return true;
+#endif
+	}
+
 	std::string DeleteDemoFile(const std::filesystem::path& folder, const std::string& demo)
 	{
 		std::error_code error;

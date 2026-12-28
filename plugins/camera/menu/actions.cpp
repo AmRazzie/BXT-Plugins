@@ -68,6 +68,7 @@ namespace camera
 			{ MenuAction::DEMO_SLOWER, "Slower", "demo_slower", 0 },
 			{ MenuAction::DEMO_SPEED, "Normal speed", "demo_speed", 0 },
 			{ MenuAction::DEMO_FASTER, "Faster", "demo_faster", 0 },
+			{ MenuAction::OPEN_FOLDER, "Game folder", "game_folder", 0 },
 			{ MenuAction::RECORD_DEMO, "Record demo", "record_demo", 'b' },
 		},
 		{},
@@ -105,7 +106,8 @@ namespace camera
 		case MenuTab::DEMOS:
 			return { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::PREVIOUS_DEMO, MenuAction::NEXT_DEMO,
 				MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK, MenuAction::DEMO_FORWARD,
-				MenuAction::DEMO_SLOWER, MenuAction::DEMO_SPEED, MenuAction::DEMO_FASTER, MenuAction::RECORD_DEMO };
+				MenuAction::DEMO_SLOWER, MenuAction::DEMO_SPEED, MenuAction::DEMO_FASTER,
+				MenuAction::OPEN_FOLDER, MenuAction::RECORD_DEMO };
 		default:
 			return {};
 		}
