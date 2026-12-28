@@ -1,5 +1,5 @@
 // Counts which features are used, for finding out which ones aren't. This is only for testing and will be removed: delete
-// usage.cpp and this file, and every line with "usage::".
+// usage.cpp and this file, and every line with "usage::". plugin.cpp has to call api->command() for all commands instead.
 #pragma once
 
 #include <string>
