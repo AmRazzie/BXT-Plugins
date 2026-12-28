@@ -95,6 +95,7 @@ namespace
 	constexpr double SUMMARY_SECONDS = 10, SCREEN_SECONDS = 0.5;
 	bool measuring;
 	bool map_loaded;
+	const cvar_t* fps_max; // Null until it's found.
 	Clock::time_point last_frame;
 	FrameTimes log_times, screen_times;
 	std::vector<std::string> screen_lines;
@@ -538,6 +539,20 @@ namespace
 		logs = nullptr;
 	}
 
+	// Read in every measured frame, because keys can change it at any time.
+	double FpsMax()
+	{
+		if (!fps_max) {
+			const auto all = static_cast<cvar_t**>(api->get_interface(plugin, "engine:cvar_vars"));
+			for (fps_max = all ? *all : nullptr; fps_max && Lower(fps_max->name) != "fps_max";)
+				fps_max = fps_max->next;
+		}
+		if (fps_max)
+			return fps_max->value;
+		const auto client = static_cast<cl_enginefunc_t*>(api->get_interface(plugin, "cl_enginefuncs"));
+		return client && client->pfnGetCvarFloat ? client->pfnGetCvarFloat(const_cast<char*>("fps_max")) : 0;
+	}
+
 	// Does nothing except for two checks while the log and the times are off.
 	void Measure()
 	{
@@ -592,6 +607,7 @@ namespace
 		}
 
 		if (want_log) {
+			log_times.SetFpsMax(FpsMax());
 			log_times.AddFrame(seconds, count, map_loaded);
 			if (log_times.IsSlow()) {
 				const auto where = "[" + Where() + "] ";
@@ -788,6 +804,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	first_frame = plugins_changed = true;
 	crash_is_new = measuring = map_loaded = false;
 	screen_lines.clear();
+	fps_max = nullptr;
 
 	explain = api->cvar(plugin, "bxt_debug_explain", "1");
 	log_on = api->cvar(plugin, "bxt_debug_log", "0");

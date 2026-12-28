@@ -846,6 +846,34 @@ static void TestTimes()
 	times.Reset();
 	times.AddFrame(0.01, 0);
 	CHECK(!Has(times.Summary(), "Maps"));
+
+	// With fps_max a frame can be long on purpose.
+	times.Start();
+	int slow = 0;
+	const auto run = [&](double fps_max, double seconds, int count) {
+		for (int i = 0; i < count; ++i) {
+			times.SetFpsMax(fps_max);
+			times.AddFrame(seconds, 0);
+			slow += times.IsSlow();
+		}
+	};
+	run(100, 0.01, 100);
+	CHECK(Has(times.Summary(), "fps_max was 100."));
+	run(19.99, 0.05003, 20);
+	run(4, 0.25019, 3);
+	run(100, 0.25019, 1); // It started before the change.
+	run(100, 0.01, 5);
+	CHECK(slow == 0 && Has(times.Summary(), "fps_max was changed between 4 and 100."));
+	run(100, 0.05, 1);
+	CHECK(slow == 1 && Has(times.SlowFrame(), "SLOW FRAME: 50.00 ms, usually 10.00 ms with fps_max 100."));
+	run(19.99, 0.05, 1);
+	run(19.99, 0.2, 1);
+	CHECK(slow == 2 && Has(times.SlowFrame(), "with fps_max 19.99."));
+	times.Reset();
+	run(1000, 0.002, 200);
+	CHECK(slow == 2 && Has(times.Summary(), "fps_max was 1000."));
+	run(0, 0.05, 1);
+	CHECK(slow == 3 && !Has(times.SlowFrame(), "fps_max"));
 }
 
 // The logs in the whole plugin.

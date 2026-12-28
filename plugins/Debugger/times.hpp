@@ -34,6 +34,8 @@ namespace debugger
 		void Start();
 		// Call these every frame. The index is the one of the plugin in the plugin system.
 		void AddPlugin(size_t index, const char* name, const bxt_plugin_times& times);
+		// The variable fps_max of the game, or 0 if it's not known. Lower values make the frames longer on purpose.
+		void SetFpsMax(double value);
 		// Loading a map always takes long, so it's only counted for the summary.
 		void AddFrame(double seconds, size_t plugin_count, bool loaded_map = false);
 
@@ -56,9 +58,12 @@ namespace debugger
 	private:
 		std::vector<Plugin> plugins;
 		double last = 0, sum = 0, slowest = 0, slowest_load = 0, usual = 0;
+		double fps_max = 0, previous_fps_max = 0;
+		double lowest_fps_max = 0, highest_fps_max = 0;
 		size_t frames = 0;
 		size_t measured = 0; // Since Start().
 		size_t slow_frames = 0, loads = 0;
 		bool slow = false;
+		bool last_changed = false; // Whether fps_max changed in the newest frame.
 	};
 }
