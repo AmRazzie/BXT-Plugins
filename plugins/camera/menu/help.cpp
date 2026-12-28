@@ -46,6 +46,7 @@ namespace camera
 		case MenuAction::DEMO_FASTER: return "Plays the demo faster. Sounds keep their normal speed.";
 		case MenuAction::OPEN_FOLDER: return "Opens the folder of the game in Windows, so that you can add demos. New ones are in the list when you come back.";
 		case MenuAction::RECORD_DEMO: return "Records what you play to a demo. Use it again to stop.";
+		case MenuAction::SIMPLE: return "Changes between the settings that most people need and all of them.";
 		case MenuAction::DETACH: return "Pins these buttons on your screen, so that they stay there while the menu is closed. Click it again to put them back.";
 		case MenuAction::DETACH_CONTROLS: return "Pins the buttons that every tab has on your screen. Click it again to put them back.";
 		case MenuAction::DETACH_DEMOS: return "Pins a small menu with the demos on your screen. Click it again to put it back.";

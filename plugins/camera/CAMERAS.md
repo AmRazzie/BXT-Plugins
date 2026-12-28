@@ -40,7 +40,7 @@ bind KP_MINUS "bxt_camera_zoom_out"
 - **On the left** are the cameras of the map. Click one to select it, or use Page Up and Page Down. Right click one for a list of what you can do with it, or the free place below them for what is for all cameras.
 - **On the right** are the settings of the selected camera, in four parts that you can close. The camera's picture shows a change right away.
 
-At first, the menu only shows the settings that most people need. **Settings in the menu** in the options, under **Menu** and **Look**, changes that to all of them. Settings that would do nothing now are never there, for example the distance of a camera that follows nothing. The [search](MENU.md#search) finds all of them.
+At first, the menu only shows the settings that most people need. **All settings** below the list of cameras changes that, and **Simple settings** there changes it back. Settings that would do nothing now are never there, for example the distance of a camera that follows nothing. The [search](MENU.md#search) finds all of them.
 
 | Part | What's there |
 | --- | --- |

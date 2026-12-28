@@ -1024,6 +1024,7 @@ namespace camera
 				all.push_back(row);
 			}
 		}
+		has_more = std::any_of(all.begin(), all.end(), [](const Setting& row) { return row.show == Show::ALL; });
 		if (tab == MenuTab::OPTIONS)
 			ReadTree();
 		const bool is_new = settings.empty();
@@ -1209,6 +1210,11 @@ namespace camera
 			break;
 		case MenuAction::DELETE_DEMO:
 			message = actions.DeleteDemo(SelectedPath());
+			Refresh();
+			break;
+		case MenuAction::SIMPLE:
+			shows_whole = false;
+			message = actions.Run(action);
 			Refresh();
 			break;
 		default:
@@ -2296,6 +2302,8 @@ namespace camera
 			return action == MenuAction::RENAME_DEMO ? "Rename" : "Delete";
 		if (action == MenuAction::HIDE_OWN)
 			return "Unpin";
+		if (action == MenuAction::SIMPLE)
+			return actions.Simple() ? "All settings" : "Simple settings";
 		if (action == MenuAction::ADD_TO_OWN)
 			return "Add a button";
 		const auto text = action == MenuAction::SETTINGS ? "" : actions.Text(action);
@@ -2980,9 +2988,16 @@ namespace camera
 		const bool shows_results = searching && !search.empty();
 		if (tab != MenuTab::DEMOS && !shows_results) {
 			const int list_width = inside * 3 / 10;
-			name_list.rows = list.height / row_height;
+			const int all_rows = list.height / row_height;
+			// The last row is for the button.
+			const bool has_button = has_more && all_rows > 2;
+			name_list.rows = all_rows - has_button;
 			name_list.area = { left, list.y, list_width, name_list.rows * row_height };
 			DrawNames(canvas);
+			if (has_button) {
+				const Area place{ left, list.y + name_list.rows * row_height + 2, list_width, row_height - 2 };
+				DrawButton(canvas, MenuAction::SIMPLE, place, small_buttons);
+			}
 			list.x += list_width + GAP;
 			list.width -= list_width + GAP;
 		} else {

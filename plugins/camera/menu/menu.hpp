@@ -100,6 +100,7 @@ namespace camera
 		DETACH_DEMOS, // For the small menu with the demos.
 		POINTER, // For its key, which the player holds in the game to click the detached buttons.
 		SEARCH,
+		SIMPLE, // Shows all settings, or only the simple ones.
 		SETTINGS, // Back to the main page.
 		// For cameras.
 		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT,
@@ -580,6 +581,7 @@ namespace camera
 		std::vector<Setting> settings; // The shown ones, with the folders.
 		std::vector<int> places; // Where these are in the whole page, or -1 for a folder.
 		std::vector<std::string> parts; // Of everything on the page.
+		bool has_more = false; // The page has settings that aren't always shown.
 		bool shows_whole = false; // One of its settings was searched for, so this part has all of them.
 		std::string whole_part;
 		std::set<std::string> closed_parts = { "Starting and stopping", SWITCHING_PART };

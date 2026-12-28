@@ -384,6 +384,7 @@ namespace camera
 				case MenuAction::LOAD_ALL:
 				case MenuAction::PICTURE:
 				case MenuAction::HIDE_HUD:
+				case MenuAction::SIMPLE:
 					return true;
 				case MenuAction::RECORD:
 					return Selected() || recording->Active();
@@ -452,6 +453,9 @@ namespace camera
 					SetNumber(cvars.show, camera::Enabled(cvars.show) ? 0.0f : 1.0f);
 					return "";
 				case MenuAction::HIDE_HUD: return RunCommand(HudCommand);
+				case MenuAction::SIMPLE:
+					SetNumber(cvars.menu_simple, camera::Enabled(cvars.menu_simple) ? 0.0f : 1.0f);
+					return "";
 				case MenuAction::SAVE_ALL: return RunCommand(SaveAllCommand);
 				case MenuAction::LOAD_ALL: return RunCommand(LoadAllCommand);
 				case MenuAction::RECORD: return RunCommand(RecordCommand);

@@ -26,6 +26,7 @@ namespace camera
 		{ MenuAction::OPTIONS, "Options", "options", 'o' },
 		{ MenuAction::TAB, "Next tab", "tab", K_TAB },
 		{ MenuAction::SEARCH, "Search", "search", 'i' },
+		{ MenuAction::SIMPLE, "Simple or all settings", "simple", 0 },
 		{ MenuAction::DETACH, "Pin buttons", "detach", 0 },
 		{ MenuAction::DETACH_CONTROLS, "Pin controls", "detach_controls", 0 },
 		{ MenuAction::DETACH_DEMOS, "Pin demo menu", "detach_demos", 0 },

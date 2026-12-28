@@ -5593,7 +5593,16 @@ static void TestFirstMenus()
 	CHECK(cvars["bxt_camera_menu_simple"] == "0" && drawn("Position"));
 	key('o');
 	CHECK(drawn("Steady in jumps") && drawn("Show this camera in"));
-	cvars["bxt_camera_menu_simple"] = "1";
+	// The button below the list does the same, also with a key. The tab for demos has nothing for it.
+	CHECK(drawn("Simple settings"));
+	const auto old_keys = cvars["bxt_camera_menu_keys"];
+	cvars["bxt_camera_menu_keys"] += " simple=F4";
+	key(K_F1 + 3);
+	CHECK(cvars["bxt_camera_menu_simple"] == "1" && drawn("All settings") && simple());
+	cvars["bxt_camera_menu_keys"] = old_keys;
+	Command("bxt_camera_demo_menu");
+	CHECK(!drawn("All settings"));
+	Command("bxt_camera_menu");
 	// What has no button is in the list of a right click, and the search shows it there.
 	search("make default");
 	CHECK(drawn("Use defaults") && drawn("Rename") && drawn("right click on a camera"));

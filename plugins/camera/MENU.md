@@ -73,7 +73,7 @@ The tab **Options** has everything that isn't only for one camera. O opens it fr
 | **Default settings** | What new cameras start with. The cameras that you already have stay as they are. |
 | **Path** | The line of a path. |
 | **Demos** | The order of the list, the speed, and [what recorded demos have](DEMOS.md#the-whole-level-in-a-demo). |
-| **Menu** | **Look** is for the size, place and transparency of the menu, and **Settings in the menu** there changes between **Simple** and **All**. **Simple** has the settings that most people need, on every tab and in the options. The others are for [pinned menus](#pinned-menus), [your own menus](#your-own-menus) and [presets](#presets). |
+| **Menu** | **Look** is for the size, place and transparency of the menu, and **Settings in the menu** there changes between **Simple** and **All**. **Simple** has the settings that most people need, on every tab and in the options. The button **All settings** or **Simple settings** below the list on the left does the same. The others are for [pinned menus](#pinned-menus), [your own menus](#your-own-menus) and [presets](#presets). |
 | **Keys** | [The keys](#keys) of all buttons. |
 
 ## Keys
