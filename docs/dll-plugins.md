@@ -22,6 +22,8 @@ The guide uses C++, but any language that can make a 32-bit DLL with C functions
 
 Windows doesn't let you replace a DLL that's in use, so run `bxt_plugins_reload <name>`, copy the new one, and then type `y` in the console.
 
+If the plugin doesn't load, or crashes the game, the [Debugger](../plugins/Debugger) plugin says why. Its crash reports have the calls that led to the crash.
+
 A folder can't have both `plugin.dll` and `main.lua`.
 
 ## The plugin

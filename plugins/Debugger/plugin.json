@@ -1,0 +1,6 @@
+{
+	"version": "1.1",
+	"author": "BunnymodXT-Plugin",
+	"description": "Explains why a plugin or Bunnymod XT has an error or crashed, and what to do about it.",
+	"api": 3
+}

@@ -27,6 +27,8 @@ Commands and variables have the same name in the console as in the script, so fe
 
 If a script has an error, it's unloaded, and the console shows the file and the line. The same happens if one call takes longer than 250 ms, or if the script uses more than 64 MB of memory. Scripts can't start programs, and the only files they can write are text files in their own folder.
 
+The [Debugger](../plugins/Debugger) plugin explains these errors in plain words, and `bxt_debug_what "message"` explains one that somebody sent you.
+
 The optional `plugin.json` has text for `bxt_plugins_list`. `api` is the lowest plugin API version the plugin needs, currently `5`:
 
 ```json
