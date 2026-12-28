@@ -105,6 +105,11 @@ namespace camera
 				static std::string sorted;
 				const double now = Now();
 				const auto order = camera::Text(cvars.demo_sort);
+				// The player can have added some in the meantime.
+				static bool was_in_front = true;
+				const bool in_front = GameInFront();
+				if (!std::exchange(was_in_front, in_front) && in_front)
+					last_read = -100;
 				if (now - last_read > CLOSED_SECONDS || recorded != demo::Recording()) {
 					demos = FindDemos(demo::GameFolder());
 					sorted.clear();
@@ -152,11 +157,14 @@ namespace camera
 				auto recorded = Switch("Recorded demos have", cvars.demo_everything, "What's near you", "The whole level");
 				recorded.help = "\"The whole level\" also records what is outside your PVS, the parts of the level that the game doesn't send you because you can't see "
 					"them from where you are. Then a camera can be anywhere in the demo. The files get bigger.";
+				Row speed{ "How fast demos play", cvars.demo_speed, demo::LEAST_SPEED, demo::MOST_SPEED, 0.05f };
+				speed.help = "1 is normal. Sounds keep their normal speed. Videos that you record have the speed that you see.";
 				return {
 					SortRow(),
 					Switch("Sounds in new levels", cvars.demo_reset_sounds, "Continue", "Start again"),
 					recorded,
 					{ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 },
+					speed,
 				};
 			}
 
@@ -167,6 +175,7 @@ namespace camera
 				case MenuAction::PLAY_FOLDER: return playing.count > 0;
 				case MenuAction::PREVIOUS_DEMO: return playing.count > 0 && playing.at > 1;
 				case MenuAction::NEXT_DEMO: return playing.at < playing.count;
+				case MenuAction::OPEN_FOLDER: return true;
 				case MenuAction::RECORD_DEMO: return !game->PlayingDemo();
 				default: return game->PlayingDemo();
 				}
@@ -180,6 +189,7 @@ namespace camera
 				case MenuAction::PLAY_FOLDER: return demo::PlayingFolder().count ? "Stop folder" : "";
 				case MenuAction::DEMO_BACK: return "Back " + seconds();
 				case MenuAction::DEMO_FORWARD: return "Forward " + seconds();
+				case MenuAction::DEMO_SPEED: return NumberText(demo::Speed()) + "x";
 				case MenuAction::RECORD_DEMO: return demo::Recording() ? "Stop demo" : "";
 				default: return "";
 				}
@@ -189,6 +199,7 @@ namespace camera
 			{
 				switch (action) {
 				case MenuAction::DEMO_PAUSE: return game->PlayingDemo() && (demo::AtEnd() || demo::Paused());
+				case MenuAction::DEMO_SPEED: return demo::Speed() != 1;
 				case MenuAction::PLAY_FOLDER: return demo::PlayingFolder().count > 0;
 				case MenuAction::RECORD_DEMO: return demo::Recording();
 				default: return false;
@@ -199,6 +210,11 @@ namespace camera
 			{
 				switch (action) {
 				case MenuAction::RECORD_DEMO: return RunCommand(demo::RecordCommand);
+				case MenuAction::OPEN_FOLDER: {
+					const auto folder = demo::GameFolder();
+					const auto problem = OpenFolder(folder);
+					return problem.empty() ? "Opened the folder \"" + folder.u8string() + "\"." : problem;
+				}
 				// One click too many when it starts shouldn't stop it.
 				case MenuAction::PLAY_FOLDER: return Sure("stop") ? RunCommand(demo::FolderCommand) : "Click again to stop the folder after this demo.";
 				case MenuAction::PREVIOUS_DEMO: return RunCommand(demo::PreviousCommand);
@@ -206,6 +222,11 @@ namespace camera
 				case MenuAction::DEMO_BACK: return RunCommand(demo::BackCommand);
 				case MenuAction::DEMO_PAUSE: return RunCommand(demo::PauseCommand);
 				case MenuAction::DEMO_FORWARD: return RunCommand(demo::ForwardCommand);
+				case MenuAction::DEMO_SLOWER: return RunCommand(demo::SlowerCommand);
+				case MenuAction::DEMO_FASTER: return RunCommand(demo::FasterCommand);
+				case MenuAction::DEMO_SPEED:
+					SetNumber(cvars.demo_speed, 1);
+					return "";
 				default: return "";
 				}
 			}

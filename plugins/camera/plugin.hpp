@@ -44,6 +44,7 @@ namespace camera
 		bxt_cvar* far_effects;
 		bxt_cvar* demo_everything;
 		bxt_cvar* demo_seconds;
+		bxt_cvar* demo_speed;
 		bxt_cvar* demo_sort;
 		bxt_cvar* demo_reset_sounds;
 		bxt_cvar* hide_hud;
@@ -54,6 +55,7 @@ namespace camera
 		bxt_cvar* path_repeat;
 		bxt_cvar* path_speed;
 		bxt_cvar* path_seconds;
+		bxt_cvar* cones;
 		bxt_cvar* path_show;
 		bxt_cvar* path_show_in_picture;
 		bxt_cvar* follow_distance;

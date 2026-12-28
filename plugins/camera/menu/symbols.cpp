@@ -39,7 +39,7 @@ namespace camera
 			width = 2 * triangle;
 		else if (symbol == Symbol::PLAY)
 			width = triangle;
-		else if (symbol == Symbol::LIST)
+		else if (symbol == Symbol::LIST || symbol == Symbol::FOLDER)
 			width = height * 5 / 4;
 		const int x = area.x + (area.width - width) / 2, y = area.y + (area.height - height) / 2;
 		const int bar = height / 3;
@@ -73,6 +73,20 @@ namespace camera
 			break;
 		case Symbol::STOP:
 			canvas.Fill({ x, y, width, height }, color);
+			break;
+		case Symbol::FOLDER: {
+			// The tab at the top left, and the front with a gap above it.
+			const int tab = std::max(height / 5, 2);
+			canvas.Fill({ x, y, width * 2 / 5, tab }, color);
+			canvas.Fill({ x, y + tab, width, 2 }, color);
+			canvas.Fill({ x, y + tab + 3, width, height - tab - 3 }, color);
+			break;
+		}
+		case Symbol::MINUS:
+		case Symbol::PLUS:
+			canvas.Fill({ x, y + (height - BAR) / 2, width, BAR }, color);
+			if (symbol == Symbol::PLUS)
+				canvas.Fill({ x + (width - BAR) / 2, y, BAR, height }, color);
 			break;
 		case Symbol::PIN: {
 			// Its head, a thinner part, a wide edge, and the needle.

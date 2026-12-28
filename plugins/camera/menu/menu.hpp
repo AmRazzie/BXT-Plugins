@@ -97,10 +97,11 @@ namespace camera
 		AUTO, // Only a key, which opens the settings for switching.
 		MOMENT,
 		SCROLL, // For its key, which the player holds in the game while they turn the mouse wheel.
+		HOLD_TURN, // For its key, which the player holds in the menu while the mouse turns the camera.
 		// For the path of a camera.
 		PATH_ADD, PATH_SET, PATH_REMOVE, PATH_PLAY, PATH_CLEAR,
 		// For demos.
-		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, RECORD_DEMO,
+		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, DEMO_SLOWER, DEMO_SPEED, DEMO_FASTER, OPEN_FOLDER, RECORD_DEMO,
 		RENAME_DEMO, DELETE_DEMO, // Only in the dropdown menu.
 		HIDE_OWN }; // For the pin of a menu that the player made.
 
@@ -252,6 +253,10 @@ namespace camera
 		// What a key does there while the menu is closed. The other keys are for GameAction().
 		MenuAction DetachedAction(int key, bool demo);
 		bool IsPointerKey(int key);
+		// The one to hold for turning a camera, which can't be the one for the pointer.
+		bool IsTurnKey(int key);
+		// At the bottom of the open menu.
+		void Tell(const std::string& text) { message = text; }
 		// The button under the pointer in the last frame, for looking into problems.
 		std::string PointedButton();
 		// If the player chose one, the menu only gets the mouse and the keys while it's held. The game has them before that.
@@ -486,7 +491,9 @@ namespace camera
 		void DrawSymbolButton(Canvas& canvas, MenuAction action, const Area& area, std::vector<Button>& drawn);
 		// The buttons for demos with their symbols, in one row or in two. Returns the height.
 		int DrawSymbols(Canvas& canvas, const Area& area, bool two_rows, std::vector<Button>& drawn);
-		int SymbolsWidth() const;
+		int SymbolsWidth() const; // Of the wider row.
+		int MovingWidth() const { return 4 * (row_height * 3 / 2 + 4) + 2 * row_height; }
+		int SpeedWidth() const { return 4 * row_height + 2 * 4; }
 		int SymbolsHeight() const { return row_height + 8; }
 		void DrawDemos(Canvas& canvas, const Piece& piece, Area inside);
 		void DrawHelp(Canvas& canvas);

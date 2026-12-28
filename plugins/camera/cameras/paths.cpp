@@ -407,19 +407,16 @@ namespace camera
 						from = to;
 					}
 				}
-				// A small cross at every point, with a line to where the camera looks there.
+				// A small cross at every point, with the cone of the camera there.
 				for (size_t i = 0; i < path.points.size(); ++i) {
-					constexpr float SIZE = 4, LOOK = 24;
+					constexpr float SIZE = 4, CONE = 20;
 					const auto& at = path.points[i].place;
 					auto& to = i == path.current ? current : marks;
 					const auto& origin = at.origin;
 					add(to, { origin.x - SIZE, origin.y, origin.z }, { origin.x + SIZE, origin.y, origin.z });
 					add(to, { origin.x, origin.y - SIZE, origin.z }, { origin.x, origin.y + SIZE, origin.z });
 					add(to, { origin.x, origin.y, origin.z - SIZE }, { origin.x, origin.y, origin.z + SIZE });
-					const float angles[] = { at.angles.x, at.angles.y, 0 };
-					float forward[3], right[3], up[3];
-					AngleVectors(angles, forward, right, up);
-					add(to, origin, { origin.x + forward[0] * LOOK, origin.y + forward[1] * LOOK, origin.z + forward[2] * LOOK });
+					AddCone(to, path.points[i], CONE);
 				}
 				return { { line, { 1, 0.69f, 0.1f, 1 }, 2 }, { marks, { 1, 1, 1, 1 }, 2 }, { current, { 0.2f, 1, 0.3f, 1 }, 3 } };
 			}
@@ -427,7 +424,9 @@ namespace camera
 
 		void Draw()
 		{
-			const auto all = Enabled(cvars.path_show) ? Lines() : std::vector<LevelLines>();
+			auto all = Enabled(cvars.path_show) ? Lines() : std::vector<LevelLines>();
+			for (auto& cones : CameraCones(false))
+				all.push_back(std::move(cones));
 			if (all.empty())
 				return;
 			api->draw_mode(plugin, BXT_RENDER_COLOR);
@@ -444,7 +443,14 @@ namespace camera
 		void DrawInPicture(bool video)
 		{
 			game->only_on_screen = nullptr;
-			const auto lines = Enabled(cvars.path_show_in_picture) ? Lines() : std::vector<LevelLines>();
+			// The freecam covers the player's view, so it has the same lines as that.
+			const bool flies = freecam::camera.has_value();
+			std::vector<LevelLines> lines;
+			if (Enabled(cvars.path_show_in_picture) || (flies && Enabled(cvars.path_show)))
+				lines = Lines();
+			if (Enabled(cvars.path_show_in_picture) || flies)
+				for (auto& cones : CameraCones(true))
+					lines.push_back(std::move(cones));
 			if (lines.empty())
 				return;
 			const auto view = GetLevelView();

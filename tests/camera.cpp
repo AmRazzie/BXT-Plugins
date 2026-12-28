@@ -505,6 +505,13 @@ static int key_saw_demo = -1;
 static bool console_open = false, tells_game = true;
 static void __cdecl GameKey(int key, int down)
 {
+	// The engine ignores a key that it already knows as held down. Only for the mouse here, because the tests don't always
+	// let go of the others.
+	static std::map<int, bool> held;
+	const bool repeated = down && held[key] && key >= K_MOUSE1 && key < K_MOUSE1 + 5;
+	held[key] = down != 0;
+	if (repeated)
+		return;
 	key_saw_demo = demo_playing;
 	if (!console_open && tells_game)
 		Detour<int __cdecl(int, int, const char*)>("client:HUD_Key_Event")(down, key, key == 'w' ? "+forward" : key == 'd' ? "+moveright" : "");
@@ -2354,7 +2361,37 @@ static void TestPlayback()
 		add_text(text);
 	CHECK(added_text == "\n-mlook 45\n-moveleft\n+strafe 45\n");
 	const auto is = [](double time) { return std::abs(client_time - time) < 0.02; };
-	for (int i = 0; i < 1000; ++i)
+	auto& cvars = fake.cvars;
+	// Slower and faster, and back to the same time for the rest.
+	const auto play = [](int frames) {
+		const double before = client_time;
+		for (int i = 0; i < frames; ++i)
+			DemoFrame();
+		return client_time - before;
+	};
+	// The first frames are for finding the clock.
+	play(20);
+	fake.console.clear();
+	Command("bxt_camera_demo_slower");
+	Command("bxt_camera_demo_slower");
+	CHECK(cvars["bxt_camera_demo_speed"] == "0.5" && Printed("0.5x speed"));
+	const double real_before = engine.time;
+	CHECK(std::abs(play(200) - 1) < 0.02 && std::abs(frame_time - 0.005) < 0.0001);
+	cvars["bxt_camera_demo_speed"] = "0.3";
+	Command("bxt_camera_demo_slower");
+	CHECK(cvars["bxt_camera_demo_speed"] == "0.25");
+	cvars["bxt_camera_demo_speed"] = "0";
+	CHECK(std::abs(play(200) - 0.2) < 0.02);
+	for (int i = 0; i < 20; ++i)
+		Command("bxt_camera_demo_faster");
+	CHECK(cvars["bxt_camera_demo_speed"] == "8");
+	CHECK(std::abs(play(40) - 3.2) < 0.1 && engine.time > real_before);
+	Command("bxt_camera_demo_pause");
+	CHECK(play(50) < 0.01);
+	Command("bxt_camera_demo_pause");
+	cvars["bxt_camera_demo_speed"] = "1";
+	CHECK(std::abs(play(100) - 1) < 0.02);
+	while (client_time < 109.995)
 		DemoFrame();
 	CHECK(is(110));
 
@@ -3021,9 +3058,32 @@ static void TestPath(const std::filesystem::path& file)
 		fake.events[BXT_EVENT_WORLD](nullptr, "", nullptr);
 		return fake.lines.size();
 	};
+	cvars["bxt_camera_cones"] = "0";
 	CHECK(draws() == 3 && fake.lines[0].size() == 2 * 16 * 6 && fake.lines[0][0] == 0 && fake.lines[0].end()[-3] == 1000);
 	cvars["bxt_camera_path_show"] = "0";
 	CHECK(draws() == 0);
+	// The cones of the cameras. At the last point it has 60 degrees, and the screen is 4:3.
+	cvars["bxt_camera_cones"] = "1";
+	CHECK(draws() == 1 && fake.lines[0].size() == 22 * 6);
+	const auto& cone = fake.lines[0];
+	const Vec3 side{ cone[3] - cone[0], cone[4] - cone[1], cone[5] - cone[2] };
+	CHECK(cone[0] == 1000 && std::abs(std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z) - 64) < 0.01f
+		&& std::abs(side.y / side.x) > 0.57f && std::abs(side.y / side.x) < 0.58f
+		&& std::abs(std::abs(side.z / side.y) - 0.75f) < 0.001f);
+	Command("bxt_camera_add", { "other" });
+	DrawFrame();
+	CHECK(draws() == 1 && fake.lines[0].size() == 22 * 6);
+	cvars["bxt_camera_cones"] = "2";
+	CHECK(draws() == 2 && fake.lines[0][0] == 1000 && fake.lines[1][0] != 1000);
+	cvars["bxt_camera_hide_hud"] = "1";
+	CHECK(draws() == 0);
+	cvars["bxt_camera_hide_hud"] = "0";
+	Command("bxt_camera_follow", { "player", "behind" });
+	Command("bxt_camera_next");
+	CHECK(draws() == 1);
+	Command("bxt_camera_next");
+	Command("bxt_camera_remove");
+	cvars["bxt_camera_cones"] = "0";
 	cvars["bxt_camera_path_show"] = "1";
 	// The camera's picture only has it if the player wants that, and a video never.
 	const auto in_picture = [] {
@@ -3135,6 +3195,7 @@ static void TestPath(const std::filesystem::path& file)
 	CHECK(printed("can't move along a path"));
 	CHECK(draws() == 0);
 	RemoveCameras();
+	cvars["bxt_camera_cones"] = "2";
 
 	// The page in the menu.
 	const auto key = [](int key) {
@@ -3184,7 +3245,7 @@ static void TestPath(const std::filesystem::path& file)
 	CHECK(drawn("Removed point 2.") && !drawn("Point 2"));
 	key('o');
 	GoToName(key, IsSelected, "Path", K_PGUP, K_PGDN);
-	CHECK(drawn("Line in the picture"));
+	CHECK(drawn("Lines in the picture"));
 	key(K_DOWNARROW);
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera_path_show_in_picture"] == "1");
@@ -3534,7 +3595,7 @@ static void TestLists()
 			std::vector<DemoFile> demos(1000);
 			for (size_t i = 0; i < demos.size(); ++i)
 				demos[i].name = "demo " + std::to_string(i);
-			for (const auto name : { "runs/old/speed 3", "runs/speed 1", "Practice/speed 4", "runs/speed 2" }) {
+			for (const auto name : { "runs/old/trick 3", "runs/trick 1", "Practice/trick 4", "runs/trick 2" }) {
 				demos.emplace_back();
 				demos.back().name = name;
 			}
@@ -4088,7 +4149,9 @@ static void TestLists()
 	};
 	CHECK(symbol(40, symbols) == MenuAction::PREVIOUS_DEMO && symbol(80, symbols) == MenuAction::DEMO_BACK && symbol(132, symbols) == MenuAction::DEMO_PAUSE
 		&& symbol(180, symbols) == MenuAction::DEMO_FORWARD && symbol(220, symbols) == MenuAction::NEXT_DEMO);
-	CHECK(symbol(110, symbols + 32) == MenuAction::PLAY_FOLDER && symbol(150, symbols + 32) == MenuAction::RECORD_DEMO);
+	CHECK(symbol(30, symbols + 32) == MenuAction::DEMO_SLOWER && symbol(70, symbols + 32) == MenuAction::DEMO_SPEED && symbol(110, symbols + 32) == MenuAction::DEMO_FASTER);
+	CHECK(symbol(148, symbols + 32) == MenuAction::PLAY_FOLDER && symbol(188, symbols + 32) == MenuAction::OPEN_FOLDER
+		&& symbol(228, symbols + 32) == MenuAction::RECORD_DEMO);
 	// Without a demo, the one in the middle plays the selected one.
 	actions.disabled = { MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK };
 	draw();
@@ -4138,7 +4201,7 @@ static void TestLists()
 	const auto second = find_text("Place camera"), first = find_text("New camera"), third = find_text("Control camera");
 	actions.ran = MenuAction::NONE;
 	drag("New camera", 5, static_cast<float>(third.x - first.x), 0);
-	CHECK(actions.button_order.rfind("cameras=place,control,add,turn,", 0) == 0 && find_text("New camera").x == third.x && find_text("Place camera").x == first.x);
+	CHECK(actions.button_order.rfind("cameras=place,control,add,rename,", 0) == 0 && find_text("New camera").x == third.x && find_text("Place camera").x == first.x);
 	drag("New camera", 5, static_cast<float>(second.x - third.x), 0);
 	CHECK(find_text("New camera").x == second.x && find_text("Control camera").x == third.x && actions.ran == MenuAction::NONE);
 	// The groups stay apart, and the keys do nothing now.
@@ -4276,29 +4339,29 @@ static void TestLists()
 	CHECK(!menu.Typing() && shows(9) && actions.played == -1);
 	// Demos in folders are below their folder, which can be closed. Enter goes to the first demo.
 	key('i');
-	type("speed");
-	CHECK(before("Demos\n", "- Practice/\n1 demo\n") && before("- Practice/\n", "    speed 4\n") && before("    speed 4\n", "- runs/\n3 demos\n")
-		&& before("- runs/\n", "    speed 1\n") && before("    speed 2\n", "    - old/\n1 demo\n") && before("    - old/\n", "        speed 3\n"));
+	type("trick");
+	CHECK(before("Demos\n", "- Practice/\n1 demo\n") && before("- Practice/\n", "    trick 4\n") && before("    trick 4\n", "- runs/\n3 demos\n")
+		&& before("- runs/\n", "    trick 1\n") && before("    trick 2\n", "    - old/\n1 demo\n") && before("    - old/\n", "        trick 3\n"));
 	key(K_DOWNARROW);
 	CHECK(has("Enter or a click opens or closes this folder"));
 	key(K_ENTER);
-	CHECK(has("+ runs/\n3 demos\n") && !has("speed 1\n") && !has("old/") && has("    speed 4\n"));
+	CHECK(has("+ runs/\n3 demos\n") && !has("trick 1\n") && !has("old/") && has("    trick 4\n"));
 	key(K_LEFTARROW);
 	CHECK(has("+ runs/\n"));
 	key(K_RIGHTARROW);
-	CHECK(has("- runs/\n") && has("speed 3\n"));
+	CHECK(has("- runs/\n") && has("trick 3\n"));
 	// With the mouse, the first folder is in the second row.
 	point(100, 48 + 24 + 5);
 	key(K_MOUSE1);
-	CHECK(menu.Typing() && has("+ Practice/\n") && !has("speed 4\n") && has("speed 1\n"));
+	CHECK(menu.Typing() && has("+ Practice/\n") && !has("trick 4\n") && has("trick 1\n"));
 	key(K_MOUSE1);
 	CHECK(has("- Practice/\n"));
 	key(K_ESCAPE);
 	key('i');
-	type("speed 3");
+	type("trick 3");
 	CHECK(has("- runs/\n1 demo\n") && has("    - old/\n") && !has("Practice"));
 	key(K_ENTER);
-	CHECK(!menu.Typing() && actions.demo == "runs/old/speed 3" && actions.played == -1);
+	CHECK(!menu.Typing() && actions.demo == "runs/old/trick 3" && actions.played == -1);
 	key('i');
 	type("x");
 	point(30, 20);
@@ -6047,6 +6110,17 @@ static void TestBelongs(const std::filesystem::path& file)
 }
 
 // The kinds of cameras, and the keys of the menu while it's closed.
+namespace camera
+{
+	extern std::optional<Glide::View> shown;
+}
+
+// Where the last picture was drawn from.
+static Vec3 CameraAngles()
+{
+	return camera::shown ? camera::shown->place.angles : Vec3{};
+}
+
 static void TestKinds(const std::filesystem::path& file)
 {
 	auto& cvars = fake.cvars;
@@ -6088,7 +6162,14 @@ static void TestKinds(const std::filesystem::path& file)
 	command("bxt_camera_orbit");
 	CHECK(Printed("The mouse is for the player again"));
 	command("bxt_camera_add_kind", { "third person" });
+	command("bxt_camera_menu");
+	CHECK(drawn("Stop turning") && drawn("Rename"));
+	command("bxt_camera_menu");
 	command("bxt_camera_add_kind", { "free camera that follows" });
+	// Only for the ones that can be turned like that.
+	command("bxt_camera_menu");
+	CHECK(!drawn("Turn with mouse") && !drawn("Stop turning") && drawn("Rename"));
+	command("bxt_camera_menu");
 	CHECK(has("2. Third person 2") && has("3. Free camera that follows") && has("(selected), looks at the player"));
 	command("bxt_camera_add_kind", { "nothing" });
 	CHECK(Printed("There's no kind of camera with the name \"nothing\"."));
@@ -6292,6 +6373,104 @@ static void TestKinds(const std::filesystem::path& file)
 	CHECK(Printed("Last click: the pinned buttons, hud"));
 	key('u');
 	CHECK(cvars["bxt_camera_hide_hud"] == "0" && drawn("Freecam"));
+	// The same if the click before that was for the open menu, or for the buttons.
+	const auto clicks_hud = [&](int times) {
+		for (int i = 0; i < times; ++i) {
+			const auto old = cvars["bxt_camera_hide_hud"];
+			key(K_MOUSE1);
+			if (cvars["bxt_camera_hide_hud"] == old)
+				return false;
+			key('u');
+			drawn("");
+		}
+		return true;
+	};
+	Command("bxt_camera_menu");
+	drawn("");
+	point(-2000, -2000);
+	key(K_MOUSE1, 1);
+	Command("bxt_camera_menu");
+	drawn("");
+	point(-2000, 2000);
+	point(250, -20);
+	CHECK(clicks_hud(3));
+	key(K_MOUSE1, 1);
+	key('u');
+	drawn("");
+	CHECK(clicks_hud(3));
+	// In a demo, the engine only gives keys to the game if it doesn't know about the demo. The buttons still have to.
+	const auto old_own_menus = std::exchange(cvars["bxt_camera_own_menus"], "Mine=1,0,0,1,demo_pause");
+	const bool turned_before = std::exchange(game_turns, false);
+	demo_playing = 1;
+	drawn("");
+	point(-2000, -2000);
+	point(20, 45);
+	CHECK(drawn("Pause") && !drawn("Resume"));
+	key(K_MOUSE1);
+	CHECK(drawn("Resume") && demo_playing == 1);
+	fake.console.clear();
+	Command("bxt_camera_status");
+	CHECK(Printed("Last click: the pinned buttons, demo_pause") && !Printed("nothing to do now"));
+	key(K_MOUSE1);
+	CHECK(!drawn("Resume"));
+	key(K_SPACE);
+	CHECK(drawn("Resume") && game_key != K_SPACE);
+	key(K_SPACE);
+	CHECK(!drawn("Resume"));
+	demo_playing = 0;
+	// A key to hold for turning the camera instead of moving the pointer.
+	cvars["bxt_camera_menu_keys"] = "pointer=MOUSE3 hold_turn=MOUSE4";
+	const int TURN = K_MOUSE1 + 3;
+	for (const bool demo : { false, true }) {
+		demo_playing = demo;
+		Command("bxt_camera_add", { "turned" });
+		const auto angles = [] { return CameraAngles(); };
+		drawn("");
+		const auto before = angles();
+		point(10, 0);
+		drawn("");
+		CHECK(angles().y == before.y);
+		key(TURN, 1);
+		point(10, 5);
+		drawn("");
+		const auto after = angles();
+		CHECK(after.y != before.y && after.x != before.x);
+		key(TURN, 0);
+		point(10, 0);
+		drawn("");
+		CHECK(angles().y == after.y);
+		Command("bxt_camera_lock");
+		key(TURN, 1);
+		point(10, 0);
+		CHECK(drawn("This camera is locked."));
+		CHECK(angles().y == after.y);
+		key(TURN, 0);
+		Command("bxt_camera_lock");
+		// One that moves behind the player keeps the new angle.
+		Command("bxt_camera_follow", { "player", "behind" });
+		drawn("");
+		const auto side = cvars["bxt_camera_follow_side"];
+		key(TURN, 1);
+		drawn("");
+		point(100, 0);
+		drawn("");
+		CHECK(cvars["bxt_camera_follow_side"] != side);
+		key(TURN, 0);
+		const auto kept = cvars["bxt_camera_follow_side"];
+		point(100, 0);
+		drawn("");
+		CHECK(cvars["bxt_camera_follow_side"] == kept);
+		Command("bxt_camera_follow", { "player" });
+		key(TURN, 1);
+		CHECK(drawn("This camera turns by itself"));
+		key(TURN, 0);
+		Command("bxt_camera_remove");
+	}
+	cvars["bxt_camera_menu_keys"] = "pointer=MOUSE3";
+	demo_playing = 0;
+	game_turns = turned_before;
+	cvars["bxt_camera_own_menus"] = old_own_menus;
+	drawn("");
 	key(POINTER, 0);
 	CHECK(turns_player());
 

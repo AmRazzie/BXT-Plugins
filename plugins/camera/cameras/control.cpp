@@ -5,6 +5,7 @@
 #include <cmath>
 #include <utility>
 
+#include "demo.hpp"
 #include "game_menu.hpp"
 #include "hud.hpp"
 #include "mouse.hpp"
@@ -220,6 +221,31 @@ namespace camera
 				orbit.yaw = place.angles.y;
 			}
 
+			// For turning a camera in the menu.
+			int turned_camera = 0; // Its id, or 0.
+			bool started_orbit = false; // Before that, the mouse didn't turn it.
+
+			PlacedCamera* TurnedInMenu()
+			{
+				const auto camera = turned_camera && MenuHasMouse() ? freecam::Flies() ? &*freecam::camera : Selected() : nullptr;
+				return camera && camera->id == turned_camera && !camera->locked ? camera : nullptr;
+			}
+
+			template<typename T>
+			void TurnInMenu(PlacedCamera& camera, const T& turn)
+			{
+				if (!control::enabled && camera.follow.mode == Follow::Mode::BEHIND) {
+					TurnOrbit(camera.orbit, turn);
+					return;
+				}
+				auto place = camera.place;
+				turn(place);
+				if (control::enabled)
+					camera.place = place;
+				else if (place.angles.x != camera.place.angles.x || place.angles.y != camera.place.angles.y)
+					camera.Put(place);
+			}
+
 			// The player stands still, and keeps ducking if they did before.
 			void StopPlayer(usercmd_t& cmd)
 			{
@@ -238,8 +264,61 @@ namespace camera
 			return placed && placed->orbit.on && placed->orbit.ready ? placed : nullptr;
 		}
 
+		bool Turning()
+		{
+			return TurnedInMenu() != nullptr;
+		}
+
+		bool Held()
+		{
+			return turned_camera != 0;
+		}
+
+		std::string StartTurning()
+		{
+			StopTurning();
+			if (!original)
+				return "CL_CreateMove couldn't be hooked in this game, so the camera can't be turned.";
+			if (freecam::Flies()) {
+				turned_camera = freecam::camera->id;
+				return "";
+			}
+			const auto placed = Selected();
+			if (!placed)
+				return "There's no camera on this map.";
+			if (placed->locked)
+				return "This camera is locked.";
+			if (!enabled && placed->follow.mode == Follow::Mode::LOOK)
+				return "This camera turns by itself to what it follows.";
+			if (!enabled && placed->follow.mode == Follow::Mode::BEHIND) {
+				if (!Enabled(cvars.show))
+					return "The picture of the camera is hidden, so it doesn't move now.";
+				started_orbit = !placed->orbit.on;
+				placed->orbit.on = true;
+			} else if (!enabled && placed->path.moves) {
+				if (game->PlayingDemo() && !demo::Paused())
+					return "This camera moves along its path. Pause the demo to turn it.";
+				// The field of view was the one of the path.
+				SetNumber(cvars.fov, placed->fov = placed->path.fov);
+			}
+			turned_camera = placed->id;
+			return "";
+		}
+
+		void StopTurning()
+		{
+			// The camera keeps the angle.
+			if (std::exchange(started_orbit, false))
+				for (auto& list : cameras)
+					for (size_t i = 0; i < list.second.All().size(); ++i)
+						if (list.second.At(i).id == turned_camera)
+							list.second.At(i).orbit = {};
+			turned_camera = 0;
+		}
+
 		void Reset()
 		{
+			StopTurning();
 			freecam::Remove();
 			enabled = false;
 			mouse = Mouse::UNKNOWN;
@@ -258,9 +337,13 @@ namespace camera
 			if (!original || !client || !game->PlayingDemo())
 				return;
 			if (MenuHasMouse()) {
-				Place pointer = {};
-				TurnInDemo(*client, pointer, now);
-				MoveMenuPointer(*client, pointer.angles);
+				if (const auto camera = TurnedInMenu()) {
+					TurnInMenu(*camera, [&](Place& place) { TurnInDemo(*client, place, now); });
+				} else {
+					Place pointer = {};
+					TurnInDemo(*client, pointer, now);
+					MoveMenuPointer(*client, pointer.angles);
+				}
 				if (const auto placed = enabled && MenuSharesKeys() ? ViewedCamera() : nullptr)
 					Move(placed->place, Keys(), frame_time);
 				return;
@@ -286,9 +369,13 @@ namespace camera
 			if (active && client && MenuHasMouse()) {
 				float player[3];
 				client->GetViewAngles(player);
-				Place pointer = {};
-				Turn(*client, pointer, frame_time, cmd);
-				MoveMenuPointer(*client, pointer.angles);
+				if (const auto camera = TurnedInMenu()) {
+					TurnInMenu(*camera, [&](Place& place) { Turn(*client, place, frame_time, cmd); });
+				} else {
+					Place pointer = {};
+					Turn(*client, pointer, frame_time, cmd);
+					MoveMenuPointer(*client, pointer.angles);
+				}
 				turned_by_engine = demo;
 				if (placed && !demo && MenuSharesKeys())
 					Move(placed->place, *cmd, frame_time);

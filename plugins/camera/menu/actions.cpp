@@ -50,6 +50,7 @@ namespace camera
 			{ MenuAction::MAKE_DEFAULT, "Make default", "make_default", 'm' },
 			{ MenuAction::SETTINGS, "Camera settings", "", 0 },
 			{ MenuAction::SCROLL, "Hold it and scroll", "scroll", K_ALT },
+			{ MenuAction::HOLD_TURN, "Hold to turn camera", "hold_turn", K_MOUSE1 + 2 },
 		},
 		{
 			{ MenuAction::PATH_ADD, "New point", "path_add", K_INS },
@@ -64,6 +65,10 @@ namespace camera
 			{ MenuAction::PLAY_FOLDER, "Play folder", "play_folder", 'g' },
 			{ MenuAction::PREVIOUS_DEMO, "Previous", "previous_demo", 'q' },
 			{ MenuAction::NEXT_DEMO, "Next", "next_demo", 'e' },
+			{ MenuAction::DEMO_SLOWER, "Slower", "demo_slower", 0 },
+			{ MenuAction::DEMO_SPEED, "Normal speed", "demo_speed", 0 },
+			{ MenuAction::DEMO_FASTER, "Faster", "demo_faster", 0 },
+			{ MenuAction::OPEN_FOLDER, "Game folder", "game_folder", 0 },
 			{ MenuAction::RECORD_DEMO, "Record demo", "record_demo", 'b' },
 		},
 		{},
@@ -90,15 +95,19 @@ namespace camera
 		case MenuTab::CAMERAS:
 			if (page == MenuPage::KINDS)
 				return { MenuAction::ADD, MenuAction::REMOVE, MenuAction::SETTINGS };
-			return { MenuAction::ADD, MenuAction::PLACE, MenuAction::CONTROL, MenuAction::TURN,
+			return { MenuAction::ADD, MenuAction::PLACE, MenuAction::CONTROL,
 				MenuAction::RENAME, MenuAction::REMOVE, MenuAction::LOCK, MenuAction::SAVE_ALL,
-				MenuAction::LOAD_ALL, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT };
+				MenuAction::LOAD_ALL, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT,
+				// Not every camera has this one, so the others stay where they are without it.
+				MenuAction::TURN };
 		case MenuTab::PATH:
 			return { MenuAction::PATH_ADD, MenuAction::PATH_SET, MenuAction::PATH_REMOVE, MenuAction::PATH_PLAY,
 				MenuAction::PATH_CLEAR, MenuAction::SAVE_ALL };
 		case MenuTab::DEMOS:
 			return { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::PREVIOUS_DEMO, MenuAction::NEXT_DEMO,
-				MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK, MenuAction::DEMO_FORWARD, MenuAction::RECORD_DEMO };
+				MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK, MenuAction::DEMO_FORWARD,
+				MenuAction::DEMO_SLOWER, MenuAction::DEMO_SPEED, MenuAction::DEMO_FASTER,
+				MenuAction::OPEN_FOLDER, MenuAction::RECORD_DEMO };
 		default:
 			return {};
 		}
@@ -114,7 +123,8 @@ namespace camera
 	bool OnlyInDemo(MenuAction action)
 	{
 		return action == MenuAction::PREVIOUS_DEMO || action == MenuAction::NEXT_DEMO || action == MenuAction::DEMO_PAUSE
-			|| action == MenuAction::DEMO_BACK || action == MenuAction::DEMO_FORWARD;
+			|| action == MenuAction::DEMO_BACK || action == MenuAction::DEMO_FORWARD || action == MenuAction::DEMO_SLOWER
+			|| action == MenuAction::DEMO_SPEED || action == MenuAction::DEMO_FASTER;
 	}
 
 	int ButtonRows(const std::vector<MenuAction>& buttons, int columns)
@@ -180,7 +190,7 @@ namespace camera
 	std::vector<MenuAction> ForOwnMenus()
 	{
 		// The first ones need a list, and the others are only keys.
-		const std::vector<MenuAction> without = { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::SETTINGS, MenuAction::SCROLL, MenuAction::TAB,
+		const std::vector<MenuAction> without = { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::SETTINGS, MenuAction::SCROLL, MenuAction::HOLD_TURN, MenuAction::TAB,
 			MenuAction::POINTER, MenuAction::CLOSE };
 		std::vector<MenuAction> some;
 		for (const auto& all : { COMMON_ACTIONS, TAB_ACTIONS[0], TAB_ACTIONS[1], TAB_ACTIONS[2] })
@@ -192,8 +202,7 @@ namespace camera
 
 	std::string ActionText(MenuAction action)
 	{
-		const bool for_demo = action == MenuAction::DEMO_PAUSE || action == MenuAction::DEMO_BACK || action == MenuAction::DEMO_FORWARD
-			|| action == MenuAction::PREVIOUS_DEMO || action == MenuAction::NEXT_DEMO;
+		const bool for_demo = OnlyInDemo(action);
 		for (const auto& all : ACTIONS)
 			for (const auto& info : all)
 				if (info.action == action)

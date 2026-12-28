@@ -394,6 +394,9 @@ namespace camera
 			case MenuAction::DEMO_PAUSE:
 			case MenuAction::DEMO_BACK:
 			case MenuAction::DEMO_FORWARD:
+			case MenuAction::DEMO_SLOWER:
+			case MenuAction::DEMO_SPEED:
+			case MenuAction::DEMO_FASTER:
 				break;
 			case MenuAction::RECORD_DEMO:
 				if (!demo)
@@ -405,6 +408,7 @@ namespace camera
 			case MenuAction::CLOSE:
 			case MenuAction::TAB:
 			case MenuAction::SCROLL:
+			case MenuAction::HOLD_TURN:
 			case MenuAction::POINTER:
 				return MenuAction::NONE;
 			default:
@@ -418,6 +422,12 @@ namespace camera
 	{
 		ReadKeys();
 		return Key(MenuTab::CAMERAS, MenuAction::SCROLL) == key;
+	}
+
+	bool Menu::IsTurnKey(int key)
+	{
+		ReadKeys();
+		return key != 0 && Key(MenuTab::CAMERAS, MenuAction::HOLD_TURN) == key && PointerKey() != key;
 	}
 
 	bool Menu::IsPointerKey(int key)
@@ -469,7 +479,7 @@ namespace camera
 			return true;
 		ReadKeys();
 		const auto action = FindAction(key);
-		return action != MenuAction::SCROLL && Enabled(action);
+		return action != MenuAction::SCROLL && action != MenuAction::HOLD_TURN && Enabled(action);
 	}
 
 	int Menu::Key(MenuTab where, MenuAction action) const
@@ -1080,6 +1090,7 @@ namespace camera
 		case MenuAction::CLOSE:
 			return true;
 		case MenuAction::SCROLL:
+		case MenuAction::HOLD_TURN:
 		case MenuAction::DETACH:
 		case MenuAction::DETACH_CONTROLS:
 		case MenuAction::DETACH_DEMOS:
@@ -1131,6 +1142,9 @@ namespace camera
 			break;
 		case MenuAction::SCROLL:
 			message = "Hold this key in the game and turn the mouse wheel to change the distance of the camera.";
+			break;
+		case MenuAction::HOLD_TURN:
+			message = "Hold this key in the menu and move the mouse to turn the selected camera.";
 			break;
 		case MenuAction::POINTER:
 			message = "Hold this key to use the menu.";
@@ -2277,9 +2291,13 @@ namespace camera
 
 	std::vector<MenuAction> Menu::ShownButtons() const
 	{
-		if (!tab_detached)
-			return tab == MenuTab::OPTIONS || tab == MenuTab::DEMOS ? std::vector<MenuAction>() : TabButtons(tab, page);
-		return TabButtons(ButtonTab(), tab == ButtonTab() ? page : MenuPage::MAIN);
+		if (!tab_detached && (tab == MenuTab::OPTIONS || tab == MenuTab::DEMOS))
+			return {};
+		auto some = !tab_detached ? TabButtons(tab, page) : TabButtons(ButtonTab(), tab == ButtonTab() ? page : MenuPage::MAIN);
+		// Only some cameras have this, but the player can always change its place.
+		if (!ordering && !actions.Enabled(MenuAction::TURN))
+			some.erase(std::remove(some.begin(), some.end(), MenuAction::TURN), some.end());
+		return some;
 	}
 
 	bool Menu::Hover(MenuAction action, const Area& area)
@@ -2341,9 +2359,19 @@ namespace camera
 		case MenuAction::DEMO_BACK: symbol = Symbol::BACK; break;
 		case MenuAction::DEMO_FORWARD: symbol = Symbol::FORWARD; break;
 		case MenuAction::DEMO_PAUSE: symbol = on ? Symbol::PLAY : Symbol::PAUSE; break;
+		case MenuAction::DEMO_SLOWER: symbol = Symbol::MINUS; break;
+		case MenuAction::DEMO_FASTER: symbol = Symbol::PLUS; break;
+		case MenuAction::OPEN_FOLDER: symbol = Symbol::FOLDER; break;
 		case MenuAction::PLAY_FOLDER: symbol = Symbol::LIST; break;
 		case MenuAction::RECORD_DEMO: symbol = on ? Symbol::STOP : Symbol::RECORD; break;
 		default: break;
+		}
+		if (action == MenuAction::DEMO_SPEED) {
+			const auto text = actions.Text(action);
+			canvas.Text(area.x + (area.width - canvas.TextWidth(text)) / 2, area.y + (area.height - canvas.line) / 2, text,
+				!enabled ? DISABLED : hover || on ? ACCENT : WHITE);
+			drawn.push_back({ action, area });
+			return;
 		}
 		DrawSymbol(canvas, symbol, area, big ? canvas.line : canvas.line * 3 / 4,
 			!enabled ? DISABLED : symbol == Symbol::RECORD ? RED : hover || (on && !big) ? ACCENT : WHITE);
@@ -2352,13 +2380,14 @@ namespace camera
 
 	int Menu::SymbolsWidth() const
 	{
-		return 4 * (row_height * 3 / 2 + 4) + 2 * row_height;
+		const int width = row_height * 3 / 2;
+		return std::max(MovingWidth(), SpeedWidth() + GAP + 3 * width + 2 * 4);
 	}
 
 	int Menu::DrawSymbols(Canvas& canvas, const Area& area, bool two_rows, std::vector<Button>& drawn)
 	{
 		const int width = row_height * 3 / 2, high = SymbolsHeight(), low = (high - row_height) / 2;
-		int x = two_rows ? area.x + (area.width - SymbolsWidth()) / 2 : area.x;
+		int x = two_rows ? area.x + (area.width - MovingWidth()) / 2 : area.x;
 		const auto play = actions.Enabled(MenuAction::DEMO_PAUSE) ? MenuAction::DEMO_PAUSE : MenuAction::PLAY;
 		for (const auto action : { MenuAction::PREVIOUS_DEMO, MenuAction::DEMO_BACK, play, MenuAction::DEMO_FORWARD, MenuAction::NEXT_DEMO }) {
 			const bool big = action == play;
@@ -2366,10 +2395,16 @@ namespace camera
 			DrawSymbolButton(canvas, action, place, drawn);
 			x += place.width + 4;
 		}
-		const int others = 2 * width + 4;
+		// The speed, then the others.
+		const int others = SpeedWidth() + GAP + 3 * width + 2 * 4;
 		x = two_rows ? area.x + (area.width - others) / 2 : area.x + area.width - others;
 		const int y = two_rows ? area.y + high + 4 : area.y + low;
-		for (const auto action : { MenuAction::PLAY_FOLDER, MenuAction::RECORD_DEMO }) {
+		for (const auto action : { MenuAction::DEMO_SLOWER, MenuAction::DEMO_SPEED, MenuAction::DEMO_FASTER }) {
+			const int speed_width = action == MenuAction::DEMO_SPEED ? 2 * row_height : row_height;
+			DrawSymbolButton(canvas, action, { x, y, speed_width, row_height }, drawn);
+			x += speed_width + (action == MenuAction::DEMO_FASTER ? GAP : 4);
+		}
+		for (const auto action : { MenuAction::PLAY_FOLDER, MenuAction::OPEN_FOLDER, MenuAction::RECORD_DEMO }) {
 			DrawSymbolButton(canvas, action, { x, y, width, row_height }, drawn);
 			x += width + 4;
 		}
