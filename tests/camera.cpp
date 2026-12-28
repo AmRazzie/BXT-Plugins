@@ -4764,6 +4764,29 @@ static void TestLists()
 	type("three");
 	key(K_ENTER);
 	CHECK(actions.saved_as == "2>three");
+	// Typed with the player's keyboard layout. The keys themselves don't add anything then.
+	menu.system_typing = true;
+	actions.default_name = "easy_run_1";
+	key('s');
+	key('1');
+	CHECK(menu.Typing() && has("easy_run_1_"));
+	key('x');
+	for (int i = 0; i < 10; ++i)
+		key(K_BACKSPACE);
+	for (const auto one : { " ", "M", "\xc3\xa4", "<", "/", ":", "\"", "\\", "|", "?", "*", ">", "\t", "!", "@", "\xe2\x82\xac" })
+		menu.TypeText(one);
+	draw();
+	CHECK(has("M\xc3\xa4!@\xe2\x82\xac_"));
+	key(K_BACKSPACE);
+	CHECK(has("M\xc3\xa4!@_"));
+	key(K_ENTER);
+	CHECK(actions.saved_as == "0>M\xc3\xa4!@");
+	// Not while nothing is typed.
+	menu.TypeText("z");
+	CHECK(!menu.Typing());
+	menu.system_typing = false;
+	actions.default_name.clear();
+	CHECK(camera::Saves::ValidName("M\xc3\xa4ki") && !camera::Saves::ValidName("M\xc3") && !camera::Saves::ValidName("M\xa4"));
 	key('s');
 	key(K_ESCAPE);
 	CHECK(menu.IsOpen() && !menu.Busy() && !menu.Typing());

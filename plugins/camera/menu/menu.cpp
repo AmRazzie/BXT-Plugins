@@ -82,6 +82,15 @@ namespace camera
 			return text;
 		}
 
+		// Removes the last character, which can be several bytes.
+		void Erase(std::string& text)
+		{
+			while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xC0) == 0x80)
+				text.pop_back();
+			if (!text.empty())
+				text.pop_back();
+		}
+
 		// What a key adds to a typed text, or 0.
 		char Letter(int key, bool shift)
 		{
@@ -1113,6 +1122,30 @@ namespace camera
 		return setting < static_cast<int>(settings.size()) ? settings[setting].path : "";
 	}
 
+	void Menu::AddTyped(const std::string& text)
+	{
+		const size_t longest = naming == Naming::DEMO || naming == Naming::NEW_SAVE || naming == Naming::SAVE ? LONGEST_DEMO : actions.LongestName();
+		if (typed.size() + text.size() <= longest && !(text == " " && typed.empty()))
+			typed += text;
+	}
+
+	void Menu::TypeText(const std::string& text)
+	{
+		if (text.empty() || static_cast<unsigned char>(text[0]) < ' ')
+			return;
+		if (typing) {
+			// Windows and Linux don't allow these in names of files.
+			if (text.find_first_of("<>:\"/\\|?*") == std::string::npos)
+				AddTyped(text);
+		} else if (searching) {
+			constexpr size_t MOST = 48;
+			if (search.size() + text.size() > MOST || (text == " " && search.empty()))
+				return;
+			search += text;
+			Search();
+		}
+	}
+
 	void Menu::StartNaming(Naming what, const std::string& name)
 	{
 		naming = what;
@@ -1673,11 +1706,10 @@ namespace camera
 					Close();
 			} else if (key == K_ENTER || key == K_KP_ENTER) {
 				Confirm();
-			} else if (key == K_BACKSPACE && !typed.empty()) {
-				typed.pop_back();
-			} else if (const char letter = typed.size() < (naming == Naming::DEMO || naming == Naming::NEW_SAVE || naming == Naming::SAVE ? LONGEST_DEMO : actions.LongestName()) ? Letter(key, shift) : 0) {
-				if (letter != ' ' || !typed.empty())
-					typed += letter;
+			} else if (key == K_BACKSPACE) {
+				Erase(typed);
+			} else if (const char letter = system_typing ? 0 : Letter(key, shift)) {
+				AddTyped(std::string(1, letter));
 			}
 			return;
 		}
@@ -2155,10 +2187,10 @@ namespace camera
 		case K_BACKSPACE:
 			if (search.empty())
 				return;
-			search.pop_back();
+			Erase(search);
 			break;
 		default: {
-			const char letter = search.size() < LONGEST ? Letter(key, shift) : 0;
+			const char letter = !system_typing && search.size() < LONGEST ? Letter(key, shift) : 0;
 			if (!letter || (letter == ' ' && search.empty()))
 				return;
 			search += letter;

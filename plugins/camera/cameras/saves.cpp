@@ -34,13 +34,33 @@ namespace camera
 			return text;
 		}
 
+		// How many bytes the UTF-8 character at this place has, or 0 if it isn't one.
+		size_t Utf8Length(const std::string& text, size_t at)
+		{
+			const auto first = static_cast<unsigned char>(text[at]);
+			const size_t length = first < 0x80 ? 1 : first < 0xC2 ? 0 : first < 0xE0 ? 2 : first < 0xF0 ? 3 : first < 0xF5 ? 4 : 0;
+			if (!length || at + length > text.size())
+				return 0;
+			for (size_t i = 1; i < length; ++i)
+				if ((static_cast<unsigned char>(text[at + i]) & 0xC0) != 0x80)
+					return 0;
+			const auto second = length > 1 ? static_cast<unsigned char>(text[at + 1]) : 0;
+			const bool wrong = (first == 0xE0 && second < 0xA0) || (first == 0xED && second > 0x9F) || (first == 0xF0 && second < 0x90)
+				|| (first == 0xF4 && second > 0x8F);
+			return wrong ? 0 : length;
+		}
+
 		// Windows doesn't allow everything in the names of files and folders.
 		std::string Clean(std::string name)
 		{
-			for (auto& letter : name)
-				// What isn't ASCII can come from the console, and then it isn't always UTF-8.
-				if (letter < ' ' || letter > '~' || std::string("<>:\"/\\|?*").find(letter) != std::string::npos)
-					letter = '_';
+			for (size_t i = 0; i < name.size();) {
+				const size_t length = Utf8Length(name, i);
+				const char letter = name[i];
+				// What comes from the console isn't always UTF-8.
+				if (!length || (length == 1 && (letter < ' ' || letter > '~' || std::string("<>:\"/\\|?*").find(letter) != std::string::npos)))
+					name[i] = '_';
+				i += length ? length : 1;
+			}
 			while (!name.empty() && (name.back() == '.' || name.back() == ' '))
 				name.pop_back();
 			return name.empty() ? "_" : name;
@@ -236,7 +256,13 @@ namespace camera
 		// The folder of a demo and the demo itself.
 		if (place.belongs.to == To::DEMO && start != std::string::npos)
 			name = FileName(owner.substr(0, start)) + "_" + name;
-		name = Clean(name).substr(0, 58);
+		name = Clean(name);
+		if (name.size() > 58) {
+			size_t length = 58;
+			while ((static_cast<unsigned char>(name[length]) & 0xC0) == 0x80)
+				--length;
+			name = Clean(name.substr(0, length));
+		}
 		const auto taken = [&](const std::string& one) {
 			const auto inside = Base(place.belongs.to) / std::filesystem::u8path(one);
 			std::string other;

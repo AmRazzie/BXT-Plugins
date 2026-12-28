@@ -13,6 +13,8 @@ namespace camera
 	int MenuUses(); // How many times the player used the menu, also only with the mouse.
 	void CloseMenu();
 	void OpenPresets();
+	// Typed text in the menu follows the player's keyboard layout.
+	void StartMenuTyping();
 	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL PathMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*);

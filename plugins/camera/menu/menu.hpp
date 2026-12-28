@@ -318,6 +318,9 @@ namespace camera
 		bool Busy() const { return Typing() || ordering || dragged >= 0 || moving || moving_buttons || scrolled || resized.edges || !drop.choices.empty(); }
 
 		void KeyDown(int key, bool shift);
+		// A typed character as UTF-8, with the player's keyboard layout. While there are these, keys don't type.
+		void TypeText(const std::string& text);
+		bool system_typing = false;
 		void KeyUp(int key);
 		void MoveMouse(float x, float y);
 		// While the menu is closed, this only draws the detached buttons.
@@ -436,6 +439,7 @@ namespace camera
 		std::string SetPlace(int place, float value);
 		bool Shows(const Setting& row) const;
 		void StartNaming(Naming what, const std::string& name);
+		void AddTyped(const std::string& text);
 		std::string ConfirmName();
 		std::string SelectedPath() const;
 		bool Enabled(MenuAction action);

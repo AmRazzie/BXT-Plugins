@@ -17,11 +17,32 @@
 #include "presets.hpp"
 #include "scene.hpp"
 #include "usage.hpp"
+#include "typing.hpp"
 
 namespace camera
 {
 	namespace
 	{
+		std::string FontText(const std::string& text)
+		{
+			std::string out;
+			for (size_t i = 0; i < text.size();) {
+				const auto first = static_cast<unsigned char>(text[i]);
+				size_t end = i + 1;
+				if (first >= 0xC0)
+					while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
+						++end;
+				if (end == i + 1)
+					out += text[i];
+				else if (first < 0xC4)
+					out += static_cast<char>((first << 6) | (static_cast<unsigned char>(text[i + 1]) & 0x3F));
+				else
+					out += '?';
+				i = end;
+			}
+			return out;
+		}
+
 		// For each tab, and LAST_TAB.
 		const char* const OPEN_COMMANDS[TAB_COUNT + 1] = { "bxt_camera_menu", "bxt_camera_path_menu", "bxt_camera_demo_menu", "bxt_camera_saves_menu", "bxt_camera_options_menu", "bxt_camera_last_menu" };
 		int opened_with = 0; // The key that opened the menu.
@@ -674,17 +695,26 @@ namespace camera
 			void Text(int x, int y, const std::string& text, const Color& color) override
 			{
 				if (!text.empty())
-					api->draw_text(plugin, x, y, text.c_str(), &color.r);
+					api->draw_text(plugin, x, y, FontText(text).c_str(), &color.r);
 			}
 
 			int TextWidth(const std::string& text) override
 			{
 				int length = 0, height = 0;
 				if (const auto client = game->Client())
-					client->pfnDrawConsoleStringLen(text.c_str(), &length, &height);
+					client->pfnDrawConsoleStringLen(FontText(text).c_str(), &length, &height);
 				return length;
 			}
 		};
+	}
+
+	void StartMenuTyping()
+	{
+		menu.system_typing = StartTyping([](const std::string& text) {
+			const auto client = game->Client();
+			if (MenuOpen() && menu.Typing() && !menu.ChoosingKey() && !(client && client->Con_IsVisible()))
+				menu.TypeText(text);
+		});
 	}
 
 	std::string RunCommand(bxt_command_fn command, std::vector<const char*> args)

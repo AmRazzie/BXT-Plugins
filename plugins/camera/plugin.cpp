@@ -8,6 +8,7 @@
 #include "keys.hpp"
 #include "record.hpp"
 #include "scene.hpp"
+#include "typing.hpp"
 #include "usage.hpp"
 
 #ifndef _WIN32
@@ -372,6 +373,7 @@ namespace camera
 		{
 			StopRecording();
 			FinishSetup();
+			StopTyping();
 			usage::Unload();
 			control::Reset();
 			ShowCrosshair();
@@ -445,5 +447,6 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	api->on(plugin, BXT_EVENT_MAP, MapLoaded, nullptr);
 	api->on(plugin, BXT_EVENT_FRAME, Frame, nullptr);
 	api->on(plugin, BXT_EVENT_UNLOAD, Unload, nullptr);
+	StartMenuTyping();
 	return 1;
 }
