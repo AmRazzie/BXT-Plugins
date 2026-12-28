@@ -48,7 +48,7 @@ namespace camera
 		// These are gray.
 		bool DoesNothing(const Setting& setting)
 		{
-			return !setting.slider && (setting.text == "Nothing" || setting.text == "None" || setting.text == "Off" || setting.text == "Hidden");
+			return setting.show == Show::SEARCH || (!setting.slider && (setting.text == "Nothing" || setting.text == "None" || setting.text == "Off" || setting.text == "Hidden"));
 		}
 
 		// The tab for what a button does.
@@ -366,6 +366,8 @@ namespace camera
 		if (tab == MenuTab::OPTIONS) {
 			closed_pages.erase(page);
 			options_part = part;
+			if (place < static_cast<int>(all.size()))
+				closed_parts.erase(all[place].group);
 		} else {
 			closed_parts.erase(part);
 		}
@@ -1061,7 +1063,7 @@ namespace camera
 				all.push_back(row);
 			}
 		}
-		has_more = std::any_of(all.begin(), all.end(), [](const Setting& row) { return row.show == Show::ALL; });
+		has_more = tab != MenuTab::OPTIONS && std::any_of(all.begin(), all.end(), [](const Setting& row) { return row.show == Show::ALL; });
 		if (tab == MenuTab::OPTIONS)
 			ReadTree();
 		const bool is_new = settings.empty();
@@ -1074,17 +1076,21 @@ namespace camera
 			parts.push_back(part);
 			if (!Shows(row))
 				continue;
-			const bool folders = tab != MenuTab::OPTIONS && !part.empty(), closed = folders && closed_parts.count(part);
-			if (folders && std::exchange(last_part, part) != part) {
+			if (tab == MenuTab::OPTIONS && part != options_part)
+				continue;
+			// The tab for options has the parts at the side.
+			const auto header = tab == MenuTab::OPTIONS ? row.group : part;
+			const bool closed = !header.empty() && closed_parts.count(header);
+			if (std::exchange(last_part, header) != header && !header.empty()) {
 				Setting folder;
-				folder.name = folder.part = part;
+				folder.name = folder.part = folder.group = header;
 				folder.slider = false;
 				folder.folder = closed ? Setting::Folder::CLOSED : Setting::Folder::OPEN;
 				folder.help = "Enter or a click opens or closes this part.";
 				settings.push_back(folder);
 				places.push_back(-1);
 			}
-			if (closed || (tab == MenuTab::OPTIONS && part != options_part))
+			if (closed)
 				continue;
 			settings.push_back(std::move(row));
 			places.push_back(static_cast<int>(parts.size()) - 1);
@@ -1109,7 +1115,8 @@ namespace camera
 
 	bool Menu::Shows(const Setting& row) const
 	{
-		return row.show == Show::SIMPLE || (row.show == Show::ALL && !actions.Simple()) || (shows_whole && row.part == whole_part);
+		// The options have room for everything, and what does nothing now is gray there.
+		return tab == MenuTab::OPTIONS || row.show == Show::SIMPLE || (row.show == Show::ALL && !actions.Simple()) || (shows_whole && row.part == whole_part);
 	}
 
 	std::string Menu::SetPlace(int place, float value)
@@ -2373,6 +2380,13 @@ namespace camera
 		}
 	}
 
+	std::string Menu::HowToTurn()
+	{
+		const auto turn = KeyName(Key(MenuTab::CAMERAS, MenuAction::HOLD_TURN));
+		const auto pointer = KeyName(PointerKey());
+		return turn.empty() || turn == pointer ? "" : "hold " + (pointer.empty() ? "" : pointer + " and ") + turn + " and move the mouse";
+	}
+
 	void Menu::DrawFirstSteps(Canvas& canvas, const Area& area)
 	{
 		const int left = area.x + GAP, end = area.y + area.height;
@@ -2394,10 +2408,12 @@ namespace camera
 		if (actions.Enabled(MenuAction::UNDO))
 			step(MenuAction::UNDO, "Takes back your last change");
 		y += GAP;
-		const char* const tips[] = { "Then you can:", "- Right click a camera for everything it can do", "- Hold the mouse over a button to see what it's for" };
-		if (y + 3 * (canvas.line + 4) > end)
-			return;
+		const auto how = HowToTurn();
+		const auto turn = how.empty() ? std::string() : "- Turn a camera: " + how;
+		const char* const tips[] = { "Then you can:", "- Right click a camera for everything it can do", "- Hold the mouse over a button to see what it's for", turn.c_str() };
 		for (const auto tip : tips) {
+			if (y + canvas.line + 4 > end)
+				return;
 			canvas.Text(left, y, Fit(canvas, tip, area.width - 2 * GAP), tip == tips[0] ? ACCENT : WHITE);
 			y += canvas.line + 4;
 		}
@@ -2433,7 +2449,7 @@ namespace camera
 			const bool hover = free ? area.Has(mouse_x, mouse_y) : i == dragged;
 			// A part of a camera's settings is a box, with an orange bar for its name and along its side. The
 			// gap above the name is inside its row, so that all rows stay the same size.
-			const bool boxed = !ShowsDemos() && tab != MenuTab::OPTIONS && !shown.part.empty();
+			const bool boxed = !ShowsDemos() && !(tab == MenuTab::OPTIONS ? shown.group : shown.part).empty();
 			const bool heading = shown.folder != Setting::Folder::NO;
 			if (boxed)
 				DrawBox(canvas, { area.x, area.y, area.width - GAP / 2, area.height }, "", false, !heading, heading);
@@ -2459,7 +2475,7 @@ namespace camera
 				rows.push_back({ i, area, {} });
 				continue;
 			}
-			const int indent = tab != MenuTab::OPTIONS && !shown.part.empty() ? canvas.TextWidth("- ") : 0;
+			const int indent = boxed ? canvas.TextWidth("- ") : 0;
 			canvas.Text(area.x + GAP + indent, area.y + 4, Fit(canvas, shown.name, name_width - 2 * GAP - indent), i == setting ? ACCENT : DoesNothing(shown) ? GRAY : WHITE);
 			const Area whole{ area.x + name_width, area.y + 2, area.width - name_width - 2 * GAP, area.height - 4 };
 			Area slider{ whole.x, area.y + area.height / 2 - 2, whole.width - value_width, 4 };
@@ -2467,9 +2483,9 @@ namespace camera
 				const float part = std::min(std::max((shown.value - shown.min) / (shown.max - shown.min), 0.0f), 1.0f);
 				const int filled = static_cast<int>(part * (slider.width - 1));
 				canvas.Fill(slider, { 1, 1, 1, 0.2f });
-				canvas.Fill({ slider.x, slider.y, filled, slider.height }, ACCENT);
-				canvas.Fill({ slider.x + filled - 3, area.y + 5, 7, area.height - 10 }, hover ? ACCENT : WHITE);
-				canvas.Text(whole.x + whole.width - canvas.TextWidth(shown.text), area.y + 4, shown.text, WHITE);
+				canvas.Fill({ slider.x, slider.y, filled, slider.height }, DoesNothing(shown) ? GRAY : ACCENT);
+				canvas.Fill({ slider.x + filled - 3, area.y + 5, 7, area.height - 10 }, hover ? ACCENT : DoesNothing(shown) ? GRAY : WHITE);
+				canvas.Text(whole.x + whole.width - canvas.TextWidth(shown.text), area.y + 4, shown.text, DoesNothing(shown) ? GRAY : WHITE);
 			} else {
 				if (!shown.info)
 					canvas.Fill(whole, hover ? HOVER : BUTTON);
@@ -3258,6 +3274,9 @@ namespace camera
 			const auto over = std::find_if(rows.begin(), rows.end(), [&](const Row& row) { return points && row.area.Has(mouse_x, mouse_y); });
 			const int shown = dragged >= 0 ? dragged : over != rows.end() ? over->setting : setting;
 			const int lock = points && message.empty() ? LockUnderPointer() : -1;
+			const bool on_camera = points && (tab == MenuTab::CAMERAS || tab == MenuTab::PATH) && name_list.area.Has(mouse_x, mouse_y)
+				&& name_list.first + (static_cast<int>(mouse_y) - name_list.area.y) / row_height < static_cast<int>(cameras.size());
+			const auto turn = HowToTurn();
 			const bool help = message.empty() && shown < static_cast<int>(settings.size());
 			const bool on_folder = shows_results && !results.empty() && results[found].what == Result::FOLDER;
 			const auto text = ordering ? message : on_folder ? "Enter or a click opens or closes this folder, and Esc ends the search."
@@ -3266,6 +3285,7 @@ namespace camera
 				: !Active() && message.empty() ? "Hold " + KeyName(PointerKey()) + " to use the menu. A right click on a free place then keeps the pointer."
 				: lock >= 0 ? actions.LockOf(lock) == MenuActions::Lock::LOCKED ? "This camera can't be moved or removed by accident. A click unlocks it."
 					: "A click locks this camera, so that it can't be moved or removed by accident."
+				: on_camera && message.empty() ? "Right click a camera for everything it can do." + (turn.empty() ? "" : " To turn the selected one, " + turn + ".")
 				: help ? settings[shown].help : message;
 			DrawWrapped(canvas, left, bottom, inside, text, message.empty() || searching ? GRAY : WHITE, detach_width ? detach_width + GAP : 0);
 		}

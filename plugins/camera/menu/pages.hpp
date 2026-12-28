@@ -28,6 +28,7 @@ namespace camera
 		std::function<std::string(float)> set_number = {};
 		bool plays = false; // The demo that plays now.
 		std::string part = {}; // Of its page, see Setting.
+		std::string group = {}; // The same.
 		std::string path = {}; // Of a demo, see Setting.
 		Show show = Show::SIMPLE;
 		bool info = false; // Only to read.

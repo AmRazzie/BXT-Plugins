@@ -34,7 +34,7 @@ namespace camera
 
 	// Which settings the player sees. The search finds all of them.
 	enum class Show { SIMPLE, // Always.
-		ALL, // Not if the menu only shows the simple settings.
+		ALL, // Not if the menu only shows the simple settings. The options always have them.
 		SEARCH }; // It doesn't do anything now.
 
 	// Something to change in the menu.
@@ -52,6 +52,7 @@ namespace camera
 		std::string part = {};
 		bool plays = false; // This demo plays now.
 		bool info = false; // Only to read.
+		std::string group = {}; // A part of a page in the options can have some that belong together. They get a header there.
 		std::string path = {}; // Of this demo, with its folders. Empty for everything else.
 		Show show = Show::SIMPLE;
 	};
@@ -319,6 +320,8 @@ namespace camera
 		void EndGuide();
 		// At the bottom of the open menu.
 		void Tell(const std::string& text) { message = text; }
+		// What the player has to hold, or an empty text without a key.
+		std::string HowToTurn();
 		// The button under the pointer in the last frame, for looking into problems.
 		std::string PointedButton();
 		// If the player chose one, the menu only gets the mouse and the keys while it's held. The game has them before that.
@@ -469,6 +472,8 @@ namespace camera
 		std::string MenuKey();
 		std::string HowToPress(MenuAction action);
 		std::string HowToOpen();
+		bool OpenInGuide();
+		void ShowInGuide(MenuTab shown);
 		void GuideText(std::string& heading, std::string& text, std::vector<GuideButton>& choices);
 		void DrawGuide(Canvas& canvas, const Area* picture);
 		void PlaceGuide(const Canvas& canvas, int width, int height, const Area* picture);
@@ -664,6 +669,7 @@ namespace camera
 			int cameras = 0; // When the step started.
 			bool started = false; // Flying or recording, which also has to stop.
 			bool done = false;
+			bool opened = false; // The guide opened the menu, so it also closes it.
 			bool pointer_chosen = false, chooses_pointer = false;
 			std::string example; // The name of the menu that the player maybe doesn't want.
 			bool held = false;

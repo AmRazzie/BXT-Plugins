@@ -3953,7 +3953,13 @@ static void TestLists()
 		std::vector<std::string> player_keys;
 		std::vector<std::string> PlayerKeys() override { return player_keys; }
 		MenuAction run = MenuAction::NONE;
-		void RunInGame(MenuAction action) override { run = action; }
+		std::function<void()> opens;
+		void RunInGame(MenuAction action) override
+		{
+			run = action;
+			if (opens)
+				opens();
+		}
 		bool asked = false;
 		bool Asked() override { return std::exchange(asked, false); }
 		std::string renamed, deleted;
@@ -5095,13 +5101,15 @@ static void TestLists()
 	actions.facts.records = true;
 	draw();
 	actions.facts.records = false;
+	// The guide opens the pages that it's about, and closes the menu after that.
+	actions.opens = [&] { menu.Open(); };
 	draw();
+	CHECK(menu.IsOpen() && menu.Tab() == MenuTab::OPTIONS);
 	next();
-	CHECK(actions.guide == 6 && has("Watch your demos"));
-	menu.Open();
-	menu.ShowTab(MenuTab::DEMOS);
-	draw();
+	CHECK(actions.guide == 6 && has("Watch your demos") && menu.Tab() == MenuTab::DEMOS);
 	next();
+	CHECK(!menu.IsOpen());
+	actions.opens = nullptr;
 	// The example is only there until the player says no.
 	CHECK(actions.guide == 7 && has("A menu of your own") && ReadOwnMenus(actions.own).size() == 1 && !has("Next\n"));
 	click_on("Back");
@@ -6171,18 +6179,32 @@ static void TestGuideInGame()
 	cvars["bxt_camera_guide_step"] = "2";
 	drawn("");
 	Command("bxt_camera_add", { "one" });
-	CHECK(drawn("Here is your new camera."));
+	CHECK(drawn("Here is your new camera.") && drawn("MOUSE3"));
 	cvars["bxt_camera_guide_step"] = "3";
 	drawn("");
-	CHECK(!drawn("This camera follows you."));
+	// It shows the page that it's about.
+	CHECK(!drawn("This camera follows you.") && drawn("Field of view") && drawn("Search"));
 	Command("bxt_camera_follow", { "player" });
 	CHECK(drawn("This camera follows you."));
 	cvars["bxt_camera_guide_step"] = "4";
 	drawn("");
+	CHECK(!drawn("Search"));
 	Command("bxt_camera_freecam");
 	CHECK(drawn("To stop:"));
 	Command("bxt_camera_freecam");
 	CHECK(drawn("Your own view is back."));
+	cvars["bxt_camera_guide_step"] = "6";
+	drawn("");
+	CHECK(drawn("This is the tab \"Demos\".") && drawn("Search"));
+	cvars["bxt_camera_guide_step"] = "7";
+	drawn("");
+	CHECK(!drawn("Search"));
+	// The player opened this one.
+	Command("bxt_camera_demo_menu");
+	cvars["bxt_camera_guide_step"] = "4";
+	drawn("");
+	CHECK(drawn("Search"));
+	Command("bxt_camera_demo_menu");
 	cvars["bxt_camera_guide_step"] = "8";
 	CHECK(drawn("You're ready"));
 	Command("bxt_camera_guide");
@@ -6256,9 +6278,39 @@ static void TestFirstMenus()
 	search("crosshair");
 	CHECK(drawn("Where you aim") && IsSelected("Crosshair"));
 	search("settings in the menu");
-	CHECK(drawn("Simple shows the settings") && !drawn("Automatic\n"));
+	CHECK(drawn("Simple only shows the settings") && drawn("Position") && !drawn("All settings"));
 	key(K_RIGHTARROW);
-	CHECK(cvars["bxt_camera_menu_simple"] == "0" && drawn("Position"));
+	CHECK(cvars["bxt_camera_menu_simple"] == "0" && drawn("Position") && !drawn("Simple settings"));
+	// The options for how good videos look.
+	search("video size");
+	CHECK(IsSelected("Video size") && drawn("- Quality") && drawn("Save sound as") && drawn("Like the game") && drawn("Bitrate (Mbit/s)") && drawn("Automatic"));
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_record_height"] == "2160" && drawn("2160p (4K)"));
+	key(K_LEFTARROW);
+	CHECK(cvars["bxt_camera_record_height"] == "0");
+	cvars["bxt_camera_record_height"] = "900";
+	CHECK(drawn("900p"));
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_record_height"] == "0");
+	search("quality is set by");
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_record_quality"] == "75");
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_record_quality"] == "0");
+	search("video format");
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_record_codec"] == "h265" && drawn("H.265"));
+	search("made by");
+	key(K_RIGHTARROW);
+	CHECK(cvars["bxt_camera_record_encoder"] == "nvenc");
+	// Its header closes it.
+	for (int i = 0; i < 7; ++i)
+		key(K_UPARROW);
+	CHECK(drawn("- Quality") && IsSelected("- Quality"));
+	key(K_ENTER);
+	CHECK(drawn("+ Quality") && !drawn("Video size") && drawn("Save sound as"));
+	search("video size");
+	CHECK(drawn("- Quality") && IsSelected("Video size"));
 	key('o');
 	CHECK(drawn("Steady in jumps"));
 	// The button below the list does the same, also with a key. The tab for demos has nothing for it.
@@ -6283,7 +6335,7 @@ static void TestFirstMenus()
 	const auto old_binding = fake.client.Key_LookupBinding;
 	fake.console.clear();
 	Command("bxt_camera_help");
-	CHECK(Printed("bxt_camera_menu ") && Printed("bxt_camera_record ") && Printed("bind F8 bxt_camera_menu"));
+	CHECK(Printed("hold ALT and MOUSE3 and move the mouse") && Printed("bxt_camera_menu ") && Printed("bxt_camera_record ") && Printed("bind F8 bxt_camera_menu"));
 	fake.client.Key_LookupBinding = [](const char* command) -> const char* { return std::string(command) == "bxt_camera_menu" ? "F7" : nullptr; };
 	fake.console.clear();
 	Command("bxt_camera_help");

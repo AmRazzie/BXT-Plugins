@@ -201,7 +201,12 @@ namespace camera
 				sound_file.show = Show::ALL;
 				sound_file.help = "If there are more files than one video, they get their own folder. If each view has its own sounds, there's always a WAV file from "
 					"the camera and one from the player, also with only one video.";
-				AddPart(rows, "Recording", { views, record_hud, sounds, sound_file });
+				std::vector<Row> recording = { views, record_hud, sounds, sound_file };
+				for (auto& one : Quality()) {
+					one.group = "Quality";
+					recording.push_back(std::move(one));
+				}
+				AddPart(rows, "Recording", recording);
 				auto cones_long = Switch("Cones end", cvars.cones_long, "After a short way", "At the walls");
 				cones_long.show = Show::ALL;
 				cones_long.help = "At the walls, the lines go around the whole area that a camera sees. Doors and other moving things don't stop them.";
@@ -220,6 +225,49 @@ namespace camera
 						"While your mouse turns a camera around you, you can turn to where it looks as soon as you move or shoot.", Show::ALL),
 				});
 				return rows;
+			}
+
+			// One of these texts for a variable.
+			static Row Choice(const char* name, bxt_cvar* cvar, const std::vector<std::string>& texts, const std::vector<std::string>& values)
+			{
+				const auto now = std::find(values.begin(), values.end(), LowerText(cvar));
+				return { name, cvar, 0, 0, 1, texts, now == values.end() ? 0 : static_cast<int>(now - values.begin()), [cvar, values](int value) {
+					api->cvar_set(plugin, cvar, values[value].c_str());
+					return std::string();
+				} };
+			}
+
+			// How good videos look, and what makes them.
+			static std::vector<Row> Quality()
+			{
+				std::vector<std::string> sizes = { "Like the game", "2160p (4K)", "1440p", "1080p", "720p", "480p" }, heights = { "0", "2160", "1440", "1080", "720", "480" };
+				const auto height = std::to_string(static_cast<int>(Number(cvars.record_height, 0, 16384)));
+				// The command can have any number.
+				if (std::find(heights.begin(), heights.end(), height) == heights.end()) {
+					sizes.push_back(height + "p");
+					heights.push_back(height);
+				}
+				auto size = Choice("Video size", cvars.record_height, sizes, heights);
+				size.value = static_cast<int>(std::find(heights.begin(), heights.end(), height) - heights.begin());
+				const bool constant = Number(cvars.record_quality, 0, 100) >= 1;
+				Row kind{ "Quality is set by", cvars.record_quality, 0, 0, 1, { "Bitrate", "Picture quality" }, constant, [](int value) {
+					constexpr float GOOD = 75;
+					SetNumber(cvars.record_quality, value ? GOOD : 0.0f);
+					return std::string();
+				} };
+				return {
+					With(size, "The height of videos. A video never gets bigger than the game's window."),
+					With({ "Frames per second", cvars.record_fps, 10, 240, 10 }, "More looks smoother, and is more work for your computer."),
+					With(kind, "With a bitrate, you know how big the file gets. With picture quality, every scene looks equally good, and the file gets as big as it needs to."),
+					With({ "Bitrate (Mbit/s)", cvars.record_bitrate, 1, 200, 1 }, "More looks better and makes bigger files. With 20, one minute is about 150 MB.", constant ? Show::SEARCH : Show::ALL),
+					With({ "Picture quality", cvars.record_quality, constant ? 1.0f : 0.0f, 100, 1 }, "70 to 80 is a good start. 100 hardly differs from the game, and makes very big files.", constant ? Show::ALL : Show::SEARCH),
+					With(Choice("Video format", cvars.record_codec, { "H.264", "H.265" }, { "h264", "h265" }),
+						"H.264 plays everywhere. H.265 looks better at the same size, but some programs can't play it.", Show::ALL),
+					With(Choice("Made by", cvars.record_encoder, { "Automatic", "NVIDIA card (NVENC)", "Any graphics card", "Processor" }, { "auto", "nvenc", "gpu", "cpu" }),
+						"Automatic tries an NVIDIA graphics card first, then another one, and then the processor.", Show::ALL),
+					With(Switch("Use ffmpeg", cvars.record_ffmpeg, "No", "If it's there"),
+						"It needs ffmpeg.exe in the plugin's folder. Without it, the encoder of Windows makes the videos, which can fail for big ones.", Show::ALL),
+				};
 			}
 
 			std::vector<Row> Defaults() override

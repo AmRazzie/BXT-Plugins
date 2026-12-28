@@ -87,7 +87,9 @@ namespace camera
 			RemoveExample();
 		// Only the place stays.
 		const float x = guide.x, y = guide.y;
+		const bool opened = guide.opened;
 		guide = {};
+		guide.opened = opened;
 		guide.x = x;
 		guide.y = y;
 		actions.SetGuideStep(step);
@@ -133,6 +135,31 @@ namespace camera
 		guide.chooses_pointer = pointer;
 	}
 
+	bool Menu::OpenInGuide()
+	{
+		if (open)
+			return true;
+		actions.RunInGame(MenuAction::OPTIONS);
+		guide.opened = open;
+		return open;
+	}
+
+	// A step about a page of the menu shows that page.
+	void Menu::ShowInGuide(MenuTab shown)
+	{
+		if (!OpenInGuide())
+			return;
+		ShowTab(shown);
+		if (shown == MenuTab::OPTIONS) {
+			closed_pages.erase(MenuPage::CAMERA_OPTIONS);
+			closed_parts.erase("Quality");
+			ShowOptions(MenuPage::CAMERA_OPTIONS, "Recording");
+		} else if (page != MenuPage::MAIN) {
+			ShowPage(MenuPage::MAIN);
+		}
+		Refresh();
+	}
+
 	// Whether the player did what this step is about.
 	bool Menu::TriedInGuide(int step, const GuideFacts& now)
 	{
@@ -157,9 +184,16 @@ namespace camera
 		if (step == ENDED)
 			return;
 		const auto now = actions.ForGuide();
+		guide.opened = guide.opened && open;
 		if (guide.step != step) {
 			guide.step = step;
 			guide.cameras = now.cameras;
+			if (step == FOLLOWS)
+				ShowInGuide(MenuTab::CAMERAS);
+			else if (step == DEMOS)
+				ShowInGuide(MenuTab::DEMOS);
+			else if (guide.opened)
+				Close();
 			guide.done = TriedInGuide(step, now);
 			if (step == OWN_MENU)
 				ShowExample();
@@ -175,7 +209,11 @@ namespace camera
 			guide.pointer_chosen = PointerKey() != 0;
 		}
 		// The player decides when it goes on, but then the button for that blinks.
-		guide.done = guide.done || TriedInGuide(step, now);
+		if (guide.done || !TriedInGuide(step, now))
+			return;
+		guide.done = true;
+		if (step == VIDEO)
+			ShowInGuide(MenuTab::OPTIONS);
 	}
 
 	// A small menu that is already there, so that the player sees what it's about.
@@ -314,6 +352,7 @@ namespace camera
 		case FIRST_CAMERA:
 			heading = "Your first camera";
 			text = guide.done ? "Here is your new camera. You see its picture in the corner of the screen, also while you play."
+					+ (HowToTurn().empty() ? "" : " To turn it, " + HowToTurn() + ". One that watches you turns by itself.")
 				: open && page == MenuPage::KINDS ? "Choose one of these presets. The camera gets placed where you are, and you can change everything about it later."
 				: HowToPress(MenuAction::ADD) + " Then choose a preset, and the camera gets placed where you are.";
 			break;
@@ -333,13 +372,13 @@ namespace camera
 			break;
 		case VIDEO:
 			heading = "Record a video";
-			text = guide.done ? "Your video is in the folder bxt_plugins\\camera\\videos. The options for cameras have the quality, the sound and more."
+			text = guide.done ? "Your video is in the folder bxt_plugins\\camera\\videos. In the options, \"Recording\" has what it shows, its sounds and its quality."
 				: guide.started ? "It records what the camera sees, without the menus. To stop: " + HowToPress(MenuAction::RECORD)
 				: no_camera ? needs_camera() : HowToPress(MenuAction::RECORD);
 			break;
 		case DEMOS:
 			heading = "Watch your demos";
-			text = guide.done ? "A click plays a demo, and there you can pause, go back, and use cameras too. It ends your current game, so save first."
+			text = guide.done ? "This is the tab \"Demos\". A click plays a demo, and then you can pause, go back, and use cameras too. It ends your current game, so save first."
 				: open ? "Click the tab \"Demos\"." : HowToOpen() + ", and click the tab \"Demos\".";
 			break;
 		case OWN_MENU:

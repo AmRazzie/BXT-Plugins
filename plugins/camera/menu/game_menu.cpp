@@ -133,6 +133,7 @@ namespace camera
 					setting.plays = row.plays;
 					setting.path = row.path;
 					setting.part = row.part;
+					setting.group = row.group;
 					setting.show = row.show;
 					setting.info = row.info;
 					if (setting.slider) {
@@ -576,7 +577,7 @@ namespace camera
 			{
 				const bool moved = !camera::Text(cvars.menu_position).empty();
 				auto simple = Switch("Settings in the menu", cvars.menu_simple, "All", "Simple");
-				simple.help = "Simple shows the settings that most people need. All shows every setting. The search always finds all of them.";
+				simple.help = "Simple only shows the settings that most people need for a camera. The options and the search always have all of them.";
 				Row position{ "Position", nullptr, 0, 0, 1, { "Automatic", "Yours" }, moved, [](int value) {
 					api->cvar_set(plugin, cvars.menu_position, "");
 					return std::string(value ? "Drag the top of the menu to move it." : "");
@@ -1212,6 +1213,9 @@ namespace camera
 			name.resize(WIDTH, ' ');
 			Print("  " + name + command.text + (key.empty() ? "" : " (" + key + ")"));
 		}
+		const auto turn = menu.HowToTurn();
+		if (!turn.empty())
+			Print("To turn a camera while you use the menus, " + turn + ".");
 		Print(menu_key.empty() ? "The menu needs a keybind: bind F8 bxt_camera_menu" : "Press " + menu_key + " for the menu. Everything else is in there.");
 	}
 
