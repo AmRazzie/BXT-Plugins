@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "camera.hpp"
@@ -48,6 +49,14 @@ namespace camera
 		Vec3 origin;
 		float volume = 1, attenuation = 0;
 		int flags = 0, pitch = 100;
+		bool only_player = false; // Nobody else hears it. Demos don't have this.
+	};
+
+	// Where something is heard from.
+	struct Ears
+	{
+		Vec3 origin, angles;
+		bool player = false;
 	};
 
 	// A sound as data in a demo, or without a sound, the start of all of them.
@@ -86,8 +95,8 @@ namespace camera
 		// The ones that repeat, see above.
 		const std::vector<SoundStart>& Remembered() const { return remembered; }
 
-		// Adds samples for the left and the right side.
-		void Mix(const Vec3& origin, const Vec3& angles, int count, double now, std::vector<int16_t>& out);
+		// Samples for the left and the right side, for each one. The number of ears can't change after Begin().
+		void Mix(const std::vector<Ears>& ears, int count, double now, std::vector<std::vector<int16_t>>& out);
 
 	private:
 		struct Part
@@ -103,7 +112,7 @@ namespace camera
 			std::deque<Part> parts;
 			double time; // When the game started it.
 			bool started = false;
-			float left = 0, right = 0;
+			std::vector<std::pair<float, float>> strengths; // Left and right, for every one of the ears.
 		};
 
 		void Start(const SoundStart& sound, double now, bool only_loops);

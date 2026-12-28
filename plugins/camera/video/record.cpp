@@ -19,7 +19,7 @@ namespace camera
 			if (description.empty())
 				return;
 			told_description = true;
-			Print("The video is " + description + ".");
+			Print((recording->Settings().view == RecordSettings::View::BOTH ? "The videos are " : "The video is ") + description + ".");
 		}
 
 		// Prints what's wrong and returns false if a setting isn't possible.
@@ -59,17 +59,20 @@ namespace camera
 	{
 		if (!recording->Active())
 			return;
-		const auto path = recording->Path().u8string();
+		std::string files;
+		const auto all = recording->Settings().Files();
+		for (const auto& file : all)
+			files += (files.empty() ? "" : ", ") + file.u8string();
 		const bool saved_video = recording->Stop();
 		TellDescription();
 		if (saved_video) {
-			Print("Saved the video, " + TimeText(recording->Seconds()) + ": " + path);
+			Print((all.size() > 1 ? "Saved the videos and sounds, " : "Saved the video, ") + TimeText(recording->Seconds()) + ": " + files);
 			return;
 		}
 		const auto error = recording->Error();
 		Print("The recording stopped because " + (error.empty() ? "the camera's view was never drawn" : error) + ".");
 		if (!error.empty() && recording->Seconds() > 0)
-			Print("What was recorded before that may be in " + path);
+			Print("What was recorded before that may be in " + files);
 	}
 
 	void BXT_CALL RecordCommand(bxt_plugin*, int argc, const char* const* argv, void*)
@@ -93,20 +96,33 @@ namespace camera
 		std::error_code error;
 		const auto videos = plugin_folder / "videos";
 		std::filesystem::create_directories(videos, error);
-		const auto path = videos / std::filesystem::u8path(name + ".mp4");
-		if (std::filesystem::exists(path, error)) {
-			Print("There's already a video with this name: " + path.u8string());
-			return;
-		}
-		VideoFormat format;
+		RecordSettings settings;
+		settings.path = videos / std::filesystem::u8path(name);
+		using View = RecordSettings::View;
+		settings.view = static_cast<View>(static_cast<int>(Number(cvars.record_view, 0, 2)));
+		settings.hud = Enabled(cvars.record_hud);
+		settings.sound = static_cast<RecordSettings::Sound>(static_cast<int>(Number(cvars.record_sound_from, 0, 2)));
+		settings.sound_file = Enabled(cvars.record_sound_file);
+		settings.mixer = Enabled(cvars.record_sound) ? mixer.get() : nullptr;
+		settings.ears = [](bool player) {
+			const auto& place = player || !shown ? player_view : shown->place;
+			return Ears{ place.origin, place.angles, player };
+		};
+		for (const auto& file : settings.Files())
+			if (std::filesystem::exists(file, error)) {
+				Print("There's already a video with this name: " + file.u8string());
+				return;
+			}
+		auto& format = settings.format;
 		if (!ReadVideoSettings(format))
 			return;
 		if (format.ffmpeg && !std::filesystem::exists(plugin_folder / "ffmpeg.exe", error))
 			Print("There's no ffmpeg.exe in the plugin's folder, so the encoder of Windows makes the video. It can fail for big videos. ENCODER.md tells how to get ffmpeg.");
 		told_description = false;
-		recording->Start(path, format, static_cast<int>(Number(cvars.record_height, 0, 16384)),
-			Enabled(cvars.record_sound) ? mixer.get() : nullptr);
-		Print("Recording the camera's view. Run bxt_camera_record again to stop.");
+		settings.max_height = static_cast<int>(Number(cvars.record_height, 0, 16384));
+		recording->Start(settings);
+		const char* const what[] = { "the camera's view", "the main view with the camera's picture", "the camera's view and the main view" };
+		Print(std::string("Recording ") + what[static_cast<int>(settings.view)] + ". Run bxt_camera_record again to stop.");
 	}
 
 	void UpdateRecording()

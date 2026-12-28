@@ -105,14 +105,35 @@ namespace camera
 			next_HUD_VidInit();
 		}
 
+		void TakeMain()
+		{
+			if (!recording->HasMain() || game->video_waits)
+				return;
+			int window[4];
+			game->GetViewport(window);
+			recording->TakeMain(window);
+		}
+
+		// While there's a video of the camera, the picture in the corner is a copy of it.
+		void DrawCorner()
+		{
+			int rectangle[4];
+			if (recording->HasCamera() && !game->video_waits && view->CornerRectangle(rectangle))
+				recording->DrawPicture(rectangle, Camera::BORDER);
+		}
+
 		void __cdecl HUD_Redraw(float time, int intermission)
 		{
 			// All views are drawn.
 			EndViews();
-			// While there's a video, the picture in the corner is a copy of it.
-			int rectangle[4];
-			if (recording->Active() && !game->video_waits && view->CornerRectangle(rectangle))
-				recording->DrawPicture(rectangle, Camera::BORDER);
+			// The camera has its own video then, so its picture isn't in the one of the main view.
+			const bool both = recording->HasCamera() && recording->HasMain();
+			if (both && !recording->HasHud())
+				TakeMain();
+			if (!both || !recording->HasHud())
+				DrawCorner();
+			if (!both && !recording->HasHud())
+				TakeMain();
 			const HiddenHud hidden;
 			next_HUD_Redraw(time, intermission);
 		}
@@ -261,6 +282,10 @@ namespace camera
 				&& cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 				&& cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 				&& cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
+				&& cvar(cvars.record_sound_from, "bxt_camera_record_sound_from", "0")
+				&& cvar(cvars.record_sound_file, "bxt_camera_record_sound_file", "0")
+				&& cvar(cvars.record_view, "bxt_camera_record_view", "0")
+				&& cvar(cvars.record_hud, "bxt_camera_record_hud", "1")
 				&& cvar(cvars.record_ffmpeg, "bxt_camera_record_ffmpeg", "1")
 				&& cvar(cvars.record_encoder, "bxt_camera_record_encoder", "auto")
 				&& cvar(cvars.record_codec, "bxt_camera_record_codec", "h264")
@@ -272,18 +297,25 @@ namespace camera
 		{
 			bxt_screen screen;
 			api->screen(plugin, &screen);
+			DrawOwnCrosshairs(screen);
+			// Everything after this isn't in videos.
+			if (recording->HasHud()) {
+				TakeMain();
+				if (recording->HasCamera())
+					DrawCorner();
+			}
 			// Without the HUD, there's only what the player sees in the level.
 			if ((demo::Moving() || demo::Paused()) && (MenuOpen() || !Enabled(cvars.hide_hud)))
 				api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
 					demo::Moving() ? "Moving in the demo" : demo::AtEnd() ? "This is the end of the demo" : "The demo is paused", nullptr);
 			const auto picture = DrawView(screen);
-			DrawOwnCrosshairs(screen);
 			DrawMenu(screen, { picture.x, picture.y, picture.width, picture.height });
 		}
 
 		void BXT_CALL World(bxt_plugin*, const char*, void*)
 		{
-			if (view->DrawingPlayer())
+			// These are never in a video, so they aren't on the screen while it gets recorded.
+			if (view->DrawingPlayer() && !recording->HasMain())
 				path::Draw();
 		}
 

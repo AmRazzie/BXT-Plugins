@@ -143,6 +143,27 @@ namespace camera
 					return std::string();
 				} };
 				cones.help = "Shows where your cameras are and what they see. The selected one is orange. Videos that you record never have this.";
+				Row views{ "Videos show", cvars.record_view, 0, 0, 1, { "The camera", "The main view", "Both, in two videos" }, static_cast<int>(Number(cvars.record_view, 0, 2)),
+					[](int value) {
+						SetNumber(cvars.record_view, static_cast<float>(value));
+						return std::string();
+					} };
+				views.help = "The main view has the camera's picture in the corner like on the screen. With both, each one has the full size and that picture isn't in it. "
+					"Cones and lines are hidden while the main view is recorded.";
+				auto record_hud = Switch("HUD in the main view", cvars.record_hud, "Left out", "Recorded");
+				record_hud.help = "The menus of this plugin are never in a video.";
+				const bool has_sound = camera::Enabled(cvars.record_sound);
+				Row sounds{ "Sounds in videos", cvars.record_sound, 0, 0, 1, { "None", "From the camera", "From the player", "Each view its own" },
+					has_sound ? 1 + static_cast<int>(Number(cvars.record_sound_from, 0, 2)) : 0, [](int value) {
+						SetNumber(cvars.record_sound, value ? 1.0f : 0.0f);
+						if (value)
+							SetNumber(cvars.record_sound_from, static_cast<float>(value - 1));
+						return std::string();
+					} };
+				sounds.help = "What is heard where the camera is, or where the player is. Only the player hears the voice of the suit. "
+					"With their own, a video of the camera has its sounds, and one of the main view has yours.";
+				auto sound_file = Switch("Sound is", cvars.record_sound_file, "In the video", "A WAV file next to it");
+				AddPart(rows, "Recording", { views, record_hud, sounds, sound_file });
 				auto cones_long = Switch("Cones end", cvars.cones_long, "After a short way", "At the walls");
 				cones_long.help = "At the walls, the lines go around the whole area that a camera sees. Doors and other moving things don't stop them.";
 				auto ray = Switch("Line from the middle", cvars.ray, "Hidden", "Shown");

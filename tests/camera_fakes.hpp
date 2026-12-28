@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,13 @@ struct FakeVideo
 	int loudest = 0;
 	bool sound_late = false;
 	bool finished = false;
+	struct File
+	{
+		int frames = 0, loudest = 0;
+		size_t sound = 0;
+	};
+	// Every video is written on its own thread.
+	std::map<std::string, File> files;
 };
 extern FakeVideo fake_video;
 

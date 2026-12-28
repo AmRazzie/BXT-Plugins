@@ -800,7 +800,7 @@ static void TestPlugin()
 	event_api.EV_StopSound = GameStopEvent;
 	fake.client.pEventAPI = &event_api;
 	fake.client.COM_LoadFile = [](char* path, int, int* size) -> byte* {
-		if (std::string(path) != "sound/test/beep.wav")
+		if (std::string(path) != "sound/test/beep.wav" && std::string(path) != "sound/test/fvox/beep.wav")
 			return nullptr;
 		const auto wave = MakeWave(22050, 1, 16, std::vector<int>(5000, 10000));
 		*size = static_cast<int>(wave.size());
@@ -4901,7 +4901,7 @@ static void TestMenu()
 	// The options.
 	key('o');
 	draw();
-	CHECK(drawn("- Cameras") && IsSelected("    Picture") && drawn("- Default settings") && drawn("+ Keys") && drawn("Picture size") && !drawn("Flying speed"));
+	CHECK(drawn("- Cameras") && IsSelected("    Picture") && drawn("+ Default settings") && drawn("+ Keys") && drawn("Picture size") && !drawn("Flying speed"));
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera"] == "0");
 	key(K_LEFTARROW);
@@ -5680,6 +5680,70 @@ static void TestRecording(const std::filesystem::path& folder)
 	fake.cvars["bxt_camera_record_quality"] = "0";
 	fake.cvars["bxt_camera_record_height"] = "0";
 
+	// The main view, where the camera's picture is drawn like without a video, and then both.
+	fake.cvars["bxt_camera_cones"] = "2";
+	fake.cvars["bxt_camera_path_show_in_picture"] = "1";
+	Command("bxt_camera_add", { "third" });
+	const auto has_lines = [] {
+		fake.lines.clear();
+		fake_drawing.level.clear();
+		fake.events[BXT_EVENT_WORLD](nullptr, "", nullptr);
+		return !fake.lines.empty();
+	};
+	const auto record_views = [&](const char* views, const char* hud, const char* sound_file, int frames) {
+		fake.cvars["bxt_camera_record_view"] = views;
+		fake.cvars["bxt_camera_record_hud"] = hud;
+		fake.cvars["bxt_camera_record_sound_file"] = sound_file;
+		fake_video.files.clear();
+		fake.console.clear();
+		Command("bxt_camera_record", { "views" });
+		steps.clear();
+		CHECK(has_lines() == (*views == '0'));
+		CHECK(DrawFrame() == 3);
+		const auto first = steps;
+		for (int i = 1; i < frames; ++i)
+			DrawFrame();
+		Command("bxt_camera_record");
+		CHECK(has_lines());
+		return first;
+	};
+	DrawFrame();
+	using Steps = std::vector<std::string>;
+	const std::string both_corner = "draw 10 230 320 240";
+	CHECK((record_views("1", "1", "0", 20) == Steps{ "screen" }) && Printed("Recording the main view with") && Printed("Saved the video, "));
+	CHECK(fake_video.files.size() == 1 && fake_video.files["views.mp4"].frames >= 20 && fake_video.files["views.mp4"].sound == fake_video.files["views.mp4"].frames * 735u * 2);
+	CHECK((record_views("1", "0", "0", 5) == Steps{ "screen" }));
+	CHECK((record_views("2", "0", "0", 20) == Steps{ "save", "take", "lines", "screen", both_corner }));
+	CHECK(Printed("The videos are 640x480") && Printed("views.mp4, ") && Printed("views_player.mp4"));
+	CHECK(fake_video.files.size() == 2 && fake_video.files["views.mp4"].frames >= 20
+		&& fake_video.files["views.mp4"].frames == fake_video.files["views_player.mp4"].frames
+		&& fake_video.files["views.mp4"].sound == fake_video.files["views_player.mp4"].sound && fake_video.files["views.mp4"].sound > 0);
+	CHECK((record_views("2", "1", "1", 20) == Steps{ "save", "take", "lines", "screen", both_corner }));
+	CHECK(fake_video.files["views.mp4"].sound == 0 && fake_video.sound_rate == 0 && Printed("views.wav") && !Printed("views_player.wav"));
+	const auto wave_seconds = [&](const char* name) {
+		std::ifstream file(videos / name, std::ios::binary);
+		const std::string data{ std::istreambuf_iterator<char>(file), {} };
+		uint32_t size = 0;
+		if (data.size() < 44 || data.compare(0, 4, "RIFF") || data.compare(36, 4, "data"))
+			return -1.0;
+		std::memcpy(&size, &data[40], 4);
+		return size == data.size() - 44 ? size / 4 / 44100.0 : -1.0;
+	};
+	CHECK(std::abs(wave_seconds("views.wav") - fake_video.files["views.mp4"].frames / 60.0) < 0.001);
+	fake.console.clear();
+	Command("bxt_camera_record", { "views" });
+	CHECK(Printed("There's already a video with this name") && Printed("views.wav"));
+	std::filesystem::remove(videos / "views.wav");
+	fake.cvars["bxt_camera_record_sound_from"] = "2";
+	record_views("2", "1", "1", 5);
+	CHECK(wave_seconds("views.wav") > 0 && wave_seconds("views_player.wav") == wave_seconds("views.wav"));
+	std::filesystem::remove(videos / "views.wav");
+	std::filesystem::remove(videos / "views_player.wav");
+	for (const char* setting : { "bxt_camera_record_sound_from", "bxt_camera_record_view", "bxt_camera_record_sound_file", "bxt_camera_path_show_in_picture" })
+		fake.cvars[setting] = "0";
+	Command("bxt_camera_remove");
+	DrawFrame();
+
 	// Problems stop it, and the camera still works.
 	const auto fails = [&](bool& possible, const char* text) {
 		possible = false;
@@ -5776,7 +5840,9 @@ static void TestSound()
 	const Vec3 here{ 0, 0, 0 };
 	const auto mix = [&](int count, double now = 0) {
 		out.clear();
-		mixer.Mix(here, here, count, now, out);
+		std::vector<std::vector<int16_t>> all;
+		mixer.Mix({ { here, here } }, count, now, all);
+		out = all.at(0);
 		CHECK(out.size() == static_cast<size_t>(count) * 2);
 	};
 	const auto sound = [](int entity, int channel, const char* name, Vec3 origin, float attenuation = 0.8f, int flags = 0) {
@@ -5931,6 +5997,18 @@ static void TestGameSounds()
 	record(true);
 	CHECK(fake_video.loudest > 5000);
 	from_demo = false;
+	// The voice of the suit is only for the player. Each view can have its own sounds.
+	const auto suit = [&](const char* from) {
+		fake.cvars["bxt_camera_record_view"] = "2";
+		fake.cvars["bxt_camera_record_sound_from"] = from;
+		fake_video.files.clear();
+		std::strcpy(name, "test/fvox/beep.wav");
+		record(true);
+		std::strcpy(name, "test/beep.wav");
+		return std::make_pair(fake_video.files["sound.mp4"].loudest > 5000, fake_video.files["sound_player.mp4"].loudest > 5000);
+	};
+	CHECK(suit("0") == std::make_pair(false, false) && suit("1") == std::make_pair(true, true) && suit("2") == std::make_pair(false, true));
+	fake.cvars["bxt_camera_record_view"] = fake.cvars["bxt_camera_record_sound_from"] = "0";
 	heard.clear();
 	unsigned char other[] = { 1, 0, 0, 0, 5, 6, 7, 8 };
 	Hooked(GameReadBuffer)(sizeof(other), other);

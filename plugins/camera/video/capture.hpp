@@ -23,6 +23,8 @@ namespace camera
 		// count is what the picture gets from Fetch(). If there's an only_on_screen, it draws more into the view, which is in
 		// DrawPicture() but not in Fetch().
 		bool TakePicture(int count, const std::function<void()>& only_on_screen);
+		// Copies everything that is on the screen now, also for Fetch().
+		bool TakeScreen(const int window[4], const int size[2], int count);
 		// Draws the last picture with a black border. Does nothing if there isn't one.
 		void DrawPicture(const int rectangle[4], int border);
 
@@ -45,6 +47,8 @@ namespace camera
 		bool MakeImage(Image& image, int image_width, int image_height);
 		void CopyTo(const Image& image);
 		void CopyForScreen(const std::function<void()>& draw);
+		// Starts reading the picture.
+		bool Read(int count);
 		void Draw(const Image& image, const int rectangle[4], int filter, int border);
 		bool Fail(const std::string& text);
 

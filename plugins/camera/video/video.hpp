@@ -23,6 +23,7 @@ namespace camera
 		enum class Encoder { AUTO, GPU, NVENC, CPU } encoder = Encoder::AUTO;
 		bool h265 = false; // Otherwise H.264.
 		bool ffmpeg = true; // With ffmpeg.exe if the player has it.
+		size_t waiting_bytes = 48 * 1024 * 1024; // Of pictures. The game is a 32-bit program, so there isn't much room.
 		int quality = 0; // From 1 to 100 for the same quality all the time, or 0 for using the bitrate.
 	};
 

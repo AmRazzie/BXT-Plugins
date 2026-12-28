@@ -111,6 +111,10 @@ namespace camera
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
 		bxt_cvar* record_sound;
+		bxt_cvar* record_sound_from;
+		bxt_cvar* record_sound_file;
+		bxt_cvar* record_view;
+		bxt_cvar* record_hud;
 		bxt_cvar* record_ffmpeg;
 		bxt_cvar* record_encoder;
 		bxt_cvar* record_codec;

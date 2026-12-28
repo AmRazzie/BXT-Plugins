@@ -264,7 +264,7 @@ namespace camera
 
 	void Mixer::Remember(const SoundStart& sound)
 	{
-		if (sound.channel != CHANNEL_STATIC || IsSentence(sound.name))
+		if (sound.channel != CHANNEL_STATIC || sound.only_player || IsSentence(sound.name))
 			return;
 		const auto it = std::find_if(remembered.begin(), remembered.end(), [&](const SoundStart& other) {
 			return SameChannel(sound, other);
@@ -385,39 +385,48 @@ namespace camera
 		from_server.clear();
 	}
 
-	void Mixer::Mix(const Vec3& origin, const Vec3& angles, int count, double now, std::vector<int16_t>& out)
+	void Mixer::Mix(const std::vector<Ears>& ears, int count, double now, std::vector<std::vector<int16_t>>& out)
 	{
+		out.assign(ears.size(), {});
 		if (count <= 0)
 			return;
-		const float view_angles[] = { angles.x, angles.y, angles.z };
-		float forward[3], side[3], up[3];
-		AngleVectors(view_angles, forward, side, up);
+		std::vector<Vec3> sides;
+		for (const auto& one : ears) {
+			const float angles[] = { one.angles.x, one.angles.y, one.angles.z };
+			float forward[3], side[3], up[3];
+			AngleVectors(angles, forward, side, up);
+			sides.push_back({ side[0], side[1], side[2] });
+		}
 
 		// If the video waited, for example because there was no camera, the short sounds from then are over.
 		voices.erase(std::remove_if(voices.begin(), voices.end(), [&](const Voice& voice) {
 			return !voice.started && now - voice.time > LATE && (voice.parts.size() > 1 || voice.parts.front().wave->loop < 0);
 		}), voices.end());
 
-		std::vector<float> sum(static_cast<size_t>(count) * 2);
+		std::vector<std::vector<float>> sums(ears.size(), std::vector<float>(static_cast<size_t>(count) * 2));
+		std::vector<std::pair<float, float>> wanted(ears.size()), steps(ears.size());
 		for (auto& voice : voices) {
 			auto& sound = voice.sound;
 			if (sound.entity > 0)
 				game.EntityOrigin(sound.entity, sound.origin);
 
-			// Like in the engine: the sound gets quieter in a straight line, and the sides depend on the direction.
-			const float x = sound.origin.x - origin.x, y = sound.origin.y - origin.y, z = sound.origin.z - origin.z;
-			const float distance = std::sqrt(x * x + y * y + z * z);
-			const float direction = distance > 0 ? (x * side[0] + y * side[1] + z * side[2]) / distance : 0;
-			const float strength = sound.volume * (1 - distance * sound.attenuation / 1000);
-			const float left = std::min(std::max(strength * (1 - direction), 0.0f), 1.0f);
-			const float right = std::min(std::max(strength * (1 + direction), 0.0f), 1.0f);
-			if (!voice.started) {
-				voice.left = left;
-				voice.right = right;
+			for (size_t i = 0; i < ears.size(); ++i) {
+				// Like in the engine: the sound gets quieter in a straight line, and the sides depend on the direction.
+				const auto& from = ears[i].origin;
+				const auto& side = sides[i];
+				const float x = sound.origin.x - from.x, y = sound.origin.y - from.y, z = sound.origin.z - from.z;
+				const float distance = std::sqrt(x * x + y * y + z * z);
+				const float direction = distance > 0 ? (x * side.x + y * side.y + z * side.z) / distance : 0;
+				const float strength = sound.only_player && !ears[i].player ? 0 : sound.volume * (1 - distance * sound.attenuation / 1000);
+				wanted[i] = { std::min(std::max(strength * (1 - direction), 0.0f), 1.0f), std::min(std::max(strength * (1 + direction), 0.0f), 1.0f) };
+			}
+			if (!voice.started || voice.strengths.size() != ears.size()) {
+				voice.strengths = wanted;
 				voice.started = true;
 			}
 			// Without steps, which would be heard as clicks.
-			const float left_step = (left - voice.left) / count, right_step = (right - voice.right) / count;
+			for (size_t i = 0; i < ears.size(); ++i)
+				steps[i] = { (wanted[i].first - voice.strengths[i].first) / count, (wanted[i].second - voice.strengths[i].second) / count };
 
 			for (int i = 0; i < count && !voice.parts.empty(); ++i) {
 				auto& part = voice.parts.front();
@@ -427,10 +436,13 @@ namespace camera
 					const float fraction = static_cast<float>(part.position - index);
 					const size_t after = index + 1 < samples.size() ? index + 1 : part.wave->loop >= 0 ? part.wave->loop : index;
 					const float sample = (samples[index] * (1 - fraction) + samples[after] * fraction) * part.volume;
-					voice.left += left_step;
-					voice.right += right_step;
-					sum[2 * i] += sample * voice.left;
-					sum[2 * i + 1] += sample * voice.right;
+					for (size_t j = 0; j < ears.size(); ++j) {
+						auto& strength = voice.strengths[j];
+						strength.first += steps[j].first;
+						strength.second += steps[j].second;
+						sums[j][2 * i] += sample * strength.first;
+						sums[j][2 * i + 1] += sample * strength.second;
+					}
 				}
 				part.position += static_cast<double>(part.wave->rate) / SOUND_RATE * std::max(part.pitch * sound.pitch / 100, 0.01f);
 				if (part.position >= part.end) {
@@ -440,14 +452,13 @@ namespace camera
 						voice.parts.pop_front();
 				}
 			}
-			voice.left = left;
-			voice.right = right;
+			voice.strengths = wanted;
 		}
 		voices.erase(std::remove_if(voices.begin(), voices.end(), [](const Voice& voice) { return voice.parts.empty(); }),
 			voices.end());
 
-		out.reserve(out.size() + sum.size());
-		for (const auto value : sum)
-			out.push_back(static_cast<int16_t>(std::min(std::max(value * LOUDNESS, -32768.0f), 32767.0f)));
+		for (size_t i = 0; i < ears.size(); ++i)
+			for (const auto value : sums[i])
+				out[i].push_back(static_cast<int16_t>(std::min(std::max(value * LOUDNESS, -32768.0f), 32767.0f)));
 	}
 }

@@ -573,7 +573,7 @@ namespace camera
 		};
 		std::vector<Branch> tree, leaves; // What is shown, and everything that can be selected.
 		std::string options_part; // The selected one, on the page for options.
-		std::set<MenuPage> closed_pages = { MenuPage::MENU_OPTIONS, MenuPage::KEYS }; // So that all pages fit at first.
+		std::set<MenuPage> closed_pages = { MenuPage::NEW_CAMERA_OPTIONS, MenuPage::MENU_OPTIONS, MenuPage::KEYS }; // So that all pages fit at first.
 		int camera = 0, setting = 0;
 		int shown_name = 0; // The selected one in the last frame.
 		List name_list, setting_list;
