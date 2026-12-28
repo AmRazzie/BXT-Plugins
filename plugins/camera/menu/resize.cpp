@@ -101,12 +101,12 @@ namespace camera
 		// These have as many buttons in a row as there's room for.
 		const float button = static_cast<float>(ButtonsWidth(canvas) - 2 * GAP) / COLUMNS;
 		const bool block = resized.what == Piece::BLOCK, is_own = resized.what == Piece::OWN;
-		const int count = static_cast<int>(resized.what == Piece::CONTROLS ? COMMON_BUTTONS.size() : is_own ? ButtonsOfOwn(resized.own).size() : MostButtons().size());
+		const int count = static_cast<int>(resized.what == Piece::CONTROLS ? CommonButtons().size() : is_own ? ButtonsOfOwn(resized.own).size() : ShownButtons().size());
 		int columns = static_cast<int>(std::lround((width - 2 * GAP) / button));
 		if (!wider) {
 			// The line above the buttons, which can be two, isn't one of theirs.
 			const int others = 3 * GAP + row_height - 4 + (block ? GAP - 2 : 0);
-			const int both = count + (block ? static_cast<int>(COMMON_BUTTONS.size()) : 0);
+			const int both = count + (block ? static_cast<int>(CommonButtons().size()) : 0);
 			const int button_rows = std::max(static_cast<int>(std::lround((height - others) / (row_height + 4))), 1);
 			columns = (both + button_rows - 1) / button_rows;
 		}

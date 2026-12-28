@@ -271,6 +271,7 @@ namespace camera
 	void BXT_CALL PlaceCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL AddCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL NextCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL PreviousCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL SelectCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL RenameCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*);

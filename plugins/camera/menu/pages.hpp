@@ -29,7 +29,10 @@ namespace camera
 		bool plays = false; // The demo that plays now.
 		std::string part = {}; // Of its page, see Setting.
 		std::string path = {}; // Of a demo, see Setting.
+		Show show = Show::SIMPLE;
 	};
+	// The same row with its explanation.
+	Row With(Row row, const std::string& help, Show show = Show::SIMPLE);
 
 	// Returns what the command prints.
 	std::string RunCommand(bxt_command_fn command, std::vector<const char*> args = {});

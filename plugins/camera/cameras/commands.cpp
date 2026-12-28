@@ -278,11 +278,6 @@ namespace camera
 			ShowSelected();
 		}
 
-		void BXT_CALL PreviousCommand(bxt_plugin*, int, const char* const*, void*)
-		{
-			StepCamera(-1);
-		}
-
 		void BXT_CALL ListCommand(bxt_plugin*, int, const char* const*, void*)
 		{
 			if (!FindCamera())
@@ -552,6 +547,11 @@ namespace camera
 	void BXT_CALL NextCommand(bxt_plugin*, int, const char* const*, void*)
 	{
 		StepCamera(1);
+	}
+
+	void BXT_CALL PreviousCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		StepCamera(-1);
 	}
 
 	void BXT_CALL SelectCommand(bxt_plugin*, int argc, const char* const* argv, void*)

@@ -186,6 +186,7 @@ namespace camera
 		std::vector<Command> Commands()
 		{
 			std::vector<Command> all = {
+				{ "bxt_camera_help", HelpCommand },
 				{ "bxt_camera_menu", MenuCommand },
 				{ "bxt_camera_path_menu", PathMenuCommand },
 				{ "bxt_camera_demo_menu", DemoMenuCommand },
@@ -268,16 +269,17 @@ namespace camera
 				&& cvar(cvars.default_keep_angle, "bxt_camera_default_keep_angle", "0")
 				&& cvar(cvars.menu_speed, "bxt_camera_menu_speed", "1")
 				&& cvar(cvars.menu_keys, "bxt_camera_menu_keys", "")
+				&& cvar(cvars.menu_simple, "bxt_camera_menu_simple", "1")
 				&& cvar(cvars.game_keys, "bxt_camera_game_keys", "0")
 				&& cvar(cvars.menu_position, "bxt_camera_menu_position", "")
 				&& cvar(cvars.menu_transparency, "bxt_camera_menu_transparency", "10")
-				&& cvar(cvars.buttons_position, "bxt_camera_buttons_position", "")
+				&& cvar(cvars.buttons_position, "bxt_camera_buttons_position", "1 0")
 				&& cvar(cvars.buttons_transparency, "bxt_camera_buttons_transparency", "40")
-				&& cvar(cvars.buttons_layout, "bxt_camera_buttons_layout", "0")
-				&& cvar(cvars.buttons_columns, "bxt_camera_buttons_columns", "4")
+				&& cvar(cvars.buttons_layout, "bxt_camera_buttons_layout", "1")
+				&& cvar(cvars.buttons_columns, "bxt_camera_buttons_columns", "1")
 				&& cvar(cvars.buttons_order, "bxt_camera_buttons_order", "")
-				&& cvar(cvars.controls_position, "bxt_camera_controls_position", "")
-				&& cvar(cvars.controls_columns, "bxt_camera_controls_columns", "4")
+				&& cvar(cvars.controls_position, "bxt_camera_controls_position", BESIDE)
+				&& cvar(cvars.controls_columns, "bxt_camera_controls_columns", "1")
 				&& cvar(cvars.demos_position, "bxt_camera_demos_position", "")
 				&& cvar(cvars.menu_sizes, "bxt_camera_menu_sizes", "")
 				&& cvar(cvars.own_menus, "bxt_camera_own_menus", "")

@@ -32,6 +32,11 @@ namespace camera
 		int width = 640, height = 480, line = 16;
 	};
 
+	// Which settings the player sees. The search finds all of them.
+	enum class Show { SIMPLE, // Always.
+		ALL, // Not if the menu only shows the simple settings.
+		SEARCH }; // It doesn't do anything now.
+
 	// Something to change in the menu.
 	struct Setting
 	{
@@ -47,6 +52,7 @@ namespace camera
 		std::string part = {};
 		bool plays = false; // This demo plays now.
 		std::string path = {}; // Of this demo, with its folders. Empty for everything else.
+		Show show = Show::SIMPLE;
 	};
 
 	// How far the demo is that plays now, in seconds.
@@ -66,6 +72,9 @@ namespace camera
 	enum class ButtonLayout { BLOCK, // All together, and the player can move them.
 		GROUPS }; // Those of the tab and those that every tab has. They snap to each other and to the screen.
 	constexpr int LAYOUT_COUNT = 2;
+
+	// Instead of a position: next to the buttons of the tab, wherever these are.
+	constexpr const char* BESIDE = "beside";
 
 	// Buttons that the player put together. It's always pinned, unless it's hidden.
 	struct OwnMenu
@@ -94,6 +103,7 @@ namespace camera
 		SETTINGS, // Back to the main page.
 		// For cameras.
 		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT,
+		PREVIOUS,
 		AUTO, // Only a key, which opens the settings for switching.
 		MOMENT,
 		SCROLL, // For its key, which the player holds in the game while they turn the mouse wheel.
@@ -103,10 +113,11 @@ namespace camera
 		// For demos.
 		PLAY, PLAY_FOLDER, PREVIOUS_DEMO, NEXT_DEMO, DEMO_PAUSE, DEMO_BACK, DEMO_FORWARD, DEMO_SLOWER, DEMO_SPEED, DEMO_FASTER, OPEN_FOLDER, RECORD_DEMO,
 		RENAME_DEMO, DELETE_DEMO, // Only in the dropdown menu.
-		HIDE_OWN }; // For the pin of a menu that the player made.
+		HIDE_OWN, // For the pin of a menu that the player made.
+		ADD_TO_OWN }; // The only button of one that has no others yet.
 
 	// The part with the settings for when the next camera gets selected.
-	constexpr const char* SWITCHING_PART = "Switching";
+	constexpr const char* SWITCHING_PART = "Automatic switching";
 
 	// What the menu does. The functions with a text return what to tell the player.
 	struct MenuActions
@@ -118,6 +129,8 @@ namespace camera
 		// The main pages have the settings of the selected camera, and the demos. The menu has the page with the keys
 		// itself. The page with the kinds has a row for each one, and choosing it adds a camera.
 		virtual std::vector<Setting> Settings(MenuTab tab, MenuPage page) = 0;
+		// Whether only the ones that most people need are shown.
+		virtual bool Simple() = 0;
 		// Changes a setting, and plays a demo.
 		virtual std::string Set(MenuTab tab, MenuPage page, int setting, float value) = 0;
 		// Plays all demos of a folder in the list, or a demo in the list and the ones after it in its folder.
@@ -170,7 +183,7 @@ namespace camera
 		// The same for the detached buttons. With an empty text, they're in the menu.
 		virtual std::string ButtonsPosition() = 0;
 		virtual void SetButtonsPosition(const std::string& position) = 0;
-		// For the ones that every tab has. It only counts if they're a group of their own.
+		// For the ones that every tab has. It only counts if they're a group of their own, and it can also be BESIDE.
 		virtual std::string ControlsPosition() = 0;
 		virtual void SetControlsPosition(const std::string& position) = 0;
 		// The same for the small menu with the demos.
@@ -223,6 +236,8 @@ namespace camera
 		void Open();
 		void Close();
 		MenuTab Tab() const { return tab; }
+		// Only two tabs have normal buttons, so the detached ones are still those of the last one of these.
+		MenuTab ButtonTab() const { return button_tab; }
 		void ShowTab(MenuTab tab);
 		// After Open(), for the tab and the page that it had when it was closed the last time.
 		void OpenLast();
@@ -390,6 +405,7 @@ namespace camera
 		// Everything on a page, with the rows that the menu has itself.
 		std::vector<Setting> PageSettings(MenuTab where, MenuPage from);
 		std::string SetPlace(int place, float value);
+		bool Shows(const Setting& row) const;
 		void StartNaming(Naming what, const std::string& name);
 		std::string ConfirmName();
 		std::string SelectedPath() const;
@@ -477,11 +493,11 @@ namespace camera
 		// A click on one sorts the list.
 		void DrawHeadings(Canvas& canvas, const Area& area);
 		void DrawSettings(Canvas& canvas);
-		// Only two tabs have normal buttons, so the detached ones are still those of the last one of these.
-		MenuTab ButtonTab() const { return button_tab; }
 		std::vector<MenuAction> ShownButtons() const;
 		std::vector<MenuAction> TabButtons(MenuTab where, MenuPage from) const;
 		std::vector<MenuAction> CommonButtons() const;
+		// Of the ones on the screen. What can't do anything now only takes room there.
+		std::vector<MenuAction> Useful(std::vector<MenuAction> some) const;
 		// A tab that has this action, and the shown ones come first.
 		MenuTab TabOf(MenuAction action) const;
 		// For the buttons for demos, or nullptr.
@@ -513,6 +529,8 @@ namespace camera
 		Piece Group(Canvas& canvas, bool controls, int columns) const;
 		int TabsWidth(Canvas& canvas) const;
 		void PlaceDetached(Canvas& canvas);
+		// Finds the place of the controls, if they are next to the buttons of the tab.
+		void PutBeside(const Canvas& canvas, Area area);
 		void DrawDetached(Canvas& canvas);
 		void DrawPiece(Canvas& canvas, const Piece& piece);
 		// Away from the detached buttons and the camera's picture, as far as there's room.
@@ -562,7 +580,9 @@ namespace camera
 		std::vector<Setting> settings; // The shown ones, with the folders.
 		std::vector<int> places; // Where these are in the whole page, or -1 for a folder.
 		std::vector<std::string> parts; // Of everything on the page.
-		std::set<std::string> closed_parts = { "Stopping", SWITCHING_PART };
+		bool shows_whole = false; // One of its settings was searched for, so this part has all of them.
+		std::string whole_part;
+		std::set<std::string> closed_parts = { "Starting and stopping", SWITCHING_PART };
 		// The list at the side of the tab for options.
 		struct Branch
 		{
@@ -606,6 +626,7 @@ namespace camera
 		MenuTab last_tab = MenuTab::CAMERAS; // When the menu was closed.
 		ButtonLayout layout = ButtonLayout::BLOCK;
 		bool tab_detached = false, controls_detached = false, demos_detached = false; // The buttons have their own place, also as a part of the room.
+		bool controls_beside = false; // Next to the ones of the tab, wherever these are.
 		float buttons_x = -1, buttons_y = -1, controls_x = -1, controls_y = -1, demos_x = -1, demos_y = -1; // Less than 0 if they never had one.
 		Piece::What held_piece = Piece::BLOCK; // The one that moves.
 		int held_own = -1;

@@ -111,6 +111,7 @@ namespace camera
 					setting.plays = row.plays;
 					setting.path = row.path;
 					setting.part = row.part;
+					setting.show = row.show;
 					if (setting.slider) {
 						setting.value = row.cvar ? api->cvar_float(plugin, row.cvar) : row.number;
 						setting.text = NumberText(setting.value);
@@ -125,6 +126,11 @@ namespace camera
 					settings.push_back(setting);
 				}
 				return settings;
+			}
+
+			bool Simple() override
+			{
+				return camera::Enabled(cvars.menu_simple);
 			}
 
 			std::string Set(MenuTab tab, MenuPage page, int setting, float value) override
@@ -501,14 +507,18 @@ namespace camera
 			static std::vector<Row> MenuOptions()
 			{
 				const bool moved = !camera::Text(cvars.menu_position).empty();
+				auto simple = Switch("Settings in the menu", cvars.menu_simple, "All", "Simple");
+				simple.help = "Simple shows the settings that most people need. All shows every setting. The search always finds all of them.";
 				Row position{ "Position", nullptr, 0, 0, 1, { "Automatic", "Yours" }, moved, [](int value) {
 					api->cvar_set(plugin, cvars.menu_position, "");
 					return std::string(value ? "Drag the top of the menu to move it." : "");
 				} };
 				position.help = "Automatic is next to the camera's picture. Drag the top of the menu to move it.";
+				position.show = Show::ALL;
 				const bool sized = camera::Text(cvars.menu_sizes).find("menu=") != std::string::npos;
 				Row size{ "Size", nullptr, 0, 0, 1, { "Automatic", "Yours" }, sized, [](int value) { return ResetSize(value == 0); } };
 				size.help = "Drag an edge or a corner of the menu to change its size. That also works for pinned menus.";
+				size.show = Show::ALL;
 				Row speed{ "Pointer speed", cvars.menu_speed, 0.1f, 5, 0.1f };
 				speed.help = "How fast the mouse moves the pointer in the menu.";
 				Row menu{ "Transparency", cvars.menu_transparency, 0, 100, 5 };
@@ -523,12 +533,15 @@ namespace camera
 				} };
 				layouts.help = layout == ButtonLayout::BLOCK ? "All buttons are together. Drag them where you want them."
 					: "The buttons of the tab and the controls for every tab. Drag each group, and it snaps to edges and the other ones.";
+				layouts.show = Show::ALL;
 				rows.push_back(layouts);
 				if (layout == ButtonLayout::GROUPS) {
 					rows.push_back({ "Tab, in a row", cvars.buttons_columns, 1, 12, 1 });
 					rows.back().help = "How many buttons of the tab are next to each other, if there's room.";
+					rows.back().show = Show::ALL;
 					rows.push_back({ "Controls, in a row", cvars.controls_columns, 1, 6, 1 });
 					rows.back().help = "The same for the buttons that every tab has.";
+					rows.back().show = Show::ALL;
 				}
 				Row order{ "Order of buttons", nullptr, 0, 0, 1, { "Edit order" }, 0, [](int) { return EditOrder(); } };
 				order.help = "Lets you drag the buttons into another order, in the menu and on the screen.";
@@ -538,7 +551,7 @@ namespace camera
 				rows.push_back(reset);
 				rows.push_back(buttons);
 				std::vector<Row> page;
-				AddPart(page, "Look", { position, size, speed, menu });
+				AddPart(page, "Look", { simple, position, size, speed, menu });
 				AddPart(page, "Pinned buttons", rows);
 				return page;
 			}
@@ -671,6 +684,13 @@ namespace camera
 			row.part = name;
 			page.push_back(std::move(row));
 		}
+	}
+
+	Row With(Row row, const std::string& help, Show show)
+	{
+		row.help = help;
+		row.show = show;
+		return row;
 	}
 
 	Row Switch(const char* name, bxt_cvar* cvar, const char* off, const char* on)
@@ -1012,7 +1032,8 @@ namespace camera
 				// Another press is for the menu.
 				opened_with = 0;
 			} else if (!menu_actions.Enabled(action)) {
-				text = Selected() && action == MenuAction::TURN ? "Only a camera that moves behind something can be turned like that." : Selected() ? "The path of this camera needs more points for that." : "There's no camera on this map.";
+				text = Selected() && (action == MenuAction::NEXT || action == MenuAction::PREVIOUS) ? "There's only one camera on this map."
+					: Selected() && action == MenuAction::TURN ? "Only a camera that moves behind something can be turned like that." : Selected() ? "The path of this camera needs more points for that." : "There's no camera on this map.";
 			} else {
 				text = action == MenuAction::CONTROL ? RunCommand(ControlCommand)
 					: action == MenuAction::FREECAM ? RunCommand(freecam::Command) : menu_actions.Run(action);
@@ -1031,8 +1052,8 @@ namespace camera
 	{
 		void OpenTab(MenuTab tab)
 		{
-			// The detached buttons only change their tab, and the whole menu needs the key for the pointer.
-			const bool buttons = !menu.IsOpen() && (tab == MenuTab::CAMERAS || tab == MenuTab::PATH) && menu.TabDetached() && menu.HasPointerKey() && !pointer_key
+			// The detached buttons only change their tab. If they already have it, or with the key for the pointer, it's for the whole menu.
+			const bool buttons = !menu.IsOpen() && menu.ButtonTab() != tab && (tab == MenuTab::CAMERAS || tab == MenuTab::PATH) && menu.TabDetached() && menu.HasPointerKey() && !pointer_key
 				&& !Enabled(cvars.hide_hud);
 			if (buttons)
 				menu.ShowTab(tab);
@@ -1069,6 +1090,33 @@ namespace camera
 			menu.Close();
 		else if (OpenMenu())
 			menu.OpenLast();
+	}
+
+	void BXT_CALL HelpCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		const struct { const char* name; const char* text; } COMMANDS[] = {
+			{ "bxt_camera_menu", "the menu, with all cameras and options" },
+			{ "bxt_camera_demo_menu", "the menu with your demos" },
+			{ "bxt_camera_place", "puts a camera where you are" },
+			{ "bxt_camera_freecam", "flies a camera around, and the same again stops it" },
+			{ "bxt_camera_switch", "your view or the camera's view on the whole screen" },
+			{ "bxt_camera_record", "records a video, and the same again stops it" },
+			{ "bxt_camera_hud", "hides or shows your HUD" },
+		};
+		constexpr size_t WIDTH = 23;
+		Print("The most important commands:");
+		std::string menu_key;
+		for (const auto& command : COMMANDS) {
+			const auto client = game->Client();
+			const auto found = client ? client->Key_LookupBinding(command.name) : nullptr;
+			const std::string key = found ? found : "";
+			if (std::string(command.name) == OPEN_COMMANDS[0])
+				menu_key = key;
+			std::string name = command.name;
+			name.resize(WIDTH, ' ');
+			Print("  " + name + command.text + (key.empty() ? "" : " (" + key + ")"));
+		}
+		Print(menu_key.empty() ? "The menu needs a key: bind F8 bxt_camera_menu" : "Press " + menu_key + " for the menu. Everything else is in there.");
 	}
 
 	void DrawMenu(const bxt_screen& screen, const Area& picture)

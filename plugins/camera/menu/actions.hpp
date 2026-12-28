@@ -24,6 +24,8 @@ namespace camera
 	constexpr const char* ORDER_OF_CONTROLS = "controls";
 
 	std::vector<MenuAction> OwnButtons(MenuTab tab, MenuPage page);
+	// What only has a key and a place in the lists for a right click.
+	std::vector<MenuAction> WithoutButton(MenuTab tab);
 	bool NeedsMenu(MenuAction action);
 	bool OnlyInDemo(MenuAction action);
 	int ButtonRows(const std::vector<MenuAction>& buttons, int columns = 4);

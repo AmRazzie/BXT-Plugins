@@ -73,7 +73,7 @@ namespace camera
 
 	void Menu::DropForList()
 	{
-		OpenDrop("All cameras", Choices({ MenuAction::ADD, MenuAction::PLACE, MenuAction::NEXT, MenuAction::SAVE_ALL, MenuAction::LOAD_ALL }, false));
+		OpenDrop("All cameras", Choices({ MenuAction::ADD, MenuAction::PLACE, MenuAction::PREVIOUS, MenuAction::NEXT, MenuAction::SAVE_ALL, MenuAction::LOAD_ALL }, false));
 	}
 
 	void Menu::DropForDemo(bool pinned)
@@ -129,7 +129,7 @@ namespace camera
 			const auto found = std::find_if(detached_buttons.begin(), detached_buttons.end(), [&](const Button& button) {
 				return button.own == piece.own && button.area.Has(mouse_x, mouse_y);
 			});
-			DropForOwn(piece.own, found == detached_buttons.end() ? MenuAction::NONE : found->action);
+			DropForOwn(piece.own, found == detached_buttons.end() || found->action == MenuAction::ADD_TO_OWN ? MenuAction::NONE : found->action);
 			return true;
 		}
 		const auto& list = demo_list;

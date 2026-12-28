@@ -14,6 +14,7 @@ namespace camera
 	const std::vector<ActionInfo> COMMON_ACTIONS = {
 		{ MenuAction::FREECAM, "Freecam", "fly", 'f' },
 		{ MenuAction::SWITCH, "Switch view", "view", 'c' },
+		{ MenuAction::PREVIOUS, "Previous camera", "previous", 0 },
 		{ MenuAction::NEXT, "Next camera", "next", 'x' },
 		{ MenuAction::RECORD, "Record video", "record", 'v' },
 		{ MenuAction::PICTURE, "Hide picture", "picture", 'h' },
@@ -28,7 +29,7 @@ namespace camera
 		{ MenuAction::DETACH, "Pin buttons", "detach", 0 },
 		{ MenuAction::DETACH_CONTROLS, "Pin controls", "detach_controls", 0 },
 		{ MenuAction::DETACH_DEMOS, "Pin demo menu", "detach_demos", 0 },
-		{ MenuAction::POINTER, "Hold for pointer", "pointer", 0 },
+		{ MenuAction::POINTER, "Key to use the mouse", "pointer", K_ALT },
 		{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
 	};
 
@@ -39,7 +40,7 @@ namespace camera
 			{ MenuAction::PLACE, "Place camera", "place", 'p' },
 			{ MenuAction::CONTROL, "Control camera", "control", 0 },
 			{ MenuAction::TURN, "Turn with mouse", "turn", 't' },
-			{ MenuAction::AUTO, "Switching", "switching", 'a' },
+			{ MenuAction::AUTO, "Auto switching", "switching", 'a' },
 			{ MenuAction::MOMENT, "Switch now", "moment", 'j' },
 			{ MenuAction::RENAME, "Rename", "rename", 'r' },
 			{ MenuAction::REMOVE, "Remove", "remove", K_DEL },
@@ -49,7 +50,7 @@ namespace camera
 			{ MenuAction::DEFAULTS, "Use defaults", "defaults", 'd' },
 			{ MenuAction::MAKE_DEFAULT, "Make default", "make_default", 'm' },
 			{ MenuAction::SETTINGS, "Camera settings", "", 0 },
-			{ MenuAction::SCROLL, "Hold it and scroll", "scroll", K_ALT },
+			{ MenuAction::SCROLL, "Hold and scroll to zoom", "scroll", 0 },
 			{ MenuAction::HOLD_TURN, "Hold to turn camera", "hold_turn", K_MOUSE1 + 2 },
 		},
 		{
@@ -86,7 +87,7 @@ namespace camera
 	};
 
 	const std::vector<MenuAction> COMMON_BUTTONS = {
-		MenuAction::FREECAM, MenuAction::SWITCH, MenuAction::NEXT, MenuAction::RECORD, MenuAction::PICTURE, MenuAction::HIDE_HUD,
+		MenuAction::FREECAM, MenuAction::SWITCH, MenuAction::PREVIOUS, MenuAction::NEXT, MenuAction::RECORD, MenuAction::PICTURE, MenuAction::HIDE_HUD,
 	};
 
 	std::vector<MenuAction> OwnButtons(MenuTab tab, MenuPage page)
@@ -95,14 +96,11 @@ namespace camera
 		case MenuTab::CAMERAS:
 			if (page == MenuPage::KINDS)
 				return { MenuAction::ADD, MenuAction::REMOVE, MenuAction::SETTINGS };
-			return { MenuAction::ADD, MenuAction::PLACE, MenuAction::CONTROL,
-				MenuAction::RENAME, MenuAction::REMOVE, MenuAction::LOCK, MenuAction::SAVE_ALL,
-				MenuAction::LOAD_ALL, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT,
+			return { MenuAction::ADD, MenuAction::PLACE, MenuAction::CONTROL, MenuAction::REMOVE, MenuAction::LOCK,
 				// Not every camera has this one, so the others stay where they are without it.
 				MenuAction::TURN };
 		case MenuTab::PATH:
-			return { MenuAction::PATH_ADD, MenuAction::PATH_SET, MenuAction::PATH_REMOVE, MenuAction::PATH_PLAY,
-				MenuAction::PATH_CLEAR, MenuAction::SAVE_ALL };
+			return { MenuAction::PATH_ADD, MenuAction::PATH_SET, MenuAction::PATH_REMOVE, MenuAction::PATH_PLAY, MenuAction::PATH_CLEAR };
 		case MenuTab::DEMOS:
 			return { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::PREVIOUS_DEMO, MenuAction::NEXT_DEMO,
 				MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK, MenuAction::DEMO_FORWARD,
@@ -111,6 +109,15 @@ namespace camera
 		default:
 			return {};
 		}
+	}
+
+	std::vector<MenuAction> WithoutButton(MenuTab tab)
+	{
+		if (tab == MenuTab::PATH)
+			return { MenuAction::SAVE_ALL };
+		if (tab != MenuTab::CAMERAS)
+			return {};
+		return { MenuAction::RENAME, MenuAction::SAVE_ALL, MenuAction::LOAD_ALL, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT };
 	}
 
 	// These show something in the menu.

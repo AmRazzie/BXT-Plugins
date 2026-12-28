@@ -79,6 +79,7 @@ namespace camera
 				line.help = "Shows the path of the selected camera. The green point is the one that you added or went to last.";
 				auto picture = Switch("Lines in the picture", cvars.path_show_in_picture, "Hidden", "Shown");
 				picture.help = "The path and the cones of other cameras in the camera's picture. Videos that you record never have them.";
+				picture.show = Show::ALL;
 				return { line, picture };
 			}
 

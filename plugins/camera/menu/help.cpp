@@ -9,6 +9,7 @@ namespace camera
 		case MenuAction::FREECAM: return "Fly around with a temporary camera. Your view comes back when you stop.";
 		case MenuAction::SWITCH: return "Switches the whole screen between your view and the view of the camera.";
 		case MenuAction::NEXT: return "Selects the next camera in the list.";
+		case MenuAction::PREVIOUS: return "Selects the camera before this one in the list.";
 		case MenuAction::RECORD: return "Records what the camera sees to a video. Use it again to stop.";
 		case MenuAction::PICTURE: return "Hides or shows the view of the camera.";
 		case MenuAction::HIDE_HUD: return "Hides or shows your HUD, such as health and ammo.";
@@ -50,6 +51,7 @@ namespace camera
 		case MenuAction::DETACH_DEMOS: return "Pins a small menu with the demos on your screen. Click it again to put it back.";
 		case MenuAction::RENAME_DEMO: return "Gives this demo another name. Cameras that belong to it stay with it.";
 		case MenuAction::DELETE_DEMO: return "Moves this demo to the recycle bin of Windows. It asks for a second click.";
+		case MenuAction::ADD_TO_OWN: return "This menu is still empty. Click here to choose what it should have.";
 		case MenuAction::HIDE_OWN: return "Hides this menu. The options for the menu show it again, under \"Your menus\".";
 		default: return "";
 		}

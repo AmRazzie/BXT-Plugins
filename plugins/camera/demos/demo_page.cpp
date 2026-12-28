@@ -70,10 +70,10 @@ namespace camera
 			const std::vector<std::string> values = { "Name, A to Z", "Name, Z to A", "First map, A to Z", "First map, Z to A",
 				"Longest first", "Shortest first", "Newest first", "Oldest first" };
 			const auto order = ReadOrder(camera::Text(cvars.demo_sort));
-			return { "Sort demos", nullptr, 0, 0, 1, values, order.column * 2 + order.reversed, [](int value) {
+			return With({ "Sort demos", nullptr, 0, 0, 1, values, order.column * 2 + order.reversed, [](int value) {
 				api->cvar_set(plugin, cvars.demo_sort, OrderText({ static_cast<DemoOrder::Column>(value / 2), value % 2 == 1 }).c_str());
 				return std::string();
-			} };
+			} }, "The order of the demos in each folder. A click on a heading of the list changes it too.");
 		}
 
 		std::vector<DemoFile> demos;
@@ -164,9 +164,10 @@ namespace camera
 				speed.help = "1 is normal. Sounds keep their normal speed. Videos that you record have the speed that you see.";
 				return {
 					SortRow(),
-					Switch("Sounds in new levels", cvars.demo_reset_sounds, "Continue", "Start again"),
+					With(Switch("Sounds in new levels", cvars.demo_reset_sounds, "Continue", "Start again"),
+						"Sounds from the level before can get stuck when a demo goes on in a new level. Start again stops them.", Show::ALL),
 					recorded,
-					{ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 },
+					With({ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 }, "How far the buttons for back and forward go in a demo."),
 					speed,
 				};
 			}
