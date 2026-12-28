@@ -194,6 +194,7 @@ namespace camera
 				&& cvar(cvars.far_effects, "bxt_camera_far_effects", "1")
 				&& cvar(cvars.demo_everything, "bxt_camera_demo_everything", "0")
 				&& cvar(cvars.demo_seconds, "bxt_camera_demo_seconds", "5")
+				&& cvar(cvars.demo_speed, "bxt_camera_demo_speed", "1")
 				&& cvar(cvars.demo_sort, "bxt_camera_demo_sort", "date")
 				&& cvar(cvars.demo_reset_sounds, "bxt_camera_demo_reset_sounds", "1")
 				&& cvar(cvars.hide_hud, "bxt_camera_hide_hud", "0")

@@ -26,6 +26,8 @@ namespace camera
 		bool AtEnd(); // It's paused there, because a menu with the demos is there.
 		bool Moving(); // To another place in the demo.
 		float Seconds(); // How far to go back or forward.
+		constexpr float LEAST_SPEED = 0.1f, MOST_SPEED = 8;
+		float Speed(); // How fast demos play, with 1 as normal.
 		// In every new level.
 		void NewLevel();
 
@@ -35,6 +37,8 @@ namespace camera
 		void BXT_CALL PauseCommand(bxt_plugin*, int, const char* const*, void*);
 		void BXT_CALL ForwardCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		void BXT_CALL BackCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+		void BXT_CALL SlowerCommand(bxt_plugin*, int, const char* const*, void*);
+		void BXT_CALL FasterCommand(bxt_plugin*, int, const char* const*, void*);
 		void BXT_CALL GotoCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		void BXT_CALL FolderCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 		void BXT_CALL NextCommand(bxt_plugin*, int, const char* const*, void*);

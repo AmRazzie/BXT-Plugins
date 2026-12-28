@@ -4,6 +4,7 @@
 #include <cctype>
 #include <map>
 #include <set>
+#include <utility>
 
 #include "game_menu.hpp"
 #include "scene.hpp"
@@ -51,6 +52,26 @@ namespace camera
 
 		void EngineKey(int key, int down);
 
+		// The engine's variable while it doesn't know about the demo that plays, and what it was before.
+		int* hidden_demo = nullptr;
+		int hidden_value = 0;
+
+		// What a key does in the menu may need the demo, such as pausing it.
+		template<typename T>
+		bool WithDemo(const T& run)
+		{
+			if (!hidden_demo)
+				return run();
+			const auto variable = std::exchange(hidden_demo, nullptr);
+			*variable = hidden_value;
+			const bool result = run();
+			// The key can also have stopped the demo.
+			hidden_value = *variable;
+			*variable = 0;
+			hidden_demo = variable;
+			return result;
+		}
+
 		// Without this, the engine opens the menu for every key while a demo plays. bxt_allow_keypresses_in_demo does
 		// the same, but then the player would have to know about it.
 		void __cdecl Key_Event(int key, int down)
@@ -79,11 +100,13 @@ namespace camera
 				next_Key_Event(key, down);
 				return;
 			}
-			const int value = *playing;
+			hidden_value = *playing;
 			*playing = 0;
+			hidden_demo = playing;
 			game_got_key = false;
 			next_Key_Event(key, down);
-			*playing = value;
+			hidden_demo = nullptr;
+			*playing = hidden_value;
 			// The engine only gives keys to the game when there's no console or menu, and these two open or close them.
 			if (down) {
 				control::in_game = (game_got_key || !ever_got_key) && key != ESCAPE && key != CONSOLE;
@@ -97,12 +120,15 @@ namespace camera
 			game_got_key = ever_got_key = true;
 			// Only if Key_Event() wasn't found, or if this version of the game is wrong about the console.
 			if (down && menu_keys::ForMenu(key)) {
-				menu_keys::Give(key, binding && ClosesMenu(binding));
+				WithDemo([&] {
+					menu_keys::Give(key, binding && ClosesMenu(binding));
+					return true;
+				});
 				return 0;
 			}
 			if (!down)
 				menu_keys::Release(key);
-			if (down && menu_keys::PressInGame(key, binding))
+			if (down && WithDemo([&] { return menu_keys::PressInGame(key, binding); }))
 				return 0;
 			if (down && binding && *binding)
 				control::held[key] = binding;

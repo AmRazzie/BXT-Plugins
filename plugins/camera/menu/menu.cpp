@@ -394,6 +394,9 @@ namespace camera
 			case MenuAction::DEMO_PAUSE:
 			case MenuAction::DEMO_BACK:
 			case MenuAction::DEMO_FORWARD:
+			case MenuAction::DEMO_SLOWER:
+			case MenuAction::DEMO_SPEED:
+			case MenuAction::DEMO_FASTER:
 				break;
 			case MenuAction::RECORD_DEMO:
 				if (!demo)
@@ -2341,9 +2344,18 @@ namespace camera
 		case MenuAction::DEMO_BACK: symbol = Symbol::BACK; break;
 		case MenuAction::DEMO_FORWARD: symbol = Symbol::FORWARD; break;
 		case MenuAction::DEMO_PAUSE: symbol = on ? Symbol::PLAY : Symbol::PAUSE; break;
+		case MenuAction::DEMO_SLOWER: symbol = Symbol::MINUS; break;
+		case MenuAction::DEMO_FASTER: symbol = Symbol::PLUS; break;
 		case MenuAction::PLAY_FOLDER: symbol = Symbol::LIST; break;
 		case MenuAction::RECORD_DEMO: symbol = on ? Symbol::STOP : Symbol::RECORD; break;
 		default: break;
+		}
+		if (action == MenuAction::DEMO_SPEED) {
+			const auto text = actions.Text(action);
+			canvas.Text(area.x + (area.width - canvas.TextWidth(text)) / 2, area.y + (area.height - canvas.line) / 2, text,
+				!enabled ? DISABLED : hover || on ? ACCENT : WHITE);
+			drawn.push_back({ action, area });
+			return;
 		}
 		DrawSymbol(canvas, symbol, area, big ? canvas.line : canvas.line * 3 / 4,
 			!enabled ? DISABLED : symbol == Symbol::RECORD ? RED : hover || (on && !big) ? ACCENT : WHITE);
@@ -2366,9 +2378,15 @@ namespace camera
 			DrawSymbolButton(canvas, action, place, drawn);
 			x += place.width + 4;
 		}
-		const int others = 2 * width + 4;
+		// The speed, then the others.
+		const int others = 4 * row_height + 2 * 4 + GAP + 2 * width + 4;
 		x = two_rows ? area.x + (area.width - others) / 2 : area.x + area.width - others;
 		const int y = two_rows ? area.y + high + 4 : area.y + low;
+		for (const auto action : { MenuAction::DEMO_SLOWER, MenuAction::DEMO_SPEED, MenuAction::DEMO_FASTER }) {
+			const int speed_width = action == MenuAction::DEMO_SPEED ? 2 * row_height : row_height;
+			DrawSymbolButton(canvas, action, { x, y, speed_width, row_height }, drawn);
+			x += speed_width + (action == MenuAction::DEMO_FASTER ? GAP : 4);
+		}
 		for (const auto action : { MenuAction::PLAY_FOLDER, MenuAction::RECORD_DEMO }) {
 			DrawSymbolButton(canvas, action, { x, y, width, row_height }, drawn);
 			x += width + 4;

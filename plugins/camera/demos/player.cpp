@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 #include "demos.hpp"
@@ -168,7 +169,7 @@ namespace camera
 						at_end = true;
 					}
 				}
-				const double wanted = std::min(playback.Step(real, state), std::max(left, 0.0));
+				const double wanted = std::min(playback.Step(state.playing ? real * Speed() : real, state), std::max(left, 0.0));
 				if (moving && !playback.Moving()) {
 					mixer->Restart();
 					moving_to = -1;
@@ -416,6 +417,44 @@ namespace camera
 			return Number(cvars.demo_seconds, 0.1f, 100000);
 		}
 
+		float Speed()
+		{
+			return Number(cvars.demo_speed, LEAST_SPEED, MOST_SPEED);
+		}
+
+		namespace
+		{
+			// To the next one of these.
+			void ChangeSpeed(bool faster)
+			{
+				const float speeds[] = { LEAST_SPEED, 0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 4, MOST_SPEED };
+				constexpr float SAME = 0.001f;
+				const float old = Speed();
+				float speed = old;
+				if (faster) {
+					const auto next = std::find_if(std::begin(speeds), std::end(speeds), [&](float other) { return other > old + SAME; });
+					if (next != std::end(speeds))
+						speed = *next;
+				} else {
+					for (const float other : speeds)
+						if (other < old - SAME)
+							speed = other;
+				}
+				SetNumber(cvars.demo_speed, speed);
+				Print("Demos play at " + NumberText(speed) + "x speed now.");
+			}
+		}
+
+		void BXT_CALL SlowerCommand(bxt_plugin*, int, const char* const*, void*)
+		{
+			ChangeSpeed(false);
+		}
+
+		void BXT_CALL FasterCommand(bxt_plugin*, int, const char* const*, void*)
+		{
+			ChangeSpeed(true);
+		}
+
 		void Play(const std::string& demo)
 		{
 			PlayAll({ demo }, "");
@@ -592,6 +631,8 @@ namespace camera
 				{ "bxt_camera_demo_record", RecordCommand },
 				{ "bxt_camera_demo_forward", ForwardCommand },
 				{ "bxt_camera_demo_back", BackCommand },
+				{ "bxt_camera_demo_slower", SlowerCommand },
+				{ "bxt_camera_demo_faster", FasterCommand },
 				{ "bxt_camera_demo_goto", GotoCommand },
 				{ "bxt_camera_demo_play_folder", FolderCommand },
 				{ "bxt_camera_demo_next", NextCommand },

@@ -64,6 +64,9 @@ namespace camera
 			{ MenuAction::PLAY_FOLDER, "Play folder", "play_folder", 'g' },
 			{ MenuAction::PREVIOUS_DEMO, "Previous", "previous_demo", 'q' },
 			{ MenuAction::NEXT_DEMO, "Next", "next_demo", 'e' },
+			{ MenuAction::DEMO_SLOWER, "Slower", "demo_slower", 0 },
+			{ MenuAction::DEMO_SPEED, "Normal speed", "demo_speed", 0 },
+			{ MenuAction::DEMO_FASTER, "Faster", "demo_faster", 0 },
 			{ MenuAction::RECORD_DEMO, "Record demo", "record_demo", 'b' },
 		},
 		{},
@@ -98,7 +101,8 @@ namespace camera
 				MenuAction::PATH_CLEAR, MenuAction::SAVE_ALL };
 		case MenuTab::DEMOS:
 			return { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::PREVIOUS_DEMO, MenuAction::NEXT_DEMO,
-				MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK, MenuAction::DEMO_FORWARD, MenuAction::RECORD_DEMO };
+				MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK, MenuAction::DEMO_FORWARD,
+				MenuAction::DEMO_SLOWER, MenuAction::DEMO_SPEED, MenuAction::DEMO_FASTER, MenuAction::RECORD_DEMO };
 		default:
 			return {};
 		}
@@ -114,7 +118,8 @@ namespace camera
 	bool OnlyInDemo(MenuAction action)
 	{
 		return action == MenuAction::PREVIOUS_DEMO || action == MenuAction::NEXT_DEMO || action == MenuAction::DEMO_PAUSE
-			|| action == MenuAction::DEMO_BACK || action == MenuAction::DEMO_FORWARD;
+			|| action == MenuAction::DEMO_BACK || action == MenuAction::DEMO_FORWARD || action == MenuAction::DEMO_SLOWER
+			|| action == MenuAction::DEMO_SPEED || action == MenuAction::DEMO_FASTER;
 	}
 
 	int ButtonRows(const std::vector<MenuAction>& buttons, int columns)
@@ -192,8 +197,7 @@ namespace camera
 
 	std::string ActionText(MenuAction action)
 	{
-		const bool for_demo = action == MenuAction::DEMO_PAUSE || action == MenuAction::DEMO_BACK || action == MenuAction::DEMO_FORWARD
-			|| action == MenuAction::PREVIOUS_DEMO || action == MenuAction::NEXT_DEMO;
+		const bool for_demo = OnlyInDemo(action);
 		for (const auto& all : ACTIONS)
 			for (const auto& info : all)
 				if (info.action == action)

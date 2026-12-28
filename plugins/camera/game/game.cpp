@@ -6,6 +6,8 @@
 
 #include "HLSDK/common/pmtrace.h"
 
+#include "demo.hpp"
+
 namespace camera
 {
 	BxtGame::BxtGame(const bxt_api* api, bxt_plugin* plugin, Recording& recording)
@@ -59,6 +61,11 @@ namespace camera
 	{
 		const auto client = Client();
 		return client && client->pDemoAPI->IsPlayingback();
+	}
+
+	double BxtGame::DemoSpeed()
+	{
+		return PlayingDemo() && demo::HasClock() ? demo::Speed() : 1;
 	}
 
 	bool BxtGame::VisibleSet(const Vec3& origin, unsigned char* player_set, std::vector<unsigned char>& out)
