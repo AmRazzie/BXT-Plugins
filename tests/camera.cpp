@@ -3483,7 +3483,10 @@ static void TestSaveFiles(const std::filesystem::path& folder)
 	CHECK(files.Write({ map, "Long jump", { camera } }));
 	CHECK(files.Write({ demo, "Showcase", { camera, camera } }));
 	CHECK(files.Write({ whole, "Whole run", { camera } }));
-	CHECK(fs::exists(folder / "saves/maps/c1a0/Long jump.txt") && fs::exists(folder / "saves/demos/run_1/Showcase.txt"));
+	CHECK(fs::exists(folder / "saves/maps/c1a0/Long jump.txt") && fs::exists(folder / "saves/demos/Showcase/cameras.txt"));
+	CHECK(fs::exists(folder / "saves/folders/Whole run/all cameras.txt") && fs::exists(folder / "saves/folders/Whole run/maps/c1a0.txt"));
+	CHECK(files.DefaultName(demo) == "easy_run_1" && files.DefaultName(whole) == "easy");
+	CHECK(files.DefaultName({ { To::DEMO, "alone" }, "" }) == "alone" && files.DefaultName({ { To::FOLDER, "" }, "" }) == "All demos");
 	CHECK(files.All().size() == 3);
 	const auto read = files.Find(map, "long JUMP");
 	CHECK(read && read->loads && read->cameras.size() == 1 && read->cameras[0].values[0] == 5 && read->cameras[0].name == "door");
@@ -3500,15 +3503,15 @@ static void TestSaveFiles(const std::filesystem::path& folder)
 	CHECK(files.Rename(*files.Find(map, "Other"), "OTHER") && files.Find(map, "other")->name == "OTHER");
 	CHECK(files.Rename(*files.Find(map, "OTHER"), "Third") && !files.Find(map, "Other") && files.Find(map, "Third"));
 
-	// A demo with the same name in another folder gets its own folder.
+	// A save for another demo can't take the name of one that's there.
 	const SavePlace same{ { To::DEMO, "other/run_1" }, "" };
-	CHECK(files.Write({ same, "Showcase", { camera } }));
-	CHECK(files.FolderOf(same) != files.FolderOf(demo) && files.FolderOf(same).filename() == "run_1 (other)");
-	CHECK(files.Find(demo, "Showcase")->cameras.size() == 2 && files.Find(same, "Showcase")->cameras.size() == 1);
+	CHECK(files.Taken(same, "Showcase") && !files.Taken(demo, "Showcase") && !files.Write({ same, "Showcase", { camera } }));
+	CHECK(files.DefaultName(same) == "other_run_1" && files.Write({ same, "other_run_1", { camera } }));
+	CHECK(files.FolderOf(same) != files.FolderOf(demo) && files.Find(demo, "Showcase")->cameras.size() == 2);
 
 	// Only demos in a folder are copied, and only once.
-	CHECK(files.CopyDemo("runs/easy/run_1") && fs::exists(folder / "saves/demos/run_1/run_1.dem") && fs::exists(demos / "runs/easy/run_1.dem"));
-	CHECK(files.Write({ { { To::DEMO, "alone" }, "" }, "One", { camera } }) && files.CopyDemo("alone"));
+	CHECK(files.CopyDemo("runs/easy/run_1", "Showcase") && fs::exists(folder / "saves/demos/Showcase/run_1.dem") && fs::exists(demos / "runs/easy/run_1.dem"));
+	CHECK(files.Write({ { { To::DEMO, "alone" }, "" }, "One", { camera } }) && files.CopyDemo("alone", "One"));
 	CHECK(!fs::exists(files.DemoCopy("alone")));
 	CHECK(files.DemoFound("runs/easy/run_1"));
 	const auto size = fs::file_size(demos / "runs/easy/run_1.dem");
@@ -3523,6 +3526,59 @@ static void TestSaveFiles(const std::filesystem::path& folder)
 	// The saves stay with a demo that gets another name.
 	CHECK(files.MoveDemo("runs/easy/run_1", "runs/easy/best"));
 	CHECK(files.In(demo).empty() && files.In({ { To::DEMO, "runs/easy/best" }, "" }).size() == 1);
+
+	// The cameras of one map and the file with all of them say the same.
+	auto other = camera;
+	other.map = "c1a1";
+	other.name = "lab";
+	CHECK(files.Write({ whole, "Whole run", { camera, other } }));
+	const auto maps = folder / "saves/folders/Whole run/maps", main = folder / "saves/folders/Whole run/all cameras.txt";
+	CHECK(fs::exists(maps / "c1a1.txt"));
+	const auto read_text = [](const fs::path& file) {
+		std::ifstream stream(file);
+		return std::string(std::istreambuf_iterator<char>(stream), {});
+	};
+	const auto edit = [&](const fs::path& file, const std::string& from, const std::string& to) {
+		auto text = read_text(file);
+		const auto at = text.find(from);
+		if (at == std::string::npos)
+			return false;
+		std::ofstream(file) << text.replace(at, from.size(), to);
+		fs::last_write_time(file, fs::file_time_type::clock::now() + std::chrono::seconds(2));
+		return true;
+	};
+	CHECK(edit(maps / "c1a1.txt", "lab", "roof"));
+	auto synced = files.Find(whole, "Whole run");
+	CHECK(synced && synced->cameras.size() == 2 && read_text(main).find("roof") != std::string::npos);
+	CHECK(read_text(main).find("door") != std::string::npos);
+	CHECK(edit(main, "roof", "hall"));
+	files.In(whole);
+	CHECK(read_text(maps / "c1a1.txt").find("hall") != std::string::npos);
+	// A map without cameras loses its file, and a missing one comes back.
+	CHECK(files.Write({ whole, "Whole run", { camera } }) && !fs::exists(maps / "c1a1.txt"));
+	fs::remove(maps / "c1a0.txt");
+	CHECK(files.In(whole).size() == 1 && fs::exists(maps / "c1a0.txt"));
+
+	// The saves of demos and folders from version 2.52.
+	const auto before = folder / "before";
+	fs::create_directories(before / "demos/run_1");
+	fs::create_directories(before / "folders/runs/easy");
+	WriteDemo(before / "demos/run_1/run_1.dem", true);
+	std::ofstream(before / "demos/run_1/Cameras.txt") << "for demo \"runs/easy/run_1\"\nloads 1\nc1a0 door 1 2 3 4 5 60\n";
+	std::ofstream(before / "demos/run_1/Autosave.txt") << "for demo \"runs/easy/run_1\"\nfrom \"Cameras\"\nc1a0 changed 1 2 3 4 5 60\n";
+	std::ofstream(before / "folders/runs/easy/Old.txt") << "for folder \"runs/easy\"\nloads 0\nc1a0 old 1 2 3 4 5 60\n";
+	std::ofstream(before / "folders/runs/easy/Good.txt") << "for folder \"runs/easy\"\nloads 1\nc1a0 good 1 2 3 4 5 60\n";
+	Saves newer(before, [&](const std::string& name) { return demos / (name + ".dem"); });
+	CHECK(newer.Upgrade());
+	const auto moved = newer.In(demo);
+	CHECK(moved.size() == 2 && newer.Find(demo, "easy_run_1") && newer.Find(demo, Saves::AUTOMATIC)->from == "easy_run_1");
+	CHECK(fs::exists(before / "demos/easy_run_1/cameras.txt") && fs::exists(before / "demos/easy_run_1/run_1.dem"));
+	CHECK(newer.In(whole).size() == 1 && newer.Find(whole, "easy")->cameras.front().name == "good");
+	CHECK(fs::exists(before / "folders/easy/maps/c1a0.txt") && fs::exists(before / "folders/runs/easy/Old.txt"));
+	CHECK(fs::exists(before / "demos/run_1/Cameras (2.52).txt") && newer.All().size() == 3);
+	// Only once.
+	fs::remove_all(before / "folders/easy");
+	CHECK(newer.Upgrade() && newer.In(whole).empty());
 
 	// Files that the player made or broke.
 	fs::create_directories(folder / "saves/maps/c2a1");
@@ -3825,6 +3881,8 @@ static void TestLists()
 		std::vector<std::string> SaveChoices() override { return choices; }
 		std::string SaveNew(int choice, const std::string& name) override { saved_as = std::to_string(choice) + ">" + name; return name == "taken" ? "It's there already." : ""; }
 		std::string RenameSave(const std::string& name) override { saved_as = "renamed>" + name; return ""; }
+		std::string default_name;
+		std::string DefaultSaveName(int) override { return default_name; }
 		std::set<MenuAction> disabled;
 		bool Enabled(MenuAction action) override { return !disabled.count(action); }
 		std::string Text(MenuAction) override { return ""; }
@@ -6580,7 +6638,7 @@ static void TestBelongs()
 	Command("bxt_camera_follow", { "player", "behind" });
 	Command("bxt_camera_save_for", { "folder", "Whole run" });
 	CHECK(UsedPlace() == folder && saves->Find(folder, "Whole run") && !fs::exists(saves->DemoCopy("fun/easy/run_4")));
-	CHECK(saves->FolderOf(folder).filename() == "easy" || saves->FolderOf(folder).parent_path().filename() == "fun");
+	CHECK(saves->FolderOf(folder).filename() == "Whole run");
 	play("fun/easy/run_7", "d5");
 	CHECK(UsedPlace() == folder && CameraCount() == 1 && Listed("(selected), moves behind the player"));
 	CHECK(std::abs(drawn_origins[1] - params.vieworg[0]) > 50 && std::abs(drawn_origins[1] - params.vieworg[0]) < 200);

@@ -4,6 +4,7 @@
 #include <cctype>
 #include <fstream>
 #include <iomanip>
+#include <set>
 #include <sstream>
 #include <system_error>
 #include <tuple>
@@ -17,6 +18,14 @@ namespace camera
 		constexpr char HEADER[] = "// Cameras for the camera plugin: map, name, x, y, z, pitch, yaw, field of view, settings";
 		constexpr char ALL_DEMOS[] = "All demos"; // For the main folder with demos.
 		constexpr char ENDING[] = ".txt";
+		constexpr char MAPS[] = "maps"; // In the folder of a save for a folder.
+		constexpr char UPGRADED[] = "layout 2.53.txt";
+
+		// The file with the cameras in the folder of a save.
+		std::string MainFile(To to)
+		{
+			return to == To::DEMO ? "cameras.txt" : "all cameras.txt";
+		}
 
 		std::string Lower(std::string text)
 		{
@@ -108,15 +117,6 @@ namespace camera
 			return all;
 		}
 
-		void ReadDemoFolders(std::vector<Save>& all, const std::filesystem::path& folder, const std::string& name)
-		{
-			for (const auto& inside : Folders(folder)) {
-				const auto own = (name.empty() ? "" : name + "/") + inside.filename().u8string();
-				ReadFolder(all, inside, { { To::FOLDER, own == ALL_DEMOS ? "" : own }, "" });
-				ReadDemoFolders(all, inside, own);
-			}
-		}
-
 		void Sort(std::vector<Save>& all)
 		{
 			std::sort(all.begin(), all.end(), [](const Save& a, const Save& b) {
@@ -128,12 +128,42 @@ namespace camera
 			});
 		}
 
-		// The demo that the saves in this folder are for, or an empty text if there are none.
-		std::string Owner(const std::filesystem::path& folder)
+		// What the saves in this folder are for, or an empty text if there are none. The folder for all demos is
+		// for an owner without a name, so there's also whether there's one.
+		bool OwnerOf(const std::filesystem::path& inside, To to, std::string& owner)
 		{
-			std::vector<Save> all;
-			ReadFolder(all, folder, { { To::DEMO, folder.filename().u8string() }, "" });
-			return all.empty() ? "" : all.front().place.belongs.owner;
+			const auto name = inside.filename().u8string();
+			for (const auto& file : { inside / MainFile(to), inside / (std::string(Saves::AUTOMATIC) + ENDING) }) {
+				std::error_code error;
+				if (!std::filesystem::is_regular_file(file, error))
+					continue;
+				if (const auto save = Read(file, { { to, name == ALL_DEMOS ? "" : name }, "" })) {
+					owner = save->place.belongs.owner;
+					return true;
+				}
+			}
+			return false;
+		}
+
+		std::vector<std::string> MapsOf(const std::vector<SavedCamera>& cameras)
+		{
+			std::vector<std::string> maps;
+			for (const auto& camera : cameras)
+				if (std::none_of(maps.begin(), maps.end(), [&](const std::string& map) { return SameName(map, camera.map); }))
+					maps.push_back(camera.map);
+			return maps;
+		}
+
+		std::vector<std::filesystem::path> TextFiles(const std::filesystem::path& folder)
+		{
+			std::vector<std::filesystem::path> all;
+			std::error_code error;
+			for (std::filesystem::directory_iterator file(folder, error), end; !error && file != end; file.increment(error)) {
+				std::error_code ignored;
+				if (Lower(file->path().extension().u8string()) == ENDING && file->is_regular_file(ignored))
+					all.push_back(file->path());
+			}
+			return all;
 		}
 
 		bool Copy(const std::filesystem::path& from, const std::filesystem::path& to)
@@ -179,56 +209,173 @@ namespace camera
 			&& std::find(std::begin(RESERVED), std::end(RESERVED), lower) == std::end(RESERVED);
 	}
 
-	std::filesystem::path Saves::DemoFolder(const std::string& demo) const
+	std::filesystem::path Saves::Base(To to) const
 	{
-		const auto start = demo.rfind('/');
-		const auto parent = start == std::string::npos ? "" : FileName(demo.substr(0, start));
-		const auto numbered = [&](int number) {
-			const auto behind = number == 0 ? "" : number == 1 && !parent.empty() ? " (" + parent + ")" : " (" + std::to_string(number + 1) + ")";
-			return folder / "demos" / std::filesystem::u8path(Clean(FileName(demo) + behind));
-		};
-		std::error_code error;
-		std::vector<std::filesystem::path> folders;
-		for (int number = 0; folders.empty() || std::filesystem::exists(folders.back(), error); ++number)
-			folders.push_back(numbered(number));
-		for (const auto& one : folders)
-			if (SameName(Owner(one), demo))
-				return one;
-		// Otherwise it's one that nobody needs, for example from a demo that is in another folder now.
-		for (const auto& one : folders) {
-			const auto owner = Owner(one);
-			if (!owner.empty() && std::filesystem::exists(demo_file(owner), error))
-				continue;
-			const auto copy = one / std::filesystem::u8path(Clean(FileName(demo)) + ".dem");
-			std::error_code no_copy, no_demo;
-			const auto size = std::filesystem::file_size(copy, no_copy), own_size = std::filesystem::file_size(demo_file(demo), no_demo);
-			if (no_copy || no_demo || size == own_size)
-				return one;
+		return folder / (to == To::DEMO ? "demos" : "folders");
+	}
+
+	std::vector<std::filesystem::path> Saves::FoldersFor(const SavePlace& place) const
+	{
+		std::vector<std::filesystem::path> all;
+		for (const auto& inside : Folders(Base(place.belongs.to))) {
+			std::string owner;
+			if (OwnerOf(inside, place.belongs.to, owner) && SameName(owner, place.belongs.owner))
+				all.push_back(inside);
 		}
-		return folders.back();
+		std::sort(all.begin(), all.end());
+		return all;
+	}
+
+	std::string Saves::DefaultName(const SavePlace& place) const
+	{
+		const auto& owner = place.belongs.owner;
+		if (place.belongs.to == To::MAP)
+			return "Cameras";
+		const auto start = owner.rfind('/');
+		auto name = owner.empty() ? std::string(ALL_DEMOS) : FileName(owner);
+		// The folder of a demo and the demo itself.
+		if (place.belongs.to == To::DEMO && start != std::string::npos)
+			name = FileName(owner.substr(0, start)) + "_" + name;
+		name = Clean(name).substr(0, 58);
+		const auto taken = [&](const std::string& one) {
+			const auto inside = Base(place.belongs.to) / std::filesystem::u8path(one);
+			std::string other;
+			return OwnerOf(inside, place.belongs.to, other) && !SameName(other, owner);
+		};
+		auto free = name;
+		for (int number = 2; taken(free); ++number)
+			free = name + " (" + std::to_string(number) + ")";
+		return free;
+	}
+
+	bool Saves::Taken(const SavePlace& place, const std::string& name) const
+	{
+		std::string owner;
+		return place.belongs.to != To::MAP && OwnerOf(Base(place.belongs.to) / std::filesystem::u8path(name), place.belongs.to, owner)
+			&& !SameName(owner, place.belongs.owner);
 	}
 
 	std::filesystem::path Saves::FolderOf(const SavePlace& place) const
 	{
-		switch (place.belongs.to) {
-		case To::DEMO:
-			return DemoFolder(place.belongs.owner);
-		case To::FOLDER: {
-			auto path = folder / "folders";
-			std::istringstream names(place.belongs.owner.empty() ? ALL_DEMOS : place.belongs.owner);
-			for (std::string name; std::getline(names, name, '/');)
-				path /= std::filesystem::u8path(Clean(name));
-			return path;
-		}
-		default:
+		if (place.belongs.to == To::MAP)
 			return folder / "maps" / std::filesystem::u8path(Clean(place.map));
+		const auto all = FoldersFor(place);
+		std::error_code error;
+		for (const auto& inside : all)
+			if (std::filesystem::exists(inside / (std::string(AUTOMATIC) + ENDING), error))
+				return inside;
+		for (const auto& inside : all) {
+			const auto save = Read(inside / MainFile(place.belongs.to), place);
+			if (save && save->loads)
+				return inside;
 		}
+		return all.empty() ? Base(place.belongs.to) / std::filesystem::u8path(DefaultName(place)) : all.front();
+	}
+
+	void Saves::Sync(const std::filesystem::path& inside, const SavePlace& place) const
+	{
+		const auto main = inside / MainFile(To::FOLDER);
+		auto save = Read(main, place);
+		if (!save)
+			return;
+		std::error_code error;
+		std::set<std::string> newer;
+		for (const auto& file : TextFiles(inside / MAPS)) {
+			const auto time = std::filesystem::last_write_time(file, error);
+			if (error || time <= save->time)
+				continue;
+			const auto map = file.stem().u8string();
+			std::ifstream stream(file);
+			if (!stream)
+				continue;
+			auto& cameras = save->cameras;
+			cameras.erase(std::remove_if(cameras.begin(), cameras.end(), [&](const SavedCamera& camera) { return SameName(camera.map, map); }),
+				cameras.end());
+			for (std::string line; std::getline(stream, line);) {
+				SavedCamera camera;
+				if (!ParseCamera(line, camera))
+					continue;
+				camera.map = map;
+				camera.belongs = place.belongs;
+				cameras.push_back(camera);
+			}
+			newer.insert(Lower(map));
+		}
+		save->file = main;
+		if (!newer.empty()) {
+			save->place = { save->place.belongs, "" };
+			WriteFile(*save, main, false);
+			WriteMaps(*save);
+			return;
+		}
+		// The file with all cameras is newer, or one of the others is missing.
+		bool old = false;
+		for (const auto& map : MapsOf(save->cameras)) {
+			const auto time = std::filesystem::last_write_time(inside / MAPS / std::filesystem::u8path(Clean(map) + ENDING), error);
+			old = old || error || time < save->time;
+		}
+		if (old)
+			WriteMaps(*save);
+	}
+
+	bool Saves::WriteMaps(const Save& save) const
+	{
+		const auto maps = save.file.parent_path() / MAPS;
+		std::error_code error;
+		const auto time = std::filesystem::last_write_time(save.file, error);
+		bool ok = true;
+		std::set<std::string> written;
+		for (const auto& map : MapsOf(save.cameras)) {
+			auto one = save;
+			one.cameras.clear();
+			for (const auto& camera : save.cameras)
+				if (SameName(camera.map, map))
+					one.cameras.push_back(camera);
+			one.from.clear();
+			const auto file = maps / std::filesystem::u8path(Clean(map) + ENDING);
+			if (!WriteFile(one, file, false)) {
+				ok = false;
+				continue;
+			}
+			// The same time for both, so that neither looks changed.
+			std::filesystem::last_write_time(file, time, error);
+			written.insert(Lower(file.filename().u8string()));
+		}
+		// The ones for maps that have no cameras anymore.
+		if (ok)
+			for (const auto& file : TextFiles(maps))
+				if (!written.count(Lower(file.filename().u8string())))
+					std::filesystem::remove(file, error);
+		return ok;
+	}
+
+	void Saves::ReadSaves(std::vector<Save>& all, const std::filesystem::path& inside, const SavePlace& place) const
+	{
+		const auto to = place.belongs.to;
+		if (to == To::FOLDER)
+			Sync(inside, place);
+		std::error_code error;
+		const auto main = inside / MainFile(to), automatic = inside / (std::string(AUTOMATIC) + ENDING);
+		if (std::filesystem::is_regular_file(main, error))
+			if (auto save = Read(main, place)) {
+				save->name = inside.filename().u8string();
+				all.push_back(*save);
+			}
+		if (std::filesystem::is_regular_file(automatic, error))
+			if (auto save = Read(automatic, place)) {
+				save->name = AUTOMATIC;
+				all.push_back(*save);
+			}
 	}
 
 	std::vector<Save> Saves::In(const SavePlace& place) const
 	{
 		std::vector<Save> all;
-		ReadFolder(all, FolderOf(place), place);
+		if (place.belongs.to == To::MAP)
+			ReadFolder(all, FolderOf(place), place);
+		else
+			for (const auto& inside : FoldersFor(place))
+				ReadSaves(all, inside, place);
 		// The demo can be in another folder now.
 		for (auto& save : all) {
 			save.place = place;
@@ -244,9 +391,11 @@ namespace camera
 		std::vector<Save> all;
 		for (const auto& map : Folders(folder / "maps"))
 			ReadFolder(all, map, { {}, map.filename().u8string() });
-		for (const auto& demo : Folders(folder / "demos"))
-			ReadFolder(all, demo, { { To::DEMO, demo.filename().u8string() }, "" });
-		ReadDemoFolders(all, folder / "folders", "");
+		for (const auto to : { To::DEMO, To::FOLDER })
+			for (const auto& inside : Folders(Base(to))) {
+				const auto name = inside.filename().u8string();
+				ReadSaves(all, inside, { { to, name == ALL_DEMOS ? "" : name }, "" });
+			}
 		Sort(all);
 		return all;
 	}
@@ -293,9 +442,25 @@ namespace camera
 
 	bool Saves::Write(const Save& save) const
 	{
-		if (!WriteFile(save, FolderOf(save.place) / std::filesystem::u8path(save.name + ENDING), false))
+		const auto to = save.place.belongs.to;
+		std::filesystem::path file;
+		if (to == To::MAP || save.Automatic()) {
+			file = FolderOf(save.place) / std::filesystem::u8path(save.name + ENDING);
+		} else {
+			const auto inside = Base(to) / std::filesystem::u8path(save.name);
+			std::string owner;
+			if (OwnerOf(inside, to, owner) && !SameName(owner, save.place.belongs.owner))
+				return false;
+			file = inside / MainFile(to);
+		}
+		if (!WriteFile(save, file, false))
 			return false;
 		bool ok = true;
+		if (to == To::FOLDER && !save.Automatic()) {
+			auto written = save;
+			written.file = file;
+			ok = WriteMaps(written);
+		}
 		if (save.loads && !save.Automatic())
 			for (auto other : In(save.place)) {
 				if (other.Automatic() || !other.loads || SameName(other.name, save.name))
@@ -323,7 +488,14 @@ namespace camera
 	bool Saves::Rename(const Save& save, const std::string& name) const
 	{
 		std::error_code error;
-		std::filesystem::rename(save.file, save.file.parent_path() / std::filesystem::u8path(name + ENDING), error);
+		if (save.place.belongs.to == To::MAP) {
+			std::filesystem::rename(save.file, save.file.parent_path() / std::filesystem::u8path(name + ENDING), error);
+		} else {
+			const auto old = save.file.parent_path(), wanted = old.parent_path() / std::filesystem::u8path(name);
+			if (!SameName(save.name, name) && std::filesystem::exists(wanted, error))
+				return false;
+			std::filesystem::rename(old, wanted, error);
+		}
 		if (error)
 			return false;
 		auto automatic = Find(save.place, AUTOMATIC);
@@ -335,36 +507,42 @@ namespace camera
 
 	bool Saves::MoveDemo(const std::string& old_demo, const std::string& new_demo) const
 	{
-		const auto old_folder = DemoFolder(old_demo);
-		if (!SameName(Owner(old_folder), old_demo))
-			return true;
-		std::error_code error;
-		const auto old_copy = DemoCopy(old_demo);
-		if (std::filesystem::exists(old_copy, error)) {
-			std::filesystem::rename(old_copy, old_folder / std::filesystem::u8path(Clean(FileName(new_demo)) + ".dem"), error);
-			if (error)
-				return false;
-		}
-		// While they are still for the old one.
-		const auto new_folder = DemoFolder(new_demo);
-		if (new_folder != old_folder) {
-			std::filesystem::rename(old_folder, new_folder, error);
-			if (error)
-				return false;
-		}
-		std::vector<Save> all;
-		ReadFolder(all, new_folder, { { To::DEMO, old_demo }, "" });
+		const SavePlace old{ { To::DEMO, old_demo }, "" }, place{ { To::DEMO, new_demo }, "" };
+		const auto old_name = DefaultName(old);
 		bool ok = true;
-		for (auto& save : all) {
-			save.place.belongs.owner = new_demo;
-			ok = WriteFile(save, save.file, true) && ok;
+		for (const auto& inside : FoldersFor(old)) {
+			std::error_code error;
+			const auto copy = inside / std::filesystem::u8path(Clean(FileName(old_demo)) + ".dem");
+			if (std::filesystem::exists(copy, error)) {
+				std::filesystem::rename(copy, inside / std::filesystem::u8path(Clean(FileName(new_demo)) + ".dem"), error);
+				if (error)
+					return false;
+			}
+			std::vector<Save> all;
+			ReadSaves(all, inside, old);
+			for (auto& save : all) {
+				save.place = place;
+				ok = WriteFile(save, save.file, true) && ok;
+			}
+			// Unless the player chose another name, it follows the demo.
+			if (!SameName(inside.filename().u8string(), old_name))
+				continue;
+			const auto wanted = inside.parent_path() / std::filesystem::u8path(DefaultName(place));
+			if (!std::filesystem::exists(wanted, error))
+				std::filesystem::rename(inside, wanted, error);
 		}
 		return ok;
 	}
 
 	std::filesystem::path Saves::DemoCopy(const std::string& demo) const
 	{
-		return DemoFolder(demo) / std::filesystem::u8path(Clean(FileName(demo)) + ".dem");
+		const SavePlace place{ { To::DEMO, demo }, "" };
+		const auto file = std::filesystem::u8path(Clean(FileName(demo)) + ".dem");
+		std::error_code error;
+		for (const auto& inside : FoldersFor(place))
+			if (std::filesystem::exists(inside / file, error))
+				return inside / file;
+		return FolderOf(place) / file;
 	}
 
 	bool Saves::DemoFound(const std::string& demo) const
@@ -373,9 +551,9 @@ namespace camera
 		return std::filesystem::exists(demo_file(demo), error);
 	}
 
-	bool Saves::CopyDemo(const std::string& demo) const
+	bool Saves::CopyDemo(const std::string& demo, const std::string& name) const
 	{
-		const auto copy = DemoCopy(demo);
+		const auto copy = Base(To::DEMO) / std::filesystem::u8path(name) / std::filesystem::u8path(Clean(FileName(demo)) + ".dem");
 		std::error_code error;
 		return demo.find('/') == std::string::npos || std::filesystem::exists(copy, error) || Copy(demo_file(demo), copy);
 	}
@@ -397,7 +575,7 @@ namespace camera
 			const SavePlace place{ camera.belongs, camera.belongs.to == To::MAP ? camera.map : "" };
 			auto save = std::find_if(all.begin(), all.end(), [&](const Save& save) { return save.place == place; });
 			if (save == all.end()) {
-				all.push_back({ place, "Cameras" });
+				all.push_back({ place, DefaultName(place) });
 				save = all.end() - 1;
 			}
 			save->cameras.push_back(camera);
@@ -405,6 +583,95 @@ namespace camera
 		bool ok = true;
 		for (const auto& save : all)
 			ok = Write(save) && ok;
+		return ok;
+	}
+
+	bool Saves::Upgrade() const
+	{
+		std::error_code error;
+		if (std::filesystem::exists(folder / UPGRADED, error) || !std::filesystem::exists(folder, error))
+			return true;
+		// In 2.52, demos had a folder with their name, and folders of demos the same ones as there.
+		std::vector<Save> old;
+		for (const auto to : { To::DEMO, To::FOLDER }) {
+			std::vector<std::pair<std::filesystem::path, std::string>> waiting;
+			for (const auto& inside : Folders(Base(to)))
+				waiting.emplace_back(inside, inside.filename().u8string());
+			while (!waiting.empty()) {
+				const auto [inside, name] = waiting.back();
+				waiting.pop_back();
+				for (const auto& one : Folders(inside))
+					if (to == To::FOLDER && !SameName(one.filename().u8string(), MAPS))
+						waiting.emplace_back(one, name + "/" + one.filename().u8string());
+				for (const auto& file : TextFiles(inside)) {
+					// The one of 2.52 for a demo was "Cameras.txt", which only differs in the capital letter.
+					if (file.filename().u8string() == MainFile(to))
+						continue;
+					if (const auto save = Read(file, { { to, name == ALL_DEMOS ? "" : name }, "" }))
+						old.push_back(*save);
+				}
+			}
+		}
+		// The one that loads by itself, or else the newest one.
+		std::stable_sort(old.begin(), old.end(), [](const Save& a, const Save& b) { return a.loads != b.loads ? a.loads : a.time > b.time; });
+		bool ok = true;
+		for (const auto& save : old) {
+			if (save.Automatic())
+				continue;
+			const auto has_new = [&](const std::filesystem::path& inside) {
+				const auto files = TextFiles(inside);
+				return std::any_of(files.begin(), files.end(), [&](const std::filesystem::path& file) {
+					return file.filename().u8string() == MainFile(save.place.belongs.to);
+				});
+			};
+			const auto folders = FoldersFor(save.place);
+			if (std::any_of(folders.begin(), folders.end(), has_new))
+				continue;
+			auto copy = save;
+			copy.name = DefaultName(save.place);
+			// Another old save may be where the new one is written, also with another capital letter.
+			const auto there = Base(save.place.belongs.to) / std::filesystem::u8path(copy.name);
+			if (save.place.belongs.to == To::DEMO)
+				for (const auto& file : TextFiles(there))
+					if (SameName(file.filename().u8string(), MainFile(To::DEMO)) && file != save.file)
+						std::filesystem::rename(file, there / "Cameras (2.52).txt", error);
+			if (save.place.belongs.to == To::DEMO) {
+				const auto demo = save.file.parent_path() / std::filesystem::u8path(Clean(FileName(save.place.belongs.owner)) + ".dem");
+				const auto next = Base(To::DEMO) / std::filesystem::u8path(copy.name) / demo.filename();
+				if (std::filesystem::exists(demo, error) && !std::filesystem::exists(next, error))
+					ok = Copy(demo, next) && ok;
+			}
+			ok = Write(copy) && ok;
+		}
+		// Windows would take the old "Cameras.txt" of a demo for a save of the new kind.
+		for (const auto& save : old) {
+			if (save.place.belongs.to != To::DEMO || !SameName(save.file.filename().u8string(), MainFile(To::DEMO))
+				|| save.file.filename().u8string() == MainFile(To::DEMO))
+				continue;
+			if (!SameName(save.file.parent_path().filename().u8string(), DefaultName(save.place)) && std::filesystem::exists(save.file, error))
+				std::filesystem::rename(save.file, save.file.parent_path() / "Cameras (2.52).txt", error);
+		}
+		// The changes that weren't saved go next to it.
+		for (const auto& save : old) {
+			if (!save.Automatic())
+				continue;
+			const auto found = In(save.place);
+			const auto main = std::find_if(found.begin(), found.end(), [](const Save& one) { return !one.Automatic(); });
+			const auto inside = main != found.end() ? main->file.parent_path() : Base(save.place.belongs.to) / std::filesystem::u8path(DefaultName(save.place));
+			const auto file = inside / (std::string(AUTOMATIC) + ENDING);
+			if (file == save.file)
+				continue;
+			auto copy = save;
+			if (main != found.end() && !copy.from.empty())
+				copy.from = main->name;
+			if (!WriteFile(copy, file, false)) {
+				ok = false;
+				continue;
+			}
+			std::filesystem::rename(save.file, save.file.parent_path() / (std::string(AUTOMATIC) + " (2.52).txt"), error);
+		}
+		if (ok)
+			ok = WriteLines(folder / UPGRADED, { "The saves of demos and folders are where version 2.53 has them." });
 		return ok;
 	}
 }

@@ -337,6 +337,7 @@ namespace camera
 			std::string NameOfSave() override { return camera::NameOfSave(); }
 			std::vector<std::string> SaveChoices() override { return camera::SaveChoices(); }
 			std::string SaveNew(int choice, const std::string& name) override { return camera::SaveNew(choice, name); }
+			std::string DefaultSaveName(int choice) override { return camera::DefaultSaveName(choice); }
 			std::string RenameSave(const std::string& name) override { return RenameSelectedSave(name); }
 
 			std::vector<std::string> Presets() override

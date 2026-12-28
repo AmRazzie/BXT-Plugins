@@ -177,6 +177,8 @@ namespace camera
 		// what's wrong, like Rename().
 		virtual std::vector<std::string> SaveChoices() = 0;
 		virtual std::string SaveNew(int choice, const std::string& name) = 0;
+		// What's there already when the player types the name for one of these.
+		virtual std::string DefaultSaveName(int choice) = 0;
 		virtual std::string RenameSave(const std::string& name) = 0;
 		virtual DemoOrder Order() = 0;
 		virtual void SetOrder(const DemoOrder& order) = 0;

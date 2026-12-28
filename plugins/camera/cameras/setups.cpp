@@ -413,6 +413,8 @@ namespace camera
 			const auto own = demo::GameFolder() / DemoFileName(name), other = "valve" / DemoFileName(name);
 			return !std::filesystem::exists(own, error) && std::filesystem::exists(other, error) ? other : own;
 		});
+		if (!saves->Upgrade())
+			Print("Your saves for demos and folders couldn't be copied to their new places. " + NotWritten());
 		if (!saves->TakeOver(SavedCameras(plugin_folder / "cameras.txt")))
 			Print("The cameras from cameras.txt couldn't be copied to the new saves. " + NotWritten());
 	}
@@ -493,7 +495,7 @@ namespace camera
 		if (!IsForHere(place))
 			return "This is only possible with " + PlaceText(place) + ".";
 		const auto old = saves->Find(place, name);
-		if (old && !replace)
+		if (old ? !replace : saves->Taken(place, name))
 			return "There's already a save with this name.";
 		Save save{ place, old ? old->name : name, ContentFor(place) };
 		if (save.cameras.empty())
@@ -506,7 +508,7 @@ namespace camera
 		if (!saves->Write(save))
 			return NotWritten();
 		saves->SetLoads({ place, Saves::AUTOMATIC }, false);
-		if (place.belongs.to == To::DEMO && !saves->CopyDemo(place.belongs.owner))
+		if (place.belongs.to == To::DEMO && !saves->CopyDemo(place.belongs.owner, save.name))
 			Print("The demo " + place.belongs.owner + " couldn't be copied to the saves.");
 		if (here) {
 			auto& setup = Used();
@@ -579,6 +581,15 @@ namespace camera
 		++version;
 		if (!ToRecycleBin(save.file))
 			return "This save can't be deleted now. Something else may use it.";
+		// And its cameras by map. The copy of a demo stays.
+		if (save.place.belongs.to == To::FOLDER && !save.Automatic()) {
+			std::error_code error;
+			std::vector<std::filesystem::path> maps;
+			for (std::filesystem::directory_iterator file(save.file.parent_path() / "maps", error), end; !error && file != end; file.increment(error))
+				maps.push_back(file->path());
+			for (const auto& file : maps)
+				ToRecycleBin(file);
+		}
 		// The cameras stay until the game or the demo starts again.
 		const auto forget = [&](Setup& setup) {
 			if (save.Automatic())
@@ -687,7 +698,7 @@ namespace camera
 				return;
 			UpdateSetup();
 			const auto name = Used().name;
-			SaveTo(UsedPlace(), name.empty() ? "Cameras" : name);
+			SaveTo(UsedPlace(), name.empty() ? saves->DefaultName(UsedPlace()) : name);
 		}
 
 		void ListSaves()

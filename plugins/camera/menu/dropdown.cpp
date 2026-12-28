@@ -97,7 +97,7 @@ namespace camera
 			choice.text = names[i];
 			choice.run = [this, i] {
 				save_choice = static_cast<int>(i);
-				StartNaming(Naming::NEW_SAVE, "");
+				StartNaming(Naming::NEW_SAVE, actions.DefaultSaveName(static_cast<int>(i)));
 				return std::string();
 			};
 			choices.push_back(std::move(choice));

@@ -321,6 +321,14 @@ namespace camera
 		return choices;
 	}
 
+	std::string DefaultSaveName(int choice)
+	{
+		const auto places = PossiblePlaces();
+		if (choice < 0 || choice >= static_cast<int>(places.size()) || places[choice].belongs.to == To::MAP)
+			return "";
+		return saves->DefaultName(places[choice]);
+	}
+
 	std::string SaveNew(int choice, const std::string& name)
 	{
 		const auto places = PossiblePlaces();

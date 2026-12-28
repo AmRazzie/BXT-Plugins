@@ -1675,7 +1675,7 @@ namespace camera
 				Confirm();
 			} else if (key == K_BACKSPACE && !typed.empty()) {
 				typed.pop_back();
-			} else if (const char letter = typed.size() < (naming == Naming::DEMO ? LONGEST_DEMO : actions.LongestName()) ? Letter(key, shift) : 0) {
+			} else if (const char letter = typed.size() < (naming == Naming::DEMO || naming == Naming::NEW_SAVE || naming == Naming::SAVE ? LONGEST_DEMO : actions.LongestName()) ? Letter(key, shift) : 0) {
 				if (letter != ' ' || !typed.empty())
 					typed += letter;
 			}

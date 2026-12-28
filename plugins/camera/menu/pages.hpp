@@ -66,6 +66,7 @@ namespace camera
 	std::string NameOfSave();
 	std::vector<std::string> SaveChoices();
 	std::string SaveNew(int choice, const std::string& name);
+	std::string DefaultSaveName(int choice);
 	std::string RenameSelectedSave(const std::string& name);
 	// For what needs two clicks. Returns true for the second one.
 	bool Sure(const std::string& what);
