@@ -40,6 +40,7 @@ namespace camera
 
 		void Pressed(const MSG& message)
 		{
+			receiver("");
 			BYTE state[256];
 			if (!GetKeyboardState(state))
 				return;
@@ -83,13 +84,12 @@ namespace camera
 		}
 	}
 
-	bool StartTyping(void (*typed)(const std::string& text))
+	void StartTyping(void (*typed)(const std::string& text))
 	{
 		receiver = typed;
 		// Only for the thread of the game, which is the one that loads plugins.
 		if (!hook)
 			hook = SetWindowsHookExW(WH_GETMESSAGE, Messages, nullptr, GetCurrentThreadId());
-		return hook != nullptr;
 	}
 
 	void StopTyping()
@@ -100,10 +100,7 @@ namespace camera
 		waiting = 0;
 	}
 #else
-	bool StartTyping(void (*)(const std::string&))
-	{
-		return false;
-	}
+	void StartTyping(void (*)(const std::string&)) {}
 
 	void StopTyping() {}
 #endif

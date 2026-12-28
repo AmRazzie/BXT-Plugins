@@ -710,7 +710,9 @@ namespace camera
 
 	void StartMenuTyping()
 	{
-		menu.system_typing = StartTyping([](const std::string& text) {
+		StartTyping([](const std::string& text) {
+			// From now on, keys don't type by their place on a US keyboard.
+			menu.system_typing = true;
 			const auto client = game->Client();
 			if (MenuOpen() && menu.Typing() && !menu.ChoosingKey() && !(client && client->Con_IsVisible()))
 				menu.TypeText(text);
