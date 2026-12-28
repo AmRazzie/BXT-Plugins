@@ -9,6 +9,7 @@
 #include "demo.hpp"
 #include "level_draw.hpp"
 #include "times.hpp"
+#include "usage.hpp"
 
 namespace camera
 {
@@ -127,6 +128,7 @@ namespace camera
 			if (control::enabled) {
 				if (moved)
 					SetNumber(cvars.fov, camera.fov = path.fov);
+				if (moved) usage::Accept(cvars.fov);
 				Changed(camera);
 				return false;
 			}
@@ -301,6 +303,7 @@ namespace camera
 			Changed(*placed);
 			placed->place = point.place;
 			SetNumber(cvars.fov, placed->fov = point.fov);
+			usage::Accept(cvars.fov);
 			if (DemoTime(path) < 0)
 				return;
 			path.held = false;

@@ -2,6 +2,8 @@
 
 #include "scene.hpp"
 
+#include "usage.hpp"
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -60,6 +62,7 @@ namespace camera
 			SetNumber(cvars.fov, placed->fov);
 		else
 			placed->fov = Number(cvars.fov, MIN_FOV, MAX_FOV);
+		if (other) usage::Accept(cvars.fov);
 		const bool waited = placed->settings.wait != 0;
 		for (const auto& setting : follow_settings) {
 			auto& value = placed->settings.*setting.value;
@@ -67,6 +70,7 @@ namespace camera
 				SetNumber(setting.cvar, value);
 			else
 				value = Number(setting.cvar, setting.min, setting.max);
+			if (other) usage::Accept(setting.cvar);
 		}
 		if (!waited && placed->settings.wait != 0) {
 			placed->Restart();

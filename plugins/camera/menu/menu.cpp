@@ -18,6 +18,7 @@
 #include "style.hpp"
 #include "symbols.hpp"
 #include "times.hpp"
+#include "usage.hpp"
 
 namespace camera
 {
@@ -1412,6 +1413,7 @@ namespace camera
 			for (const auto list : { &small_buttons, &detached_buttons })
 				for (const auto& button : *list)
 					if (button.area.Has(mouse_x, mouse_y)) {
+						if (Enabled(button.action)) usage::Button(button.action, button.own >= 0 ? "own menu" : "pinned menu");
 						if (button.action != MenuAction::HIDE_OWN) {
 							RunDetached(MenuAction(button.action));
 						} else if (piece.own >= 0) {
@@ -1462,6 +1464,7 @@ namespace camera
 		}
 		for (const auto& button : small_buttons)
 			if (button.area.Has(mouse_x, mouse_y)) {
+				usage::Button(button.action, "menu");
 				Run(MenuAction(button.action));
 				return;
 			}
@@ -1514,6 +1517,7 @@ namespace camera
 		}
 		for (const auto& button : buttons) {
 			if (button.area.Has(mouse_x, mouse_y)) {
+				if (Enabled(button.action)) usage::Button(button.action, "menu");
 				Run(button.action);
 				return;
 			}
@@ -1650,6 +1654,7 @@ namespace camera
 		default: break;
 		}
 		const auto action = FindAction(key);
+		if (action != MenuAction::NONE && Enabled(action)) usage::Button(action, "key");
 		if (action != MenuAction::NONE)
 			Run(action);
 		for (int i = 0; i < TAB_COUNT && action == MenuAction::NONE && !KeyName(key).empty(); ++i)
@@ -1680,6 +1685,7 @@ namespace camera
 		}
 		if (std::exchange(on_field, false)) {
 			moving = false;
+			usage::Button(MenuAction::SEARCH, "menu");
 			Run(MenuAction::SEARCH);
 		}
 		if (std::exchange(moving, false) && moved)

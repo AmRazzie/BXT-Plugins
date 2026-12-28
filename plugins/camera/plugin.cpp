@@ -8,6 +8,7 @@
 #include "keys.hpp"
 #include "record.hpp"
 #include "scene.hpp"
+#include "usage.hpp"
 
 #ifndef _WIN32
 #include <dlfcn.h>
@@ -203,6 +204,7 @@ namespace camera
 		{
 			const auto cvar = [](bxt_cvar*& out, const char* name, const char* value) {
 				out = api->cvar(plugin, name, value);
+				usage::AddVariable(out, name, value);
 				return out != nullptr;
 			};
 			return cvar(cvars.show, "bxt_camera", "1")
@@ -349,6 +351,7 @@ namespace camera
 				HookEventSounds();
 			}
 			UpdateRecording();
+			usage::Frame();
 		}
 
 		// Before the entities of the new map start their sounds.
@@ -363,6 +366,7 @@ namespace camera
 		void BXT_CALL Unload(bxt_plugin*, const char*, void*)
 		{
 			StopRecording();
+			usage::Unload();
 			control::Reset();
 			ShowCrosshair();
 			ForgetView();
@@ -421,9 +425,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 
 	if (!MakeCvars())
 		return 0;
-	for (const auto& command : Commands())
-		if (!api->command(plugin, command.name, command.function, nullptr))
-			return 0;
+	if (!usage::AddCommands(Commands()))
+		return 0;
 
 	for (const auto& function : Functions())
 		if (!api->hook_bxt(plugin, function.name, function.detour, function.next)) {

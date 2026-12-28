@@ -2,6 +2,7 @@
 
 #include "actions.hpp"
 #include "style.hpp"
+#include "usage.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -204,6 +205,7 @@ namespace camera
 		// This can open another one.
 		auto old = std::exchange(drop, {});
 		actions.Asked();
+		usage::Button(old.choices[clicked].action, "right click list");
 		const auto text = old.choices[clicked].run();
 		if (!text.empty() && open)
 			message = text;

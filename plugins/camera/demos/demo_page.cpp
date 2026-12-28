@@ -13,6 +13,7 @@
 #include "scene.hpp"
 #include "saved.hpp"
 #include "times.hpp"
+#include "usage.hpp"
 
 namespace camera
 {
@@ -42,6 +43,7 @@ namespace camera
 		{
 			if (!Sure(name))
 				return AskToPlay("\"" + name + "\"");
+			usage::Other("Playing a demo from the list");
 			demo::Play(name);
 			return "Starting the demo \"" + name + "\".";
 		}
@@ -57,6 +59,7 @@ namespace camera
 			const auto count = std::to_string(demos.size()) + (demos.size() == 1 ? " demo" : " demos");
 			if (!Sure("folder " + folder + "\n" + first))
 				return AskToPlay(first.empty() ? "the " + count + " in \"" + folder + "\"" : count + " from \"" + first + "\" on");
+			usage::Other("Playing a folder from the list");
 			demo::PlayAll(demos, folder);
 			return "Playing " + count + ".";
 		}
@@ -266,6 +269,7 @@ namespace camera
 			wrong = RenameDemoFile(demo::GameFolder(), path, name);
 		if (!wrong.empty())
 			return wrong;
+		usage::Other("Renaming a demo");
 		ReadDemos();
 		Print("Renamed the demo \"" + path + "\" to \"" + folder + name + "\"." + (MoveBelongs(path, folder + name) ? ""
 			: " Its cameras in the file still belong to the old name, because the file couldn't be written."));
@@ -279,6 +283,7 @@ namespace camera
 			return wrong;
 		if (!Sure("delete " + path))
 			return "Click again to delete \"" + path + "\".";
+		usage::Other("Deleting a demo");
 		wrong = DeleteDemoFile(demo::GameFolder(), path);
 		ReadDemos();
 		return wrong.empty() ? "Deleted \"" + path + "\"." : wrong;

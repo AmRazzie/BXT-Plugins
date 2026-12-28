@@ -20,6 +20,7 @@ This page is about everything else:
 - [The menu](#the-menu)
 - [Hiding the HUD](#hiding-the-hud)
 - [Problems](#problems)
+- [Counting what is used](#counting-what-is-used)
 - [Limits](#limits)
 - [What the plugin does on your computer](#what-the-plugin-does-on-your-computer)
 
@@ -82,6 +83,18 @@ The menu has everything of the plugin in the tabs **Cameras**, **Path**, **Demos
 
 The page about demos has [its own list](DEMOS.md#problems).
 
+## Counting what is used
+
+This is for testing the plugin, and will be removed later. It's off by default.
+
+| Command or variable | Default | What it does |
+| --- | --- | --- |
+| `bxt_camera_usage` | `0` | `1` counts which buttons, commands and settings are used, and how: with the menu, a pinned menu, a key or the console. It also notes the last 300 changes of settings with the time and what made them. |
+| `bxt_camera_usage_report` | | Writes `usage.txt` in the plugin's folder, with what is used the most, and what was never used. |
+| `bxt_camera_usage_reset` | | Starts again at 0. |
+
+The counts stay in `usage-data.txt` between starts of the game. A new version of the plugin goes on with them.
+
 ## Limits
 
 - The game draws the level twice, so the FPS is lower while the picture is shown. A smaller picture helps a little. More cameras don't make it slower, because only the selected one is drawn.
@@ -95,7 +108,7 @@ The page about demos has [its own list](DEMOS.md#problems).
 ## What the plugin does on your computer
 
 - It changes how the game draws, plays sounds and records demos, but only in memory. It doesn't change the game's files.
-- In its own folder, it only makes these files: `cameras.txt` when you save a camera, `kinds.txt` when you save a [kind of camera](CAMERAS.md#kinds-of-cameras), `menus.txt` when you save a [preset](MENU.md#presets) of pinned menus, and the videos and sounds in `videos`. The game itself makes the demos that you record, in its folder `demos`, and the plugin makes that folder if it's missing.
+- In its own folder, it only makes these files: `cameras.txt` when you save a camera, `kinds.txt` when you save a [kind of camera](CAMERAS.md#kinds-of-cameras), `menus.txt` when you save a [preset](MENU.md#presets) of pinned menus, the videos and sounds in `videos`, and `usage.txt` and `usage-data.txt` if you turn on [counting](#counting-what-is-used). The game itself makes the demos that you record, in its folder `demos`, and the plugin makes that folder if it's missing.
 - It only renames or deletes a demo when you choose that in the menu. Deleted demos go to the recycle bin of Windows.
 - The button **Game folder** opens the folder of the game in Windows.
 - It starts no other program, except for `ffmpeg.exe` if you put it in the folder, and only when you record. [Its page](ENCODER.md) tells everything it does.

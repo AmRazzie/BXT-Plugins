@@ -16,6 +16,7 @@
 #include "pages.hpp"
 #include "presets.hpp"
 #include "scene.hpp"
+#include "usage.hpp"
 
 namespace camera
 {
@@ -199,6 +200,7 @@ namespace camera
 
 			std::string MoveDemo(double position) override
 			{
+				usage::Other("Moving in a demo with the timeline");
 				return RunCommand(demo::GotoCommand, { std::to_string(position).c_str() });
 			}
 
@@ -330,6 +332,7 @@ namespace camera
 				for (size_t i = 0; i < variables.size(); ++i)
 					values[PresetName(i)] = camera::Text(variables[i]);
 				presets_read = -100;
+				usage::Other("Saving a preset of pinned menus");
 				return presets->Save(name, values) ? "" : PresetsNotWritten();
 			}
 
@@ -338,6 +341,7 @@ namespace camera
 				for (const auto& preset : presets->All()) {
 					if (preset.first != name)
 						continue;
+					usage::Other("Loading a preset of pinned menus");
 					const auto variables = PresetVariables();
 					for (size_t i = 0; i < variables.size(); ++i) {
 						const auto value = preset.second.find(PresetName(i));
@@ -352,6 +356,7 @@ namespace camera
 			std::string RemovePreset(const std::string& name) override
 			{
 				presets_read = -100;
+				usage::Other("Removing a preset of pinned menus");
 				return presets->Remove(name) ? "" : PresetsNotWritten();
 			}
 
@@ -594,6 +599,7 @@ namespace camera
 				return true;
 			}
 			pointer_key = key;
+			usage::Button(MenuAction::POINTER, "key");
 			control::mouse_started = false;
 			menu.Point(true);
 			return true;
@@ -648,6 +654,7 @@ namespace camera
 	{
 		std::string text;
 		printed = &text;
+		usage::FromMenu(command);
 		command(plugin, static_cast<int>(args.size()), args.data(), nullptr);
 		printed = nullptr;
 		// This is for copying it from the console.
@@ -731,6 +738,7 @@ namespace camera
 			return;
 		const float right = -std::remainder(turned.y, 360.0f) / x * speed, down = turned.x / y * speed;
 		constexpr float LEAST = 0.1f; // Less isn't from the mouse.
+		const usage::Doing by(usage::DRAGGING);
 		if (menu.IsOpen() && std::hypot(right, down) > LEAST)
 			++menu_uses;
 		menu.MoveMouse(right, down);
@@ -758,6 +766,7 @@ namespace camera
 				if (turn_key == key && control::Turning())
 					return true;
 				turn_key = key;
+				usage::Button(MenuAction::HOLD_TURN, "key");
 				control::mouse_started = false;
 				const auto text = control::StartTurning();
 				if (!text.empty())
@@ -793,6 +802,7 @@ namespace camera
 		void Give(int key, bool closes)
 		{
 			++menu_uses;
+			const usage::Doing by("the menu with " + (key == K_MOUSE1 ? "a left click" : key == K_MOUSE1 + 1 ? "a right click" : "the key " + KeyName(key)));
 			if (closes && !menu.Typing())
 				menu.Close();
 			else
@@ -801,6 +811,7 @@ namespace camera
 
 		void Release(int key)
 		{
+			const usage::Doing by("the menu, when a key or button was let go");
 			menu.KeyUp(key);
 			pressed.erase(key);
 			if (key == turn_key) {
@@ -932,9 +943,12 @@ namespace camera
 			const bool shares = menu.HasPointerKey();
 			if ((open || detached || all) && PressPointer(key))
 				return true;
+			const usage::Doing by(MenuOpen() ? "the menu with " + KeyName(key) : "a pinned menu or a key of the menu with " + KeyName(key));
 			if (key == K_MOUSE1 + 1 && pointer_key && MenuHasMouse()) {
 				// Where there's nothing for it, it keeps the pointer.
-				if (!menu.RightClick())
+				const bool keeps = !menu.RightClick();
+				if (keeps) usage::Other("Keeping the pointer with a right click");
+				if (keeps)
 					pointer_stays = true;
 				return true;
 			}
@@ -947,8 +961,10 @@ namespace camera
 				menu.KeyDown(key, false);
 				return true;
 			}
-			if (wheel && ScrollKeyHeld() && Scroll(key == K_MWHEELUP ? 1 : -1))
+			if (wheel && ScrollKeyHeld() && Scroll(key == K_MWHEELUP ? 1 : -1)) {
+				usage::Button(MenuAction::SCROLL, "key");
 				return true;
+			}
 			const std::string bound = binding ? binding : "";
 			if ((!open && !all && !detached) || (shares && !pointer_key) || (shares ? IsForWalking(bound) : IsForPlayer(bound))
 				|| std::find(std::begin(OPEN_COMMANDS), std::end(OPEN_COMMANDS), bound) != std::end(OPEN_COMMANDS))
@@ -965,6 +981,7 @@ namespace camera
 				action = menu.GameAction(key, game->PlayingDemo());
 			if (action == MenuAction::NONE)
 				return false;
+			usage::Button(action, "key");
 			RunInGame(action);
 			return true;
 		}

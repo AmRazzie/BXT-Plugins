@@ -368,6 +368,7 @@ struct Fake
 	std::string console, ran;
 	std::map<std::string, std::string> cvars;
 	std::map<std::string, bxt_command_fn> commands;
+	std::map<std::string, void*> users;
 	std::map<int, bxt_event_fn> events;
 	std::map<std::string, void*> detours;
 	std::map<std::string, void*> functions; // What the game has.
@@ -402,7 +403,7 @@ static void Command(const char* name, std::vector<const char*> args = {})
 	// Like in Bunnymod XT, without the name of the command.
 	const auto count = static_cast<int>(args.size());
 	args.push_back(nullptr);
-	fake.commands.at(name)(nullptr, count, args.data(), nullptr);
+	fake.commands.at(name)(nullptr, count, args.data(), fake.users[name]);
 }
 
 static bool Printed(const char* text)
@@ -603,7 +604,7 @@ static bxt_api MakeApi()
 	api.version = 3;
 	api.print = [](bxt_plugin*, const char* text) { fake.console += text; };
 	api.on = [](bxt_plugin*, bxt_event event, bxt_event_fn function, void*) { fake.events[event] = function; };
-	api.command = [](bxt_plugin*, const char* name, bxt_command_fn function, void*) { fake.commands[name] = function; return 1; };
+	api.command = [](bxt_plugin*, const char* name, bxt_command_fn function, void* user) { fake.commands[name] = function; fake.users[name] = user; return 1; };
 	api.cvar = [](bxt_plugin*, const char* name, const char* value) {
 		const auto it = fake.cvars.emplace(name, value).first;
 		return reinterpret_cast<bxt_cvar*>(&it->second);
@@ -6932,6 +6933,75 @@ static void TestFfmpeg()
 	CHECK(FfmpegError("") == "" && FfmpegError("[") == "[");
 }
 
+static void TestUsage(const std::filesystem::path& folder)
+{
+	const auto data = folder / "usage-data.txt", report = folder / "usage.txt";
+	std::filesystem::remove(data);
+	const auto frame = [] { fake.events[BXT_EVENT_FRAME](nullptr, "", nullptr); };
+	const auto key = [](int key) {
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+	};
+	const auto text = [&] {
+		Command("bxt_camera_usage_report");
+		std::ifstream file(report);
+		return std::string{ std::istreambuf_iterator<char>(file), {} };
+	};
+	const auto has = [](const std::string& all, const std::string& part) { return all.find(part) != std::string::npos; };
+
+	// Nothing is counted while it's off.
+	Command("bxt_camera_add", { "usage 1" });
+	Command("bxt_camera_add", { "usage 2" });
+	frame();
+	auto all = text();
+	CHECK(has(all, "\n0 of ") && !has(all, "bxt_camera_add  ("));
+
+	fake.cvars["bxt_camera_usage"] = "1";
+	frame();
+	fake.cvars["bxt_camera_follow_distance"] = "333";
+	frame();
+	Command("bxt_camera_next");
+	Command("bxt_camera_next");
+	frame();
+	all = text();
+	CHECK(has(all, "      2  bxt_camera_next  (bind or config file: 2)") && has(all, "      1  bxt_camera_follow_distance  (the console, a bind"));
+	CHECK(has(all, "\"333\"  by the console, a bind, a config file or another plugin"));
+	// Selecting another camera shows its values, but the player changed nothing.
+	CHECK(!has(all, "by bxt_camera_next"));
+
+	const std::string old = fake.cvars["bxt_camera_hide_hud"];
+	Command("bxt_camera_hud");
+	CHECK(has(text(), "bxt_camera_hide_hud  \"0\" -> \"1\"  by bxt_camera_hud"));
+	Command("bxt_camera_hud");
+	CHECK(fake.cvars["bxt_camera_hide_hud"] == old);
+
+	// A button of the menu by its key, and a setting with the keys.
+	Command("bxt_camera_menu");
+	DrawFrame();
+	key('k');
+	key('k');
+	key('u');
+	key('u');
+	all = text();
+	CHECK(has(all, "      2  Lock camera  (key: 2)") && has(all, "      2  bxt_camera_lock  (menu: 2)"));
+	CHECK(has(all, "bxt_camera_hide_hud  \"0\" -> \"1\"  by the menu with the key U"));
+	CHECK(has(all, "Never used:") && has(all, "         Load all\n") && has(all, "         bxt_camera_path_clear\n"));
+	key(K_ESCAPE);
+
+	// The file has everything for the next start.
+	std::ifstream saved(data);
+	const std::string lines{ std::istreambuf_iterator<char>(saved), {} };
+	CHECK(has(lines, "button\tLock camera\tkey\t2\n") && has(lines, "starts\t") && has(lines, "change\t"));
+	Command("bxt_camera_usage_reset");
+	CHECK(!has(text(), "Lock camera  ("));
+	fake.cvars["bxt_camera_usage"] = "0";
+	frame();
+	Command("bxt_camera_remove");
+	Command("bxt_camera_remove");
+	std::filesystem::remove(data);
+	std::filesystem::remove(report);
+}
+
 // Shows how many checks each part had, so that a part that didn't run is noticed.
 template<typename Part>
 static void Run(const char* name, Part part)
@@ -6969,6 +7039,7 @@ int main(int, char** argv)
 	Run("TestSaved", [&] { TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt"); });
 	Run("TestBelongs", [&] { TestBelongs(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt"); });
 	Run("TestKinds", [&] { TestKinds(std::filesystem::absolute(argv[0]).parent_path() / "kinds.txt"); });
+	Run("TestUsage", [&] { TestUsage(std::filesystem::absolute(argv[0]).parent_path()); });
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;
 }

@@ -34,6 +34,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | --- | --- |
 | [`plugin.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/plugin.cpp) | Connects the parts: all functions of the game that are hooked, the variables, and the order of things in a frame. |
 | [`plugin.hpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/plugin.hpp), [`shared.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/shared.cpp) | What all parts use, such as the variables, and helpers for commands and hooks. |
+| [`usage.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/usage.cpp) | Counts what is used, only for testing. To remove it, delete this file, `usage.hpp`, and every line with `usage::`. |
 
 ### `cameras`
 
