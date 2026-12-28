@@ -28,6 +28,7 @@ namespace debugger
 		static constexpr size_t MOST_PLACES = 24;
 		Place places[MOST_PLACES]; // Where it happened, and what called it.
 		size_t count = 0;
+		bool deleted_weapon = false; // See IsDeletedWeapon.
 
 		bool starting = false; // Before the first frame of the game.
 		char time[32] = {};
@@ -38,6 +39,11 @@ namespace debugger
 
 	// The place that most likely has the mistake, or null.
 	const CrashInfo::Place* FindCulprit(const CrashInfo& crash);
+	// Reads memory that may not be there.
+	using ReadMemory = bool (*)(uintptr_t address, void* out, size_t size);
+	// Whether the game crashed because it deleted the weapon in the player's hands. That's a bug of the game: a weapon that
+	// is picked up while it falls still waits for the ground, becomes a pickup again, and is removed as one too many.
+	bool IsDeletedWeapon(const CrashInfo& crash, ReadMemory read);
 	// Writes the report. Returns its length.
 	size_t WriteCrash(const CrashInfo& crash, char* out, size_t size);
 	// The part of a report that is for the player.

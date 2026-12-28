@@ -105,13 +105,15 @@ namespace debugger
 	size_t WriteCrash(const CrashInfo& crash, char* out, size_t size)
 	{
 		Writer w{ out, size };
-		const auto culprit = FindCulprit(crash);
+		const auto culprit = crash.deleted_weapon ? nullptr : FindCulprit(crash);
 		const bool sure = culprit == &crash.places[0];
 		const auto owner = culprit ? culprit->owner : Place::UNKNOWN;
 
 		w.Add("The game crashed on %s.\n", crash.time);
 		w.Add("  Where: ");
-		switch (owner) {
+		if (crash.deleted_weapon)
+			w.Add("In the game itself, when it used the weapon in your hands.\n");
+		else switch (owner) {
 		case Place::PLUGIN:
 			w.Add(sure ? "In the plugin \"%s\".\n" : "Not in a plugin itself, but the plugin \"%s\" was probably running, so it's the most likely cause.\n",
 				culprit->name);
@@ -135,13 +137,19 @@ namespace debugger
 		}
 
 		w.Add("  Why: ");
-		if (owner == Place::UNLOADED_PLUGIN)
+		if (crash.deleted_weapon)
+			w.Add("Most likely a known bug of the game, not a plugin. If you pick up a weapon that you don't have yet while it's still falling, "
+				"the game can delete it from your hands afterwards. It crashes when it uses that weapon again.\n");
+		else if (owner == Place::UNLOADED_PLUGIN)
 			w.Add("The game still used a function of the plugin, because the plugin didn't undo all its changes.\n");
 		else
 			WriteCause(crash, w);
 
 		w.Add("  What to do: ");
-		if (owner == Place::PLUGIN)
+		if (crash.deleted_weapon)
+			w.Add("Let a new weapon land before you pick it up. If you didn't pick up a falling weapon, try the same with bxt_plugins_enable 0 "
+				"to see if a plugin is the cause.\n");
+		else if (owner == Place::PLUGIN)
 			w.Add("Turn it off with %sunload %s and see if the crash is gone. Then send this file to its author.\n", crash.commands, culprit->name);
 		else if (owner == Place::UNLOADED_PLUGIN)
 			w.Add("Restart the game instead of unloading this plugin while playing, and send this file to its author. It has to undo "

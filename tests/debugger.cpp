@@ -519,6 +519,67 @@ static void TestCrashText()
 
 	char small[50];
 	CHECK(WriteCrash(crash, small, sizeof(small)) == 49 && std::strlen(small) == 49);
+
+	crash.deleted_weapon = true;
+	text = write();
+	CHECK(Has(CrashSummary(text), "while it's still falling") && !Has(CrashSummary(text), "camera"));
+	CHECK(CrashedAtStart(text).empty());
+}
+
+// The code of a game library, where the addresses are positions in it.
+static std::string game_code;
+
+static bool ReadCode(uintptr_t address, void* out, size_t size)
+{
+	if (address > game_code.size() || size > game_code.size() - address)
+		return false;
+	std::memcpy(out, game_code.data() + address, size);
+	return true;
+}
+
+static void TestDeletedWeapon()
+{
+	using Place = CrashInfo::Place;
+	const auto crashed = [](CrashInfo::Kind kind, std::initializer_list<std::pair<Place::Owner, uintptr_t>> places) {
+		CrashInfo crash;
+		crash.kind = kind;
+		for (const auto& [owner, address] : places) {
+			crash.places[crash.count].owner = owner;
+			crash.places[crash.count++].address = address;
+		}
+		return IsDeletedWeapon(crash, ReadCode);
+	};
+	const auto put = [](size_t at, std::initializer_list<int> code) {
+		for (const auto byte : code)
+			game_code[at++] = static_cast<char>(byte);
+	};
+
+	game_code.assign(0x400, '\x90');
+	// mov ecx, [ecx + 0x480]; test ecx, ecx; je; mov edx, [ecx]; jmp [edx + 0x108]
+	put(0x100, { 0x8B, 0x89, 0x80, 4, 0, 0, 0x85, 0xC9, 0x74, 8, 0x8B, 0x11, 0xFF, 0xA2, 8, 1, 0, 0 });
+	// mov ecx, [esi + 0x480]; test ecx, ecx; je; mov eax, [ecx]; call [eax + 0x10C]
+	put(0x200, { 0x8B, 0x8E, 0x80, 4, 0, 0, 0x85, 0xC9, 0x74, 8, 0x8B, 1, 0xFF, 0x90, 0xC, 1, 0, 0 });
+	// call 0xF0, call 0x300
+	put(0x280, { 0xE8, 0x6B, 0xFE, 0xFF, 0xFF, 0xE8, 0x76, 0, 0, 0 });
+
+	// The weapon has no functions anymore.
+	CHECK(crashed(CrashInfo::READ, { { Place::SERVER, 0x10A } }));
+	CHECK(crashed(CrashInfo::READ, { { Place::SERVER, 0x10C } }));
+	CHECK(crashed(CrashInfo::EXECUTE, { { Place::UNKNOWN, 0 }, { Place::SERVER, 0x212 } }));
+	// Its function finds no owner. The player's function calls it, or jumps to it.
+	CHECK(crashed(CrashInfo::READ, { { Place::SERVER, 0x380 }, { Place::SERVER, 0x212 } }));
+	CHECK(crashed(CrashInfo::READ, { { Place::SERVER, 0x380 }, { Place::SERVER, 0x285 } }));
+
+	// Other crashes.
+	CHECK(!crashed(CrashInfo::READ, {}));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 0x100 } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 0x112 } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 0x380 }, { Place::SERVER, 0x28A } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 0x380 }, { Place::SERVER, 0x390 }, { Place::SERVER, 0x212 } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::PLUGIN, 0x380 }, { Place::SERVER, 0x212 } }));
+	CHECK(!crashed(CrashInfo::DIVISION, { { Place::SERVER, 0x380 }, { Place::SERVER, 0x212 } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 0x9000 }, { Place::SERVER, 0x9100 } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 2 }, { Place::SERVER, 3 } }));
 }
 
 #ifdef _WIN32
@@ -871,6 +932,7 @@ int main(int argc, char** argv)
 	TestPlugin();
 	TestLogs();
 	TestCrashText();
+	TestDeletedWeapon();
 	#ifdef _WIN32
 	TestCrashes();
 	#endif

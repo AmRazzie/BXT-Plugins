@@ -34,6 +34,8 @@ The same explanation is only shown once until the game is restarted.
 
 When the game crashes, the plugin writes a report. The next time you start the game, the console says what happened and which DLL plugin most likely did it. The reports are in the `crashes` folder in the plugin's folder.
 
+It also knows a crash that no plugin causes: picking up a weapon that you don't have yet while it's still falling. The game can delete that weapon from your hands afterwards, and crashes when it uses it.
+
 If a plugin crashes the game while it's starting, a window tells you how to turn that plugin off.
 
 ## Logs

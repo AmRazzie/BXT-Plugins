@@ -230,6 +230,7 @@ namespace debugger
 			GetLocalTime(&time);
 			snprintf(crash.time, sizeof(crash.time), "%04d-%02d-%02d %02d:%02d:%02d", time.wYear, time.wMonth, time.wDay,
 				time.wHour, time.wMinute, time.wSecond);
+			crash.deleted_weapon = IsDeletedWeapon(crash, Read);
 			crash.starting = starting;
 			crash.about = about;
 			crash.lines = lines;
