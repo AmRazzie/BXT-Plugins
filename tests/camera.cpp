@@ -6991,6 +6991,8 @@ static void TestUsage(const std::filesystem::path& folder)
 	// The file has everything for the next start.
 	std::ifstream saved(data);
 	const std::string lines{ std::istreambuf_iterator<char>(saved), {} };
+	// Windows doesn't replace or remove open files.
+	saved.close();
 	CHECK(has(lines, "button\tLock camera\tkey\t2\n") && has(lines, "starts\t") && has(lines, "change\t"));
 	Command("bxt_camera_usage_reset");
 	CHECK(!has(text(), "Lock camera  ("));
@@ -7008,7 +7010,7 @@ static void Run(const char* name, Part part)
 {
 	const int before = checks;
 	part();
-	std::cout << name << ": " << checks - before << "\n";
+	std::cout << name << ": " << checks - before << std::endl;
 }
 
 int main(int, char** argv)
