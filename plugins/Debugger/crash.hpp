@@ -28,16 +28,23 @@ namespace debugger
 		static constexpr size_t MOST_PLACES = 24;
 		Place places[MOST_PLACES]; // Where it happened, and what called it.
 		size_t count = 0;
+		bool deleted_weapon = false; // See IsDeletedWeapon.
 
 		bool starting = false; // Before the first frame of the game.
 		char time[32] = {};
-		const char* about = ""; // The version of the game and the plugins.
+		const char* game = ""; // Its folder and version.
+		const char* about = ""; // The plugins.
 		const char* lines = ""; // The last lines of the console.
 		const char* commands = "bxt_plugins_"; // How the commands of the plugin system start.
 	};
 
-	// The place that most likely has the mistake, or null.
+	// The place that most likely has the mistake, or null. It's only a plugin if that was close to the crash.
 	const CrashInfo::Place* FindCulprit(const CrashInfo& crash);
+	// Reads memory that may not be there.
+	using ReadMemory = bool (*)(uintptr_t address, void* out, size_t size);
+	// Whether the game crashed because it deleted the weapon in the player's hands. That's a bug of the game: a weapon that
+	// is picked up while it falls still waits for the ground, becomes a pickup again, and is removed as one too many.
+	bool IsDeletedWeapon(const CrashInfo& crash, ReadMemory read);
 	// Writes the report. Returns its length.
 	size_t WriteCrash(const CrashInfo& crash, char* out, size_t size);
 	// The part of a report that is for the player.
@@ -55,6 +62,7 @@ namespace debugger
 	void SetLibrary(CrashInfo::Place::Owner owner, const void* start, size_t size);
 	// Remembers where a plugin was, for when the game still calls it later.
 	void PluginUnloads(const std::filesystem::path& library, const std::string& name);
+	void SetGame(const std::string& game);
 	void SetAbout(const std::string& about);
 	void SetCommands(const std::string& start);
 	void AddConsoleLine(const std::string& line);

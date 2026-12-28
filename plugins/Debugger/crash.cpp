@@ -43,7 +43,7 @@ namespace debugger
 		std::atomic<size_t> library_count;
 		Range unloaded[32];
 		std::atomic<size_t> unloaded_count;
-		char about[8192], lines[8192], commands[32] = "bxt_plugins_";
+		char game[512], about[8192], lines[8192], commands[32] = "bxt_plugins_";
 		std::deque<std::string> last_lines;
 		std::atomic<bool> starting;
 
@@ -230,7 +230,9 @@ namespace debugger
 			GetLocalTime(&time);
 			snprintf(crash.time, sizeof(crash.time), "%04d-%02d-%02d %02d:%02d:%02d", time.wYear, time.wMonth, time.wDay,
 				time.wHour, time.wMinute, time.wSecond);
+			crash.deleted_weapon = IsDeletedWeapon(crash, Read);
 			crash.starting = starting;
+			crash.game = game;
 			crash.about = about;
 			crash.lines = lines;
 			crash.commands = commands;
@@ -338,6 +340,11 @@ namespace debugger
 		++unloaded_count;
 	}
 
+	void SetGame(const std::string& text)
+	{
+		Copy(game, sizeof(game), text.c_str(), text.size());
+	}
+
 	void SetAbout(const std::string& text)
 	{
 		Copy(about, sizeof(about), text.c_str(), text.size());
@@ -373,6 +380,7 @@ namespace debugger
 	void Alive() {}
 	void SetLibrary(CrashInfo::Place::Owner, const void*, size_t) {}
 	void PluginUnloads(const std::filesystem::path&, const std::string&) {}
+	void SetGame(const std::string&) {}
 	void SetAbout(const std::string&) {}
 	void SetCommands(const std::string&) {}
 	void AddConsoleLine(const std::string&) {}

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -8,6 +9,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <hlsdk.hpp>
@@ -16,7 +18,9 @@
 
 #include "crash.hpp"
 #include "explain.hpp"
+#include "log.hpp"
 #include "plugins.hpp"
+#include "times.hpp"
 
 using namespace debugger;
 namespace fs = std::filesystem;
@@ -52,7 +56,11 @@ namespace game
 	static std::string console, queue;
 	static std::map<std::string, std::pair<bxt_command_fn, void*>> commands;
 	static std::map<int, std::vector<std::pair<bxt_event_fn, void*>>> events;
-	static std::string explain;
+	static std::map<std::string, std::string> cvars;
+	static const char* printing = nullptr;
+	static std::vector<std::pair<std::string, bxt_plugin_times>> times;
+	static bool measuring = false;
+	static std::vector<std::string> drawn;
 	static std::function<void()> print_list, print_info;
 	static bool has_console = true;
 
@@ -73,12 +81,23 @@ namespace game
 		commands[name] = { function, user };
 		return 1;
 	}
-	static bxt_cvar* BXT_CALL CVar(bxt_plugin*, const char*, const char* value)
+	static bxt_cvar* BXT_CALL CVar(bxt_plugin*, const char* name, const char* value)
 	{
-		explain = value;
-		return reinterpret_cast<bxt_cvar*>(&explain);
+		cvars[name] = value;
+		return reinterpret_cast<bxt_cvar*>(&cvars[name]);
 	}
-	static float BXT_CALL CVarFloat(bxt_plugin*, bxt_cvar*) { return static_cast<float>(std::atof(explain.c_str())); }
+	static float BXT_CALL CVarFloat(bxt_plugin*, bxt_cvar* cvar) { return static_cast<float>(std::atof(reinterpret_cast<std::string*>(cvar)->c_str())); }
+	static void BXT_CALL Screen(bxt_plugin*, bxt_screen* out) { *out = { 640, 480, 10 }; }
+	static int BXT_CALL DrawText(bxt_plugin*, int x, int, const char* text, const float*) { drawn.push_back(text); return x; }
+	static void BXT_CALL Measure(bxt_plugin*, int on) { measuring = on != 0; }
+	static const char* BXT_CALL PluginTimes(bxt_plugin*, int index, bxt_plugin_times* out)
+	{
+		if (index < 0 || static_cast<size_t>(index) >= times.size())
+			return nullptr;
+		*out = times[index].second;
+		return times[index].first.c_str();
+	}
+	static const char* BXT_CALL Printing(bxt_plugin*) { return printing; }
 	static void* BXT_CALL Interface(bxt_plugin*, const char*) { return nullptr; }
 	static void* BXT_CALL Module(bxt_plugin*, const char*, size_t*) { return nullptr; }
 	static int BXT_CALL Build(bxt_plugin*) { return 6153; }
@@ -145,7 +164,12 @@ namespace game
 	static void Start()
 	{
 		static bxt_api api = {};
-		api.version = 5;
+		api.version = 6;
+		api.screen = Screen;
+		api.draw_text = DrawText;
+		api.measure = Measure;
+		api.plugin_times = PluginTimes;
+		api.printing_plugin = Printing;
 		api.print = Print;
 		api.run = Run;
 		api.on = On;
@@ -399,11 +423,11 @@ static void TestPlugin()
 	game::Frame();
 	CHECK(!Has(game::console, "[Debugger]"));
 
-	game::explain = "0";
+	game::cvars["bxt_debug_explain"] = "0";
 	game::print("Cbuf_AddText: overflow\n");
 	game::Frame();
 	CHECK(!Has(game::console, "[Debugger]"));
-	game::explain = "1";
+	game::cvars["bxt_debug_explain"] = "1";
 
 	game::console.clear();
 	game::print("bxt_novis has no effect.\nWallhacking is not available.\n");
@@ -420,7 +444,7 @@ static void TestPlugin()
 	CHECK(Has(game::console, "This demo ran the command +strafe"));
 
 	auto text = game::Typed("bxt_debug");
-	CHECK(Has(text, "Version of the game: 6153"));
+	CHECK(Has(text, ", version 6153"));
 	CHECK(Has(text, "Working: Debugger 1.0\n"));
 	CHECK(Has(text, "Not loaded: resting. Load one with bxt_plugins_load <name>."));
 	CHECK(Has(text, "Loaded in a moment: soon\n"));
@@ -491,10 +515,92 @@ static void TestCrashText()
 	auto text = write();
 	CHECK(Has(text, "the plugin \"camera\" was probably running") && Has(text, "null pointer") && Has(text, "bxt_plugins_unload camera"));
 	CHECK(CrashedAtStart(text) == "camera");
+	CHECK(!Has(text, "Game:"));
+	crash.game = "Half-Life/gearbox, version 6153";
+	CHECK(Has(CrashSummary(write()), "18:30:00.\n  Game: Half-Life/gearbox, version 6153\n  Where: "));
+	crash.address = 0x303;
+	CHECK(Has(write(), "missing or that the game had already removed"));
+	crash.address = 0x0C;
+
+	// Many functions of the game between the crash and the plugin. This was a crash where the plugin did nothing wrong.
+	crash.count = 0;
+	add(Place::SERVER, "");
+	add(Place::SERVER, "");
+	add(Place::OTHER_FILE, "msvcrt.dll");
+	add(Place::PLUGIN, "camera");
+	CHECK(Has(write(), "the plugin \"camera\" was probably running"));
+	crash.count = 0;
+	for (int i = 0; i < 3; ++i)
+		add(Place::SERVER, "");
+	add(Place::PLUGIN, "camera");
+	text = write();
+	CHECK(Has(text, "In the game's server. The plugin \"camera\" ran some time before, but nothing shows that it's the cause.\n"));
+	CHECK(!Has(text, "most likely") && Has(text, "bxt_plugins_enable 0") && CrashedAtStart(text).empty());
 	CHECK(Has(CrashSummary(text), "What to do") && !Has(CrashSummary(text), "For the author"));
 
 	char small[50];
 	CHECK(WriteCrash(crash, small, sizeof(small)) == 49 && std::strlen(small) == 49);
+
+	crash.deleted_weapon = true;
+	text = write();
+	CHECK(Has(CrashSummary(text), "while it's still falling") && !Has(CrashSummary(text), "camera"));
+	CHECK(CrashedAtStart(text).empty());
+}
+
+// The code of a game library, where the addresses are positions in it.
+static std::string game_code;
+
+static bool ReadCode(uintptr_t address, void* out, size_t size)
+{
+	if (address > game_code.size() || size > game_code.size() - address)
+		return false;
+	std::memcpy(out, game_code.data() + address, size);
+	return true;
+}
+
+static void TestDeletedWeapon()
+{
+	using Place = CrashInfo::Place;
+	const auto crashed = [](CrashInfo::Kind kind, std::initializer_list<std::pair<Place::Owner, uintptr_t>> places) {
+		CrashInfo crash;
+		crash.kind = kind;
+		for (const auto& [owner, address] : places) {
+			crash.places[crash.count].owner = owner;
+			crash.places[crash.count++].address = address;
+		}
+		return IsDeletedWeapon(crash, ReadCode);
+	};
+	const auto put = [](size_t at, std::initializer_list<int> code) {
+		for (const auto byte : code)
+			game_code[at++] = static_cast<char>(byte);
+	};
+
+	game_code.assign(0x400, '\x90');
+	// mov ecx, [ecx + 0x480]; test ecx, ecx; je; mov edx, [ecx]; jmp [edx + 0x108]
+	put(0x100, { 0x8B, 0x89, 0x80, 4, 0, 0, 0x85, 0xC9, 0x74, 8, 0x8B, 0x11, 0xFF, 0xA2, 8, 1, 0, 0 });
+	// mov ecx, [esi + 0x480]; test ecx, ecx; je; mov eax, [ecx]; call [eax + 0x10C]
+	put(0x200, { 0x8B, 0x8E, 0x80, 4, 0, 0, 0x85, 0xC9, 0x74, 8, 0x8B, 1, 0xFF, 0x90, 0xC, 1, 0, 0 });
+	// call 0xF0, call 0x300
+	put(0x280, { 0xE8, 0x6B, 0xFE, 0xFF, 0xFF, 0xE8, 0x76, 0, 0, 0 });
+
+	// The weapon has no functions anymore.
+	CHECK(crashed(CrashInfo::READ, { { Place::SERVER, 0x10A } }));
+	CHECK(crashed(CrashInfo::READ, { { Place::SERVER, 0x10C } }));
+	CHECK(crashed(CrashInfo::EXECUTE, { { Place::UNKNOWN, 0 }, { Place::SERVER, 0x212 } }));
+	// Its function finds no owner. The player's function calls it, or jumps to it.
+	CHECK(crashed(CrashInfo::READ, { { Place::SERVER, 0x380 }, { Place::SERVER, 0x212 } }));
+	CHECK(crashed(CrashInfo::READ, { { Place::SERVER, 0x380 }, { Place::SERVER, 0x285 } }));
+
+	// Other crashes.
+	CHECK(!crashed(CrashInfo::READ, {}));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 0x100 } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 0x112 } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 0x380 }, { Place::SERVER, 0x28A } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 0x380 }, { Place::SERVER, 0x390 }, { Place::SERVER, 0x212 } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::PLUGIN, 0x380 }, { Place::SERVER, 0x212 } }));
+	CHECK(!crashed(CrashInfo::DIVISION, { { Place::SERVER, 0x380 }, { Place::SERVER, 0x212 } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 0x9000 }, { Place::SERVER, 0x9100 } }));
+	CHECK(!crashed(CrashInfo::READ, { { Place::SERVER, 2 }, { Place::SERVER, 3 } }));
 }
 
 #ifdef _WIN32
@@ -560,7 +666,7 @@ static DWORD RunCrash(const std::string& kind)
 {
 	char program[1024];
 	GetModuleFileNameA(NULL, program, sizeof(program));
-	auto line = '"' + std::string(program) + "\" " + kind;
+	auto line = '"' + std::string(program) + "\" " + kind + " -game \"C:\\My Games\\gearbox\"";
 	STARTUPINFOA startup = {};
 	startup.cb = sizeof(startup);
 	PROCESS_INFORMATION process;
@@ -589,7 +695,7 @@ static void TestCrashes()
 		}
 	};
 	run("Read", { "In the plugin \"crasher\".", "use something that doesn't exist", "while the game was starting", "Crashed at the start: crasher",
-		"at the address 0x0000000C", "crasher + 0x", "The last line" });
+		"at the address 0x0000000C", "crasher + 0x", "The last line", "gearbox, version 6153" });
 	run("Write", { "In the plugin \"crasher\".", "change memory that isn't there" });
 	run("Call", { "the plugin \"crasher\" was probably running", "called a function that doesn't exist" });
 	run("Divide", { "In the plugin \"crasher\".", "divided a number by zero" });
@@ -616,12 +722,238 @@ static void TestCrashes()
 }
 #endif
 
+static std::string Contents(const fs::path& file)
+{
+	std::string contents;
+	ReadWhole(file, contents);
+	return contents;
+}
+
+static void TestLogFiles(const fs::path& path)
+{
+	CHECK(LooksLikeError("ERROR: couldn't open sound/x.wav") && LooksLikeError("Host_Error: x") && !LooksLikeError("Loaded plugin camera."));
+	CHECK(Now().size() == 19);
+
+	constexpr size_t MOST = 1000;
+	{
+		LogFiles logs(path / "logs");
+		logs.Write("camera", "first\n", MOST);
+		logs.Write("general", "other\n", MOST);
+		logs.Write("camera", "second\n", MOST);
+	}
+	CHECK(Contents(path / "logs/camera.txt") == "first\nsecond\n");
+	CHECK(Contents(path / "logs/general.txt") == "other\n");
+
+	// It's added to an earlier file, and a full one is kept once.
+	const std::string line = std::string(99, 'x') + '\n';
+	{
+		LogFiles logs(path / "logs");
+		for (int i = 0; i < 25; ++i)
+			logs.Write("camera", line, MOST);
+		CHECK(!logs.Failed());
+	}
+	const auto now = Contents(path / "logs/camera.txt"), old = Contents(path / "logs/camera-old.txt");
+	CHECK(!now.empty() && now.size() <= MOST && !old.empty() && old.size() <= MOST);
+	CHECK(std::distance(fs::directory_iterator(path / "logs"), fs::directory_iterator()) == 3);
+
+	// Where a folder can't be made.
+	Write(path / "file", "");
+	{
+		LogFiles logs(path / "file");
+		logs.Write("camera", line, MOST);
+		std::this_thread::sleep_for(std::chrono::milliseconds(500));
+		CHECK(logs.Failed());
+	}
+
+	Repeats repeats;
+	CHECK(repeats.IsNew("camera", "oops") && !repeats.IsNew("camera", "oops") && !repeats.IsNew("camera", "oops"));
+	CHECK(repeats.IsNew("general", "oops") && repeats.IsNew("camera", "other"));
+	const auto lines = repeats.Finish();
+	CHECK(lines.size() == 1 && Has(lines.at("camera"), "Happened 2 more times: oops\n"));
+	CHECK(repeats.IsNew("camera", "oops"));
+}
+
+static void TestTimes()
+{
+	FrameTimes times;
+	bxt_plugin_times a = { 5, 0, 0, 0, 0 }, b = {}, c = {};
+	const auto frame = [&](double seconds) {
+		times.AddPlugin(0, "a", a);
+		times.AddPlugin(1, "b", b);
+		times.AddFrame(seconds, 2);
+	};
+	// What was used before the start doesn't count.
+	frame(0.01);
+	CHECK(times.Plugins()[0].sum.All() == 0);
+	for (int i = 0; i < 99; ++i) {
+		a.hud += 0.001;
+		b.frame += 0.0005;
+		b.commands += 0.0005;
+		frame(0.01);
+		CHECK(!times.IsSlow());
+	}
+	CHECK(Has(times.Summary(), "100 fps, a frame took 10.00 ms, the slowest 10.00 ms. All plugins together took 1.98 ms of it."));
+	CHECK(Has(times.Summary(times.Plugins()[1]), "Took 0.99 ms in a frame, the slowest 1.00 ms. HUD 0.00, world 0.00, frame 0.50, commands and other events 0.50"));
+
+	b.world += 0.03;
+	frame(0.045);
+	CHECK(times.IsSlow());
+	CHECK(times.SlowFrame() == "SLOW FRAME: 45.00 ms, usually 10.00 ms. b 30.00 ms, everything else 15.00 ms.");
+	CHECK(times.SlowPlugin(times.Plugins()[0]).empty());
+	CHECK(Has(times.SlowPlugin(times.Plugins()[1]), "the plugin took 30.00 ms, usually 0.99 ms. HUD 0.00, world 30.00"));
+	CHECK(times.ScreenLines().size() == 3 && Has(times.ScreenLines()[1], "b: ") && Has(times.ScreenLines()[2], "a: "));
+
+	// Not too many of them.
+	int listed = 1;
+	for (int i = 0; i < 30; ++i) {
+		frame(0.2);
+		listed += times.IsSlow();
+	}
+	CHECK(listed == 10 && Has(times.Summary(), "slow frames, and only the first 10 are listed"));
+	times.Reset();
+	CHECK(times.Seconds() == 0 && times.Summary().empty());
+
+	// Plugins come and go, and start from zero when they are loaded again.
+	const auto two = [&](const char* first, bxt_plugin_times& x, const char* second, bxt_plugin_times& y) {
+		times.AddPlugin(0, first, x);
+		times.AddPlugin(1, second, y);
+		times.AddFrame(0.01, 2);
+	};
+	two("b", b, "c", c);
+	CHECK(times.Plugins().size() == 2 && times.Plugins()[0].name == "b" && times.Plugins()[0].last.All() == 0 && times.Plugins()[1].name == "c");
+	c.hud = 0.002;
+	two("b", b, "c", c);
+	CHECK(times.Plugins()[1].last.hud == 0.002);
+	b = { 0.001, 0, 0, 0, 0 };
+	two("b", b, "c", c);
+	CHECK(times.Plugins()[0].last.hud == 0.001 && times.Plugins()[1].last.All() == 0);
+	two("c", c, "b", b);
+	CHECK(times.Plugins().size() == 2 && times.Plugins()[0].name == "c" && times.Plugins()[1].name == "b");
+	times.AddFrame(0.01, 0);
+	CHECK(times.Plugins().empty());
+
+	// Loading a map isn't a slow frame.
+	times.Start();
+	for (int i = 0; i < 100; ++i)
+		times.AddFrame(0.01, 0);
+	times.AddFrame(0.04, 0, true);
+	CHECK(!times.IsSlow());
+	CHECK(Has(times.Summary(), "the slowest 10.00 ms. Maps were loaded 1 time, in 40.00 ms."));
+	times.AddFrame(0.05, 0, true);
+	CHECK(!times.IsSlow() && Has(times.Summary(), "Maps were loaded 2 times, in at most 50.00 ms."));
+	times.AddFrame(0.05, 0);
+	CHECK(times.IsSlow());
+	times.Reset();
+	times.AddFrame(0.01, 0);
+	CHECK(!Has(times.Summary(), "Maps"));
+}
+
+// The logs in the whole plugin.
+static void TestLogs()
+{
+	fs::remove_all("logs");
+	fs::create_directories("../late");
+	game::print_info = [] { game::print("late:\n  State: error, main.lua:1: early mistake\n"); };
+	game::print_list = [] {};
+	game::Start();
+	game::print("Plugin late was turned off because of an error: main.lua:2: stack overflow\n");
+	game::Frame();
+	game::Frame();
+	CHECK(!fs::exists("logs") && !game::measuring && game::drawn.empty());
+
+	game::console.clear();
+	game::times = { { "Debugger", {} }, { "late", {} } };
+	game::cvars["bxt_debug_log"] = "1";
+	game::Frame();
+	game::Frame();
+	CHECK(game::measuring && Has(game::console, "The logs are in bxt_plugins/Debugger/logs."));
+
+	const std::string mistake = "Plugin late was turned off because of an error: main.lua:3: attempt to index nil with 'origin'\n";
+	for (int i = 0; i < 4; ++i)
+		game::print(mistake.c_str());
+	game::printing = "late";
+	game::print("late: couldn't open x.txt\n");
+	game::print("late: hello\n");
+	game::printing = nullptr;
+	game::print("ERROR: the password is hunter2\nCouldn't find sprites/x.spr\nNothing special\n");
+	game::Frame();
+
+	// With one slow frame. The summary for these is written when the log ends.
+	const auto slept = [](int milliseconds) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
+		game::times[1].second.hud += milliseconds / 2000.0;
+		game::Frame();
+	};
+	for (int i = 0; i < 60; ++i)
+		slept(1);
+	slept(100);
+	game::Send(BXT_EVENT_UNLOAD);
+
+	const auto late = Contents("logs/late.txt"), general = Contents("logs/general.txt");
+	CHECK(Has(late, "early mistake") || Has(late, "The plugin \"late\""));
+	CHECK(Has(late, "[no map] Plugin late was turned off"));
+	CHECK(Has(late, "Why: The script wants \"origin\""));
+	CHECK(Has(late, "Happened 3 more times: Plugin late"));
+	CHECK(Has(late, "couldn't open x.txt") && !Has(late, "hello"));
+	CHECK(Has(late, "SLOW FRAME: the plugin took 50.00 ms"));
+	CHECK(Has(late, "Took ") && Has(late, "in a frame, the slowest"));
+	CHECK(Has(general, "The log was turned on.") && Has(general, "The log was turned off.") && Has(general, ", version 6153"));
+	CHECK(Has(general, "Couldn't find sprites/x.spr") && !Has(general, "Nothing special") && !Has(general, "hunter2"));
+	CHECK(Has(general, "SLOW FRAME: ") && Has(general, "late 50.00 ms") && Has(general, " fps, a frame took "));
+	if (failures)
+		std::cout << "late.txt:\n" << late << "general.txt:\n" << general;
+
+	// The numbers on the screen, without files.
+	fs::remove_all("logs");
+	game::times = { { "late", {} } };
+	game::Start();
+	game::cvars["bxt_debug_times"] = "1";
+	game::Frame();
+	slept(300);
+	slept(300);
+	game::drawn.clear();
+	game::Send(BXT_EVENT_HUD);
+	CHECK(game::drawn.size() == 2 && Has(game::drawn[0], " fps, ") && Has(game::drawn[1], "late: "));
+	game::cvars["bxt_debug_times"] = "0";
+	game::Frame();
+	game::drawn.clear();
+	game::Send(BXT_EVENT_HUD);
+	CHECK(game::drawn.empty() && !game::measuring && !fs::exists("logs"));
+	game::Send(BXT_EVENT_UNLOAD);
+
+	// How much this plugin slows the game down.
+	game::times.clear();
+	for (int i = 0; i < 10; ++i)
+		game::times.push_back({ "plugin-" + std::to_string(i), {} });
+	for (const bool on : { false, true }) {
+		game::Start();
+		game::cvars["bxt_debug_log"] = game::cvars["bxt_debug_times"] = on ? "1" : "0";
+		for (int i = 0; i < 100; ++i)
+			game::Frame();
+		constexpr int FRAMES = 100000;
+		const auto start = std::chrono::steady_clock::now();
+		for (int i = 0; i < FRAMES; ++i) {
+			for (auto& time : game::times)
+				time.second.hud += 0.0001;
+			game::Send(BXT_EVENT_FRAME);
+			game::Send(BXT_EVENT_HUD);
+			game::drawn.clear();
+		}
+		const std::chrono::duration<double, std::micro> time = std::chrono::steady_clock::now() - start;
+		std::cout << "With the log and the times " << (on ? "on" : "off") << ", a frame takes " << time.count() / FRAMES << " microseconds.\n";
+		game::Send(BXT_EVENT_UNLOAD);
+	}
+	fs::remove_all("logs");
+	fs::remove_all("../late");
+	game::times.clear();
+}
+
 int main(int argc, char** argv)
 {
 	// Files are written to the folder of this program, like the plugin does.
 	fs::current_path(fs::absolute(fs::u8path(argv[0])).parent_path());
 	#ifdef _WIN32
-	if (argc == 2)
+	if (argc > 1)
 		return Crash(argv[1]);
 	#endif
 
@@ -630,9 +962,13 @@ int main(int argc, char** argv)
 	TestScripts(path);
 	TestLibraries(path);
 	TestOther(path);
+	TestLogFiles(path);
 	fs::remove_all(path);
+	TestTimes();
 	TestPlugin();
+	TestLogs();
 	TestCrashText();
+	TestDeletedWeapon();
 	#ifdef _WIN32
 	TestCrashes();
 	#endif

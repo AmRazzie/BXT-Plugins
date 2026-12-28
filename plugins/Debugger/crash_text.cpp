@@ -39,6 +39,19 @@ namespace debugger
 			return (place.owner == Place::PLUGIN || place.owner == Place::UNLOADED_PLUGIN) && std::strcmp(place.name, SELF) != 0;
 		}
 
+		bool IsGame(const Place& place)
+		{
+			return place.owner == Place::BXT || place.owner == Place::ENGINE || place.owner == Place::CLIENT || place.owner == Place::SERVER;
+		}
+
+		// The plugin that's the closest to the crash, or null.
+		const Place* FindPlugin(const CrashInfo& crash)
+		{
+			const auto end = crash.places + crash.count;
+			const auto it = std::find_if(crash.places, end, IsPlugin);
+			return it == end ? nullptr : it;
+		}
+
 		const char* Name(const Place& place)
 		{
 			switch (place.owner) {
@@ -57,10 +70,13 @@ namespace debugger
 		{
 			// Small addresses come from a pointer to nothing, plus the position of what was wanted from it.
 			const bool nothing = crash.address < 0x10000;
+			// Most things are at a multiple of 4, so otherwise the pointer itself had a wrong value.
+			const bool wrong = nothing && crash.address % 4 != 0;
 			switch (crash.kind) {
 			case CrashInfo::READ:
 			case CrashInfo::WRITE:
-				w.Add(nothing ? "It tried to %s something that doesn't exist (a null pointer).\n"
+				w.Add(wrong ? "It tried to %s something that's missing or that the game had already removed.\n"
+					: nothing ? "It tried to %s something that doesn't exist (a null pointer).\n"
 					: "It tried to %s memory that isn't there. Usually it kept something that the game had already removed.\n",
 					crash.kind == CrashInfo::READ ? "use" : "change");
 				break;
@@ -88,16 +104,16 @@ namespace debugger
 
 	const Place* FindCulprit(const CrashInfo& crash)
 	{
-		if (!crash.count)
-			return nullptr;
-		if (IsPlugin(crash.places[0]))
-			return &crash.places[0];
-		// The game often crashes in its own code because of what a plugin gave it.
-		for (size_t i = 1; i < crash.count; ++i)
-			if (IsPlugin(crash.places[i]))
-				return &crash.places[i];
+		// The game often crashes in its own code because of what a plugin gave it. But when more of the game's functions
+		// are in between, the plugin may only be there because it's in the calls of every frame.
+		const auto plugin = FindPlugin(crash);
+		if (plugin) {
+			constexpr auto MOST_BETWEEN = 2;
+			if (std::count_if(&crash.places[0], plugin, IsGame) <= MOST_BETWEEN)
+				return plugin;
+		}
 		for (size_t i = 0; i < crash.count; ++i)
-			if (crash.places[i].owner != Place::UNKNOWN)
+			if (crash.places[i].owner != Place::UNKNOWN && !IsPlugin(crash.places[i]))
 				return &crash.places[i];
 		return nullptr;
 	}
@@ -105,13 +121,18 @@ namespace debugger
 	size_t WriteCrash(const CrashInfo& crash, char* out, size_t size)
 	{
 		Writer w{ out, size };
-		const auto culprit = FindCulprit(crash);
+		const auto culprit = crash.deleted_weapon ? nullptr : FindCulprit(crash);
 		const bool sure = culprit == &crash.places[0];
+		const auto plugin = FindPlugin(crash);
 		const auto owner = culprit ? culprit->owner : Place::UNKNOWN;
 
 		w.Add("The game crashed on %s.\n", crash.time);
+		if (*crash.game)
+			w.Add("  Game: %s\n", crash.game);
 		w.Add("  Where: ");
-		switch (owner) {
+		if (crash.deleted_weapon)
+			w.Add("In the game itself, when it used the weapon in your hands.\n");
+		else switch (owner) {
 		case Place::PLUGIN:
 			w.Add(sure ? "In the plugin \"%s\".\n" : "Not in a plugin itself, but the plugin \"%s\" was probably running, so it's the most likely cause.\n",
 				culprit->name);
@@ -120,28 +141,40 @@ namespace debugger
 			w.Add("In the plugin \"%s\", after it was unloaded.\n", culprit->name);
 			break;
 		case Place::BXT:
-			w.Add("In Bunnymod XT itself. No DLL plugin was found in the crash.\n");
+			w.Add("In Bunnymod XT itself.");
 			break;
 		case Place::ENGINE:
 		case Place::CLIENT:
 		case Place::SERVER:
-			w.Add("In the game's %s. No DLL plugin was found in the crash.\n", Name(*culprit));
+			w.Add("In the game's %s.", Name(*culprit));
 			break;
 		case Place::OTHER_FILE:
-			w.Add("In %s, which belongs to Windows, a driver or another program. No DLL plugin was found in the crash.\n", culprit->name);
+			w.Add("In %s, which belongs to Windows, a driver or another program.", culprit->name);
 			break;
 		default:
-			w.Add("It couldn't be found out.\n");
+			w.Add("It couldn't be found out.");
+		}
+		if (!crash.deleted_weapon && owner != Place::PLUGIN && owner != Place::UNLOADED_PLUGIN) {
+			if (plugin)
+				w.Add(" The plugin \"%s\" ran some time before, but nothing shows that it's the cause.\n", plugin->name);
+			else
+				w.Add(" No DLL plugin was found in the crash.\n");
 		}
 
 		w.Add("  Why: ");
-		if (owner == Place::UNLOADED_PLUGIN)
+		if (crash.deleted_weapon)
+			w.Add("Most likely a known bug of the game, not a plugin. If you pick up a weapon that you don't have yet while it's still falling, "
+				"the game can delete it from your hands afterwards. It crashes when it uses that weapon again.\n");
+		else if (owner == Place::UNLOADED_PLUGIN)
 			w.Add("The game still used a function of the plugin, because the plugin didn't undo all its changes.\n");
 		else
 			WriteCause(crash, w);
 
 		w.Add("  What to do: ");
-		if (owner == Place::PLUGIN)
+		if (crash.deleted_weapon)
+			w.Add("Let a new weapon land before you pick it up. If you didn't pick up a falling weapon, try the same with bxt_plugins_enable 0 "
+				"to see if a plugin is the cause.\n");
+		else if (owner == Place::PLUGIN)
 			w.Add("Turn it off with %sunload %s and see if the crash is gone. Then send this file to its author.\n", crash.commands, culprit->name);
 		else if (owner == Place::UNLOADED_PLUGIN)
 			w.Add("Restart the game instead of unloading this plugin while playing, and send this file to its author. It has to undo "
