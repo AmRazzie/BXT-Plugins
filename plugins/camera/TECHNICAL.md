@@ -8,8 +8,10 @@ This page explains the inside of the [camera](README.md) for people who want to 
 - [Drawing the second view](#drawing-the-second-view)
 - [Showing what's far away](#showing-whats-far-away)
 - [Controlling the camera](#controlling-the-camera)
+- [The menu](#the-menu)
 - [Following](#following)
 - [Recording pictures](#recording-pictures)
+- [Recording the main view](#recording-the-main-view)
 - [Recording sound](#recording-sound)
 - [Demos](#demos)
 - [Differences between versions of the game](#differences-between-versions-of-the-game)
@@ -47,7 +49,9 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`auto.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/auto.cpp) | Selects the next camera without the player. |
 | [`path.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/path.cpp), [`paths.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/paths.cpp) | The way through the points of a path, and moving the cameras along it. |
 | [`crosshair.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/crosshair.cpp) | Where the player aims in the camera's view. |
-| [`control.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/control.cpp) | Flying the camera with the player's keys and mouse. |
+| [`control.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/control.cpp) | Flying a camera with the player's keys and mouse, and turning it in the menu. |
+| [`freecam.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/freecam.cpp) | The temporary camera. |
+| [`cones.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/cones.cpp) | The lines for the cameras in the level. |
 | [`commands.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/commands.cpp), [`camera_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/camera_page.cpp), [`path_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/path_page.cpp) | The commands for cameras, and the tabs for them and their paths in the menu. |
 | [`saved.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/saved.cpp) | Reads and writes `cameras.txt`. |
 
@@ -58,7 +62,8 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`demos.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/demos.cpp) | Finds demos, also in folders, and reads their map and length from the start of the file. |
 | [`playback.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/playback.cpp) | Finds the engine's clock, and pauses and moves demos with it. |
 | [`times.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/times.cpp) | Reads from a demo's file when its levels start, and how the time in a level goes with the time in the demo. |
-| [`player.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/player.cpp) | The commands for that, and playing a whole folder. |
+| [`player.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/player.cpp) | The commands for that, the speed, and playing a whole folder. |
+| [`files.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/files.cpp) | Renames and deletes demos, and opens the game's folder. |
 | [`stop_sounds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/stop_sounds.cpp) | Stops the sounds when a demo loads a level. The function for that is the one that the engine gives to its command `stopsound`. |
 | [`recorder.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/recorder.cpp) | Records demos, also with what the game wouldn't put there. |
 | [`demo_page.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/demos/demo_page.cpp) | The tab for demos in the menu. |
@@ -67,16 +72,22 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 
 | File | What's in it |
 | --- | --- |
-| [`menu.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/menu.cpp), [`draw.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/draw.cpp) | The menu, which doesn't know the game either, and drawing its rectangles. |
+| [`menu.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/menu.cpp) | The menu, which doesn't know the game either. |
+| [`actions.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/actions.cpp), [`help.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/help.cpp) | All buttons with their names, keys and explanations. To rename a button, change it here. |
+| [`dropdown.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/dropdown.cpp), [`resize.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/resize.cpp), [`own.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/own.cpp) | More of the same class: what a right click shows, changing sizes, and the player's own menus. |
+| [`layout.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/layout.cpp) | Where the pinned menus are, how they snap, and their texts in the variables. |
+| [`presets.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/presets.cpp) | Reads and writes `menus.txt`. |
+| [`draw.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/draw.cpp), [`symbols.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/symbols.cpp) | Drawing rectangles, and the symbols of the buttons for demos. |
 | [`game_menu.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/game_menu.cpp) | Connects the menu with the game and with the tabs of the two parts. |
-| [`record.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/record.cpp) | The command for recording videos, and when a picture is needed. |
+| [`record.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/record.cpp) | The command for recording videos, its settings, and the names of the files. |
 | [`capture.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/capture.cpp) | Copies pictures from the graphics card, with OpenGL. |
-| [`recording.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/recording.cpp) | Puts pictures, sound and time together for a video. |
+| [`recording.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/recording.cpp) | Puts pictures, sound and time together for one or two videos. |
 | [`video.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/video.cpp) | The thread that converts the pictures and gives them to the encoder. |
-| [`sound.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sound.cpp), [`sounds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sounds.cpp) | Mixes the game's sounds again, as heard from the camera, and finds out about them. |
+| [`sound.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sound.cpp), [`sounds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/sounds.cpp) | Mixes the game's sounds again, as heard from the camera or the player, and finds out about them. |
+| [`wave_file.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/wave_file.cpp) | Writes the sound to a WAV file. |
 | [`mp4.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/video/mp4.cpp), `ffmpeg.cpp`, `process.cpp` | See [Making videos](ENCODER.md#for-developers). |
 | [`game.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/game.cpp) | What the other files need from the game. |
-| [`level_draw.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/level_draw.cpp) | Draws the path of a camera into the camera's view. |
+| [`level_draw.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/level_draw.cpp) | Draws lines, such as the path of a camera, into the camera's view. |
 | [`hud.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/hud.cpp) | Hides the HUD, and moves the crosshair. |
 | [`bxt_cross.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/bxt_cross.cpp) | Draws `bxt_cross` where the player aims. |
 | [`keys.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/keys.cpp) | Gets the keys before the game does, for the menu and while a demo plays. |
@@ -148,9 +159,13 @@ Between two points of a path, every value is a curve with the third power of the
 
 In a demo, the time is the one of [the timeline](#the-timeline), but the times in the file aren't perfectly even. So the time of the path goes on with the time of the game, and only slowly corrects the difference. After a bigger difference, for example when the demo goes somewhere else, it's the time of the demo right away.
 
-The line is drawn when Bunnymod XT tells the plugins to draw in the level. That's only in the player's view, because the camera's view calls the game's function directly.
+The line, and the [cones](#cones) of the cameras, are drawn when Bunnymod XT tells the plugins to draw in the level. That's only in the player's view, because the camera's view calls the game's function directly.
 
-With `bxt_camera_path_show_in_picture`, the plugin draws the same line itself after the camera's view. While a video is recorded, that view is also the picture for the video. So the picture is copied for the video first, and then the line is drawn, and what's in the corner is a second copy. The engine may have changed how it draws by then, so the plugin remembers the matrices and the depth test from the camera's view. That way, walls hide the line there too.
+With `bxt_camera_path_show_in_picture`, the plugin draws the same lines itself after the camera's view. While a video is recorded, that view is also the picture for the video. So the picture is copied for the video first, and then the line is drawn, and what's in the corner is a second copy. The engine may have changed how it draws by then, so the plugin remembers the matrices and the depth test from the camera's view. That way, walls hide the lines there too.
+
+### Cones
+
+The edges of a cone come from the field of view and the shape of the window. With `bxt_camera_cones_long`, the plugin follows lines from the camera through each of the four edges of its picture, 24 for each one, until they get into a wall. It connects their ends, so the outline goes along the walls. `bxt_camera_ray` does the same with one line from the middle. These lines go through the same tree of planes as the ones for [walls](#following), so doors don't stop them.
 
 ## Showing what's far away
 
@@ -178,6 +193,8 @@ The engine calls `CL_CreateMove` to turn keys and mouse into a command for the s
 3. It moves the camera with the movement from the command.
 4. It removes the movement and the buttons from the command, except for ducking, before the server gets it.
 
+The freecam is a camera that isn't in the list of the map, so it's never saved, switched to, or drawn as a cone. While it's there, the second view shows it instead of the selected camera, on the whole window. When it stops, it moves to the player's view with the same slow start and end as between two cameras, and is removed there.
+
 Turning a camera with `bxt_camera_orbit` uses the first two steps for the angle of the camera around its target. The command keeps its movement and buttons. If there are any and `bxt_camera_orbit_player` is `1`, the player gets the angles of the camera too, the same way as if the mouse had turned them. The camera is a bit higher than the player and looks down, and that part is left out, so that the player looks straight ahead.
 
 ### The crosshair
@@ -187,13 +204,17 @@ While the camera covers the whole screen, the plugin follows a line from the pla
 - **The game's crosshair:** the plugin gives the engine's `DrawCrosshair` that place instead of the middle. If that function isn't found, or if the engine doesn't call it during 10 HUDs, the plugin sets the number of `crosshair` to 0 without changing its text, and draws the same sprite itself. It knows the sprite from the game's calls of `pfnSetCrosshair`.
 - **`bxt_cross`:** Bunnymod XT always draws it in the middle. So its number is 0 during `HUD_Redraw`, and [`bxt_cross.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/bxt_cross.cpp) draws the same with the player's `bxt_cross_*` settings.
 
-### The menu
+## The menu
+
+The class for the menu doesn't call the game. It gets a list of settings and actions from [`game_menu.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/game_menu.cpp) and from the page of each part, and gives back what the player chose. So the tests can use the menu like a player, with a pointer and keys.
 
 The pointer of the menu uses the same trick. The game's own function turns something that looks straight ahead, and the plugin divides the angles by the mouse settings to get the movement of the mouse. So it works with every way in which the versions of the game read the mouse, and the player's angles stay the same.
 
 `Key_Event` gives the keys to the menu instead of the engine while the menu is open and the console isn't. The key that was pressed right before `bxt_camera_menu` ran also closes it, so the plugin doesn't need to know the binds. Choosing another key for the menu runs the normal `bind` command.
 
-The detached buttons are drawn by the same code while the menu is closed. If the player chose a key for the pointer, `Key_Event` only keeps the arrows, Enter, Esc, the wheel and the left mouse button, while that key is held. The other keys go through the engine to `HUD_Key_Event`, which knows their binds, so the ones for walking still get to the game.
+The pinned menus are drawn by the same code while the menu is closed. Their places, sizes and order are texts in variables, so the Presets plugin can save them, and a preset in `menus.txt` is a list of these texts. If the player chose a key for the pointer, `Key_Event` only keeps the arrows, Enter, Esc, the wheel and the mouse buttons, while that key is held or a right click kept the pointer. The other keys go through the engine to `HUD_Key_Event`, which knows their binds, so the ones for walking still get to the game.
+
+While a level loads, the game can miss that a key or a mouse button is up again. So a click always counts, even if the last one never ended for the plugin. Only Esc is ignored until it's let go, because holding it to remove a key would otherwise open the game's menu. While the engine handles a key in a demo, it says that no demo plays (see [Keys and mouse](#keys-and-mouse)), so the plugin puts that right for its own code.
 
 ## Following
 
@@ -232,13 +253,24 @@ plugin's thread:                                               queue > NV12 > pi
 ffmpeg.exe:                                                                   pipe > encoder > MP4 file
 ```
 
+## Recording the main view
+
+The main view is what's on the screen, so it's only complete at the end of a frame. The plugin copies the whole screen at one of two moments:
+
+- **With the HUD:** when Bunnymod XT tells the plugins to draw their HUD. By then, the game's HUD is there, and the camera plugin hasn't drawn its menus yet.
+- **Without the HUD:** right before the game draws its HUD in `HUD_Redraw`.
+
+If only the main view is recorded, the camera's picture is in the corner like always. For two videos, the frame is the one [above](#recording-pictures), and the picture is drawn in the corner only after the copy of the main view. The lines in the level can't be drawn after the copy, because they need the depth of the level. So they aren't drawn at all while the main view is recorded.
+
+Both videos count their frames with the same clock, so they have the same length. Each one has its own buffers, thread and encoder, and half of the memory for pictures that wait.
+
 ## Recording sound
 
 The engine only mixes sound for the player's ears, and what's far away isn't even sent. So the plugin has its own small mixer, which only runs for videos:
 
 1. **It learns which sounds start.** `pfnEmitSound` and `pfnEmitAmbientSound` have all sounds of the server, also far ones. `S_StartDynamicSound` has the sounds that only the client starts, such as those of your weapon. Most sounds of the server arrive there a second time, so the same sound within half a second is skipped.
 2. **It loads the same files** with the engine's own function, so sounds of mods work too. Sentences, such as those of scientists and soldiers, are put together from their words with `sentences.txt`.
-3. **It mixes them for the camera.** The volume gets lower with the distance and the attenuation of the sound, and the two sides depend on the direction, in the same way as in the engine. Moving entities take their sound with them.
+3. **It mixes them for the camera, the player, or both.** The volume gets lower with the distance and the attenuation of the sound, and the two sides depend on the direction, in the same way as in the engine. Moving entities take their sound with them. If two places are needed, the same sounds are mixed two times, with their own strengths. Some sounds, such as the voice of the suit, are only for the player.
 
 Sounds that repeat, such as machines, may have started long before the recording. So the plugin always remembers those, also when it doesn't record.
 
@@ -258,6 +290,7 @@ How far a demo is depends on the engine's clock, which isn't something that Bunn
 2. It checks their values before and after the function runs. The clock is the one that grows by exactly the passed time, at least 10 times in a row, when no other address does.
 
 - **Pause:** The clock stands still while the engine draws a frame, and has its real value again when the engine checks if it's time for the next one. So the game keeps running, and the camera can move.
+- **Speed:** With `bxt_camera_demo_speed`, the clock goes faster or slower all the time. The time of a frame is changed by the same amount, so a video has the speed that you see. The engine's sounds don't use this clock, so they keep their speed.
 - **Forward:** The clock goes faster, with smaller steps near the end, and new sounds are skipped.
 - **Back:** A demo can't be played backwards. The plugin starts it again with `playdemo`, and goes forward to the right place.
 
@@ -269,7 +302,7 @@ The game only knows the time in the level, which starts at another number in eac
 - When a message starts with `svc_serverinfo` and the name of a map, a new level begins there.
 - With every message is also the time in the level, from the parameters of `V_CalcRefdef`. The plugin keeps both times for every tenth of a second.
 
-With that, it can change one time into the other. To go somewhere, it finds the level and the time in it, and then does the same as for forward and back. The same times tell when the demo is about to end, so that it can pause there while the menu is open. The game doesn't have to know anything about this, and the file isn't changed.
+With that, it can change one time into the other. To go somewhere, it finds the level and the time in it, and then does the same as for forward and back. The same times tell when the demo is about to end, so that it can pause there while the menu is open or the small demo menu is pinned. The game doesn't have to know anything about this, and the file isn't changed.
 
 ### Recording the whole level
 
@@ -305,7 +338,7 @@ The plugin has no list of versions. It checks what the game does, so it can also
 
 ## Testing
 
-The parts are separate from the game so that they can be tested without it. The tests in [`tests/camera.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/tests/camera.cpp) have a small fake game that calls the functions in the same order as the engine. They check the views, entities, demos, sounds and videos. `tests/camera_video.cpp` makes real videos on Windows and reads them back.
+The parts are separate from the game so that they can be tested without it. The tests in [`tests/camera.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/tests/camera.cpp) have a small fake game that calls the functions in the same order as the engine. They check the views, entities, demos, sounds, videos and the menu. `tests/camera_video.cpp` makes real videos on Windows and reads them back.
 
 ```
 cmake -B build -A Win32

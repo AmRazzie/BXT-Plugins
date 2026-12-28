@@ -1,6 +1,6 @@
 # Making videos
 
-This page is about the videos of the [camera](README.md): the program that makes them, the way they are made, and what the messages mean.
+This page is about the videos of the [camera](README.md): the program that makes them, the way they are made, and what the messages mean. What the videos show and which sounds they have is [on the page for cameras](CAMERAS.md#recording-videos).
 
 - [Getting ffmpeg](#getting-ffmpeg)
 - [Without ffmpeg](#without-ffmpeg)
@@ -8,6 +8,7 @@ This page is about the videos of the [camera](README.md): the program that makes
 - [Choosing the encoder](#choosing-the-encoder)
 - [H.264 or H.265](#h264-or-h265)
 - [Bitrate or quality](#bitrate-or-quality)
+- [Two videos at once](#two-videos-at-once)
 - [Requirements and limits](#requirements-and-limits)
 - [Messages](#messages)
 - [For developers](#for-developers)
@@ -32,9 +33,9 @@ Versions before 2.37 had a program for this, `video-encoder.exe`. You can delete
 
 ## What it does on your computer
 
-`bxt_camera_record` starts `ffmpeg.exe`, without a window. Before it uses a graphics card, ffmpeg has to make 10 grey pictures without a file, to check that the graphics card really works. The game then sends it the camera's pictures and sound, and ffmpeg writes them to the video in the `videos` folder. When you stop, or if the game closes or crashes, it finishes the file and closes.
+`bxt_camera_record` starts `ffmpeg.exe`, without a window. Before it uses a graphics card, ffmpeg has to make 10 grey pictures without a file, to check that the graphics card really works. The game then sends it the pictures and the sound, and ffmpeg writes them to the video in the `videos` folder. With [two videos](#two-videos-at-once), it runs two times. The plugin writes WAV files itself. When you stop, or if the game closes or crashes, it finishes the file and closes.
 
-ffmpeg only gets the pictures and the sound of the camera. The plugin doesn't use your screen, your microphone, your other files or the internet for videos.
+ffmpeg only gets the pictures of the game and the sounds that the plugin mixes for the video. The plugin doesn't record anything outside of the game's window, and it doesn't use your microphone, your other files or the internet for videos.
 
 ## Choosing the encoder
 
@@ -109,11 +110,19 @@ bxt_camera_record_height 720
 bxt_camera_record_fps 30
 ```
 
+## Two videos at once
+
+With **Both, in two videos** in the options, or `bxt_camera_record_view 2`, the camera and the main view each get their own video. Both have the settings on this page.
+
+- Each video has its own encoder, so the graphics card or the processor has twice the work, and the files need twice the space.
+- Some graphics cards or drivers only allow a few videos at the same time. If another program is recording too, that counts as well.
+- Without ffmpeg, both encoders have to fit into the game's memory. That can fail for big videos, so get ffmpeg for this.
+
 ## Requirements and limits
 
 - A new version of ffmpeg can need a new driver of the graphics card, and the console tells which one.
 - The biggest size of a video depends on the encoder. `bxt_camera_record_height` makes it smaller if yours can't make a video of the game's window.
-- The sound is always AAC with 192 kilobits in a second.
+- The sound in a video is always AAC with 192 kilobits in a second. A [WAV file](CAMERAS.md#what-videos-have) next to it isn't compressed, with 44100 samples in a second, 16 bits and two sides. That's about 10 MB in a minute.
 - The width and height of a video are always even numbers, so a video can be one pixel smaller than the window.
 - Colors are normal 8-bit SDR colors, like in most videos.
 - Without ffmpeg, Windows needs Media Foundation. It's a part of Windows, but the N versions need the [Media Feature Pack](https://support.microsoft.com/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
@@ -126,6 +135,8 @@ The console shows these after "The recording stopped because", or after the name
 | --- | --- |
 | "The minimum required Nvidia driver for nvenc is ..." | Update the driver, or use an older version of ffmpeg. |
 | "Windows error 5 at starting ffmpeg.exe" | Windows or an antivirus program doesn't allow it. |
+| "the size of the game's window changed" | A video can't change its size, so start a new one. |
+| "the file for the sound couldn't be written" | The disk is full, or something doesn't allow writing to the `videos` folder. |
 | "the disk is full", or "No space left on device" | Make some room, and record again. |
 
 Other messages of ffmpeg are its own ones. These are for videos without ffmpeg:
