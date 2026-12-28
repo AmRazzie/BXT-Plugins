@@ -3696,6 +3696,59 @@ static void TestSaved()
 	RemoveCameras();
 }
 
+// The tab for them, in the game.
+static void TestSavesTab()
+{
+	const auto draw = [] { fake.drawn.clear(); fake.selected.clear(); DrawFrame(); };
+	const auto key = [&](int key) {
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+		draw();
+	};
+	const auto drawn = [](const std::string& text) { return fake.drawn.find(text) != std::string::npos; };
+	const auto type = [&](const std::string& text) {
+		for (const char letter : text)
+			key(letter);
+	};
+	demo_playing = 0;
+	console_open = false;
+	UseWholeMenu();
+	GoToMap("t1");
+	Command("bxt_camera_add", { "one" });
+	Command("bxt_camera_add", { "two" });
+	Command("bxt_camera_saves_menu");
+	draw();
+	CHECK(IsSelected("Saves"));
+	key('s');
+	type("first");
+	key(K_ENTER);
+	CHECK(drawn("first (now)") && drawn("The map t1") && drawn("2 cameras") && drawn("By itself") && drawn("today") && saves->Find({ {}, "t1" }, "first"));
+	key('s');
+	type("other");
+	key(K_ENTER);
+	CHECK(drawn("other (now)") && !drawn("first (now)") && UsedSave() == "other");
+	// The first one again.
+	GoToName(key, IsSelected, "        first", K_PGUP, K_PGDN);
+	CHECK(drawn("Only with Load"));
+	key('l');
+	CHECK(drawn("first (now)") && drawn("Loaded \"first\"."));
+	// A second click to save over another one, and to delete one.
+	Command("bxt_camera_remove");
+	GoToName(key, IsSelected, "        other", K_PGUP, K_PGDN);
+	key(K_DEL);
+	CHECK(drawn("Click again to delete \"other\".") && saves->Find({ {}, "t1" }, "other"));
+	key(K_DEL);
+	CHECK(!saves->Find({ {}, "t1" }, "other") && saves->Find({ {}, "t1" }, "first") && !drawn("        other"));
+	key('r');
+	key('x');
+	key(K_ENTER);
+	CHECK(saves->Find({ {}, "t1" }, "firstx") && UsedSave() == "firstx");
+	Command("bxt_camera_saves_menu");
+	RemoveCameras();
+	GoToMap("c1a0");
+	RemoveCameras();
+}
+
 // The lines for cameras, also from old files with mistakes.
 static void TestCameraLines(const std::filesystem::path& file)
 {
@@ -4585,6 +4638,87 @@ static void TestLists()
 	click_on("demo 1", RIGHT);
 	click_on("Play");
 	CHECK(actions.played == 1 && !has("Rename"));
+	// The lock next to a camera doesn't select it. The third one can't have one.
+	actions.selected = 0;
+	menu.ShowTab(MenuTab::CAMERAS);
+	draw();
+	const float lock_x = 170;
+	key(K_DOWNARROW);
+	key(K_UPARROW);
+	point(lock_x, 48 + 24 + 5);
+	draw();
+	CHECK(has("A click locks this camera"));
+	key(K_MOUSE1);
+	CHECK(actions.locked.count(1) && actions.selected == 0 && has("Locked it."));
+	key(K_UPARROW);
+	point(lock_x, 48 + 24 * 2 + 5);
+	key(K_MOUSE1);
+	CHECK(actions.locked.size() == 1 && actions.selected == 2);
+
+	// The tab for saves.
+	menu.ShowTab(MenuTab::SAVES);
+	draw();
+	CHECK(has("There are no saves yet.") && has("Save as new") && !has("All settings"));
+	actions.saves = { "- Maps", "    - c1a0", "        Long jump", "        Second" };
+	draw();
+	point(100, 48 + 24 * 3 + 5);
+	key(K_MOUSE1);
+	CHECK(actions.clicked_save == 3 && canvas.selected.find("Second") != std::string::npos);
+	key(K_PGUP);
+	CHECK(actions.clicked_save == 2);
+	key('l');
+	CHECK(actions.ran == MenuAction::LOAD_SAVE);
+	key('r');
+	CHECK(menu.Typing() && has("Long jump_"));
+	key(K_BACKSPACE);
+	key(K_ENTER);
+	CHECK(!menu.Typing() && actions.saved_as == "renamed>Long jum");
+	// With one place, only the name is missing.
+	key('s');
+	CHECK(menu.Typing());
+	type("taken");
+	key(K_ENTER);
+	CHECK(menu.Typing() && has("It's there already."));
+	for (int i = 0; i < 5; ++i)
+		key(K_BACKSPACE);
+	type("mine");
+	key(K_ENTER);
+	CHECK(!menu.Typing() && actions.saved_as == "0>mine");
+	// Otherwise it asks, also from another tab.
+	actions.choices = { "This demo: run_1", "The whole folder: runs", "The map: c1a0" };
+	menu.ShowTab(MenuTab::CAMERAS);
+	draw();
+	key('s');
+	CHECK(menu.Tab() == MenuTab::SAVES && has("What is it for?") && !menu.Typing());
+	click_on("The whole folder: runs");
+	type("whole");
+	key(K_ENTER);
+	CHECK(actions.saved_as == "1>whole");
+	// The right mouse button, for a save and for a free place.
+	point(100, 48 + 24 * 2 + 5);
+	key(RIGHT);
+	CHECK(actions.clicked_save == 2 && has("Save over it") && menu.Busy());
+	key(K_ESCAPE);
+	point(100, 48 + 24 * 5 + 5);
+	key(RIGHT);
+	CHECK(menu.Busy() && actions.clicked_save == 2);
+	key(K_ESCAPE);
+	// From the game, the menu only opens for that and closes again.
+	menu.Close();
+	actions.told.clear();
+	menu.Open();
+	menu.OpenFor(MenuAction::SAVE_NEW);
+	draw();
+	CHECK(menu.IsOpen() && has("What is it for?"));
+	click_on("This demo: run_1");
+	type("quick");
+	key(K_ENTER);
+	CHECK(actions.saved_as == "0>quick" && !menu.IsOpen() && actions.told.find("quick") != std::string::npos);
+	menu.Open();
+	menu.OpenFor(MenuAction::LOAD_SAVE);
+	draw();
+	CHECK(menu.IsOpen() && menu.Tab() == MenuTab::SAVES && !menu.Busy());
+
 	// For one camera, which gets selected, and for the list.
 	actions.selected = 0;
 	menu.ShowTab(MenuTab::CAMERAS);
@@ -7259,6 +7393,7 @@ int main(int, char** argv)
 	Run("TestPath", [&] { TestPath(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt"); });
 	Run("TestDemoPath", [&] { TestDemoPath(); });
 	Run("TestSaved", [&] { TestSaved(); });
+	Run("TestSavesTab", [&] { TestSavesTab(); });
 	Run("TestSaveFiles", [&] { TestSaveFiles(std::filesystem::absolute(argv[0]).parent_path() / "files for saves"); });
 	Run("TestCameraLines", [&] { TestCameraLines(std::filesystem::absolute(argv[0]).parent_path() / "lines.txt"); });
 	Run("TestBelongs", [&] { TestBelongs(); });

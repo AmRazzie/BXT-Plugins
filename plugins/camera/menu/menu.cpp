@@ -2346,7 +2346,7 @@ namespace camera
 				continue;
 			}
 			const int indent = tab != MenuTab::OPTIONS && !shown.part.empty() ? canvas.TextWidth("- ") : 0;
-			canvas.Text(area.x + GAP + indent, area.y + 4, Fit(canvas, shown.name, name_width - 2 * GAP - indent), i == setting ? ACCENT : WHITE);
+			canvas.Text(area.x + GAP + indent, area.y + 4, Fit(canvas, shown.name, name_width - 2 * GAP - indent), i == setting ? ACCENT : DoesNothing(shown) ? GRAY : WHITE);
 			const Area whole{ area.x + name_width, area.y + 2, area.width - name_width - 2 * GAP, area.height - 4 };
 			Area slider{ whole.x, area.y + area.height / 2 - 2, whole.width - value_width, 4 };
 			if (shown.slider) {
