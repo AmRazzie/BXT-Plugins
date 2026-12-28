@@ -46,6 +46,7 @@ namespace camera
 			{ MenuAction::RENAME, "Rename", "rename", 'r' },
 			{ MenuAction::REMOVE, "Remove", "remove", K_DEL },
 			{ MenuAction::LOCK, "Lock camera", "lock", 'k' },
+			{ MenuAction::UNDO, "Undo", "undo", K_BACKSPACE },
 			{ MenuAction::SAVE_NEW, "Save as new", "save", 's' },
 			{ MenuAction::LOAD_SAVE, "Load", "load", 'l' },
 			{ MenuAction::DEFAULTS, "Use defaults", "defaults", 'd' },
@@ -60,6 +61,7 @@ namespace camera
 			{ MenuAction::PATH_REMOVE, "Remove point", "path_remove", 'z' },
 			{ MenuAction::PATH_PLAY, "Play path", "path_play", 'g' },
 			{ MenuAction::PATH_CLEAR, "Remove path", "path_clear", 0 },
+			{ MenuAction::UNDO, "Undo", "undo", K_BACKSPACE },
 			{ MenuAction::SAVE_NEW, "Save as new", "save", 's' },
 		},
 		{
@@ -105,11 +107,11 @@ namespace camera
 		case MenuTab::CAMERAS:
 			if (page == MenuPage::KINDS)
 				return { MenuAction::ADD, MenuAction::REMOVE, MenuAction::SETTINGS };
-			return { MenuAction::ADD, MenuAction::PLACE, MenuAction::CONTROL, MenuAction::REMOVE, MenuAction::LOCK,
+			return { MenuAction::ADD, MenuAction::PLACE, MenuAction::CONTROL, MenuAction::REMOVE, MenuAction::LOCK, MenuAction::UNDO,
 				// Not every camera has this one, so the others stay where they are without it.
 				MenuAction::TURN };
 		case MenuTab::PATH:
-			return { MenuAction::PATH_ADD, MenuAction::PATH_SET, MenuAction::PATH_REMOVE, MenuAction::PATH_PLAY, MenuAction::PATH_CLEAR };
+			return { MenuAction::PATH_ADD, MenuAction::PATH_SET, MenuAction::PATH_REMOVE, MenuAction::PATH_PLAY, MenuAction::PATH_CLEAR, MenuAction::UNDO };
 		case MenuTab::DEMOS:
 			return { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::PREVIOUS_DEMO, MenuAction::NEXT_DEMO,
 				MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK, MenuAction::DEMO_FORWARD,

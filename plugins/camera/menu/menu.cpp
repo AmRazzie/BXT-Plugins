@@ -534,7 +534,7 @@ namespace camera
 	bool Menu::Detached()
 	{
 		ReadButtonsPosition();
-		return tab_detached || controls_detached || demos_detached
+		return tab_detached || controls_detached || demos_detached || ShowsGuide()
 			|| std::any_of(own.begin(), own.end(), [](const OwnMenu& menu) { return menu.shown; });
 	}
 
@@ -1467,6 +1467,8 @@ namespace camera
 
 	const Menu::Piece* Menu::PointedPiece() const
 	{
+		if (guide_area.Has(mouse_x, mouse_y))
+			return nullptr;
 		// The last ones are above the others.
 		const auto found = std::find_if(pieces.rbegin(), pieces.rend(), [&](const Piece& piece) { return piece.area.Has(mouse_x, mouse_y); });
 		return found == pieces.rend() ? nullptr : &*found;
@@ -1495,6 +1497,8 @@ namespace camera
 
 	bool Menu::ClickDetached()
 	{
+		if (ClickGuide())
+			return true;
 		if (HoldEdge())
 			return true;
 		const auto pointed = PointedPiece();
@@ -1807,6 +1811,7 @@ namespace camera
 		if (std::exchange(moving_buttons, false))
 			SaveButtons();
 		line_x = line_y = -1;
+		guide.held = false;
 	}
 
 	void Menu::MoveMouse(float x, float y)
@@ -1823,6 +1828,8 @@ namespace camera
 			on_field = false;
 		if (moving && !on_field)
 			MovePanel();
+		if (guide.held)
+			MoveGuide();
 		if (moving_buttons)
 			MoveButtons();
 		if (held_button != MenuAction::NONE)
@@ -1843,6 +1850,8 @@ namespace camera
 			if (current)
 				canvas.Fill({ x, area.y + area.height - 2, width, 2 }, ACCENT);
 			canvas.Text(x + GAP, area.y + 4, TabName(shown), current ? ACCENT : WHITE);
+			if (GuideMarksTab(shown))
+				DrawMark(canvas, tabs[i]);
 			x += width + 4;
 		}
 		// The key for the next one.
@@ -2357,6 +2366,36 @@ namespace camera
 		}
 	}
 
+	void Menu::DrawFirstSteps(Canvas& canvas, const Area& area)
+	{
+		const int left = area.x + GAP, end = area.y + area.height;
+		int y = area.y + GAP;
+		canvas.Text(left, y, Fit(canvas, "No camera on this map yet. Start with:", area.width - 2 * GAP), ACCENT);
+		y += canvas.line + GAP;
+		const int width = canvas.TextWidth("New camera BACKSPACE") + 3 * GAP;
+		const auto step = [&](MenuAction action, const char* text) {
+			if (y + row_height > end)
+				return;
+			DrawButton(canvas, action, { left, y, width, row_height }, small_buttons);
+			canvas.Text(left + width + GAP, y + 4, Fit(canvas, text, area.width - width - 3 * GAP), GRAY);
+			y += row_height + 4;
+		};
+		step(MenuAction::ADD, "Follows you or stands still");
+		step(MenuAction::FREECAM, "Fly to a good place first");
+		if (!actions.SaveNames().empty())
+			step(MenuAction::LOAD_SAVE, "Cameras that you saved before");
+		if (actions.Enabled(MenuAction::UNDO))
+			step(MenuAction::UNDO, "Takes back your last change");
+		y += GAP;
+		const char* const tips[] = { "Then you can:", "- Right click a camera for everything it can do", "- Hold the mouse over a button to see what it's for" };
+		if (y + 3 * (canvas.line + 4) > end)
+			return;
+		for (const auto tip : tips) {
+			canvas.Text(left, y, Fit(canvas, tip, area.width - 2 * GAP), tip == tips[0] ? ACCENT : WHITE);
+			y += canvas.line + 4;
+		}
+	}
+
 	void Menu::DrawSettings(Canvas& canvas)
 	{
 		auto& list = setting_list;
@@ -2365,11 +2404,14 @@ namespace camera
 		list.count = static_cast<int>(settings.size());
 		if (list.count == 0) {
 			list.bar = {};
+			if (tab == MenuTab::CAMERAS) {
+				DrawFirstSteps(canvas, list.area);
+				return;
+			}
 			DrawWrapped(canvas, list.area.x + GAP, list.area.y + 4, list.area.width - 2 * GAP,
 				ShowsDemos() ? "There are no demos in the folder of the game. \"Record demo\" makes one."
 				: tab == MenuTab::SAVES ? "There are no saves yet. Place some cameras, and \"Save as new\" keeps them under a name. Changes are also saved by themselves."
-				: tab == MenuTab::PATH ? "There's no camera on this map yet. The tab \"Cameras\" adds one."
-				: "There's no camera on this map yet. \"New camera\" adds one where you are.", GRAY);
+				: "There's no camera on this map yet. The tab \"Cameras\" adds one.", GRAY);
 			return;
 		}
 		if (std::exchange(show_setting, false))
@@ -2427,6 +2469,8 @@ namespace camera
 				const auto text = Fit(canvas, shown.text, whole.width - GAP);
 				canvas.Text(whole.x + (whole.width - canvas.TextWidth(text)) / 2, area.y + 4, text, shown.info || DoesNothing(shown) ? GRAY : WHITE);
 			}
+			if (GuideMarksSetting(shown.name))
+				DrawMark(canvas, { area.x, area.y, area.width - GAP, area.height });
 			rows.push_back({ i, area, slider });
 		}
 		DrawBar(canvas, list);
@@ -2527,6 +2571,8 @@ namespace camera
 		const int y = place.y + (place.height - canvas.line) / 2;
 		canvas.Text(place.x + GAP, y, Fit(canvas, ButtonText(action), place.width - 3 * GAP - canvas.TextWidth(key)), enabled ? WHITE : DISABLED);
 		canvas.Text(place.x + place.width - GAP - canvas.TextWidth(key), y, key, enabled && Active() ? GRAY : DISABLED);
+		if (GuideMarks(action))
+			DrawMark(canvas, place);
 		drawn.push_back({ action, place });
 	}
 
@@ -2897,6 +2943,16 @@ namespace camera
 			canvas.Fill({ 0, line_y, canvas.width, 1 }, ACCENT);
 	}
 
+	void Menu::UnderGuide(const std::function<void()>& draw)
+	{
+		const float real_x = mouse_x, real_y = mouse_y;
+		if (guide_area.Has(mouse_x, mouse_y) && !moving_buttons)
+			mouse_x = mouse_y = -1;
+		draw();
+		mouse_x = real_x;
+		mouse_y = real_y;
+	}
+
 	void Menu::DrawHelp(Canvas& canvas)
 	{
 		constexpr double SECONDS = 0.3;
@@ -3038,7 +3094,8 @@ namespace camera
 			player_keys = actions.PlayerKeys();
 			Resize(canvas);
 			PlaceDetached(canvas);
-			DrawDetached(canvas);
+			UnderGuide([&] { DrawDetached(canvas); });
+			DrawGuide(canvas, picture);
 			DrawDrop(canvas);
 			DrawHelp(canvas);
 			if (pointing)
@@ -3123,7 +3180,7 @@ namespace camera
 		// Nothing in the menu is under the pointer if there's none, or if the buttons are above it there.
 		const float real_x = mouse_x, real_y = mouse_y;
 		const bool held = dragged >= 0 || moving || seeking || scrolled;
-		if (!Active() || (!held && PointedPiece()) || !drop.choices.empty() || resized.edges)
+		if (!Active() || (!held && (PointedPiece() || guide_area.Has(mouse_x, mouse_y))) || !drop.choices.empty() || resized.edges)
 			mouse_x = mouse_y = -1;
 
 		canvas.Fill(panel, SeeThrough(BACKGROUND, actions.MenuTransparency()));
@@ -3200,7 +3257,8 @@ namespace camera
 		}
 		mouse_x = real_x;
 		mouse_y = real_y;
-		DrawDetached(canvas);
+		UnderGuide([&] { DrawDetached(canvas); });
+		DrawGuide(canvas, picture);
 		DrawDrop(canvas);
 		DrawHelp(canvas);
 		if (Active())

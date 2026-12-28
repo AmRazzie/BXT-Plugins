@@ -9,6 +9,7 @@
 #include "hud.hpp"
 #include "record.hpp"
 #include "scene.hpp"
+#include "undo.hpp"
 
 namespace camera
 {
@@ -380,6 +381,8 @@ namespace camera
 				case MenuAction::HIDE_HUD:
 				case MenuAction::SIMPLE:
 					return true;
+				case MenuAction::UNDO:
+					return CanUndo();
 				case MenuAction::RECORD:
 					return Selected() || recording->Active();
 				case MenuAction::NEXT:
@@ -449,6 +452,7 @@ namespace camera
 					SetNumber(cvars.menu_simple, camera::Enabled(cvars.menu_simple) ? 0.0f : 1.0f);
 					return "";
 				case MenuAction::RECORD: return RunCommand(RecordCommand);
+				case MenuAction::UNDO: return RunCommand(UndoCommand);
 				case MenuAction::REMOVE: return RunCommand(RemoveCommand);
 				case MenuAction::DEFAULTS: return placed ? UseDefaults(*placed, false) : "";
 				case MenuAction::MAKE_DEFAULT: return placed ? MakeDefaults(*placed, false) : "";

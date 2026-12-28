@@ -21,6 +21,7 @@ namespace camera
 	void BXT_CALL SavesMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL OptionsMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL LastMenuCommand(bxt_plugin*, int, const char* const*, void*); // Like it was when it was closed.
+	void BXT_CALL GuideCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL HelpCommand(bxt_plugin*, int, const char* const*, void*);
 	// The mouse is for the menu, or for the detached buttons.
 	bool MenuHasMouse();

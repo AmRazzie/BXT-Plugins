@@ -19,6 +19,11 @@ namespace camera
 
 	// For what the cameras are now.
 	SavePlace UsedPlace();
+	// All cameras there, and a text that only changes when the player changed something.
+	std::vector<SavedCamera> UsedCameras();
+	std::string CamerasText(const std::vector<SavedCamera>& cameras);
+	// Instead of all these. The save that they are from stays the same.
+	void PutCameras(const std::vector<SavedCamera>& cameras);
 	// The save that they are from, which can be the automatic one, or an empty text.
 	std::string UsedSave();
 	bool SetupChanged();

@@ -25,6 +25,7 @@ namespace camera
 		case MenuAction::REMOVE:
 			return kinds ? "Removes the selected preset, if it's one of yours." : "Removes the selected camera from this map.";
 		case MenuAction::LOCK: return "A locked camera can't be moved or removed until you unlock it.";
+		case MenuAction::UNDO: return "Takes back your last change to the cameras and their paths. You can go back many steps.";
 		case MenuAction::SAVE_NEW: return "Saves all cameras with their settings and paths under a new name.";
 		case MenuAction::LOAD_SAVE: return "Replaces the cameras with the ones of a save. The tab for saves has the list.";
 		case MenuAction::SAVE_OVER: return "Replaces the selected save with the cameras that are here now.";

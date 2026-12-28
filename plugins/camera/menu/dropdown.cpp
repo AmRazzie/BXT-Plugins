@@ -132,6 +132,8 @@ namespace camera
 		if (!Active() || Typing() || ordering || dragged >= 0 || moving || moving_buttons || seeking || scrolled || resized.edges)
 			return false;
 		const bool closed = !std::exchange(drop, {}).choices.empty();
+		if (guide_area.Has(mouse_x, mouse_y))
+			return false;
 		const auto piece = PointedPiece();
 		// The player's own menus have more than that for their buttons.
 		if (!piece || piece->what != Piece::OWN)

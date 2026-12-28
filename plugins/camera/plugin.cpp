@@ -8,6 +8,7 @@
 #include "keys.hpp"
 #include "record.hpp"
 #include "scene.hpp"
+#include "undo.hpp"
 #include "typing.hpp"
 #include "usage.hpp"
 
@@ -190,6 +191,7 @@ namespace camera
 		{
 			std::vector<Command> all = {
 				{ "bxt_camera_help", HelpCommand },
+				{ "bxt_camera_guide", GuideCommand },
 				{ "bxt_camera_menu", MenuCommand },
 				{ "bxt_camera_path_menu", PathMenuCommand },
 				{ "bxt_camera_demo_menu", DemoMenuCommand },
@@ -200,7 +202,7 @@ namespace camera
 				{ "bxt_camera_record", RecordCommand },
 				{ "bxt_camera_status", StatusCommand },
 			};
-			for (const auto& part : { CameraCommands(), SaveCommands(), KindCommands(), path::Commands(), demo::Commands() })
+			for (const auto& part : { CameraCommands(), SaveCommands(), KindCommands(), UndoCommands(), path::Commands(), demo::Commands() })
 				all.insert(all.end(), part.begin(), part.end());
 			return all;
 		}
@@ -288,6 +290,7 @@ namespace camera
 				&& cvar(cvars.menu_sizes, "bxt_camera_menu_sizes", "")
 				&& cvar(cvars.last_preset, "bxt_camera_last_preset", "Free camera")
 				&& cvar(cvars.own_menus, "bxt_camera_own_menus", "")
+				&& cvar(cvars.guide_step, "bxt_camera_guide_step", "0")
 				&& cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 				&& cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 				&& cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
@@ -351,6 +354,7 @@ namespace camera
 			HookClient();
 			HookSetCrosshair();
 			UpdateSetup();
+			WatchChanges();
 			UpdateMenu();
 			demo::UpdateRecording();
 			if (Enabled(cvars.record_sound)) {

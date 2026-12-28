@@ -15,6 +15,7 @@
 #include "layout.hpp"
 #include "pages.hpp"
 #include "presets.hpp"
+#include "record.hpp"
 #include "scene.hpp"
 #include "usage.hpp"
 #include "typing.hpp"
@@ -53,6 +54,7 @@ namespace camera
 		std::string ResetPositions();
 		std::string EditOrder();
 		std::string ResetSize(bool reset);
+		std::string StartGuide();
 		void Tell(const std::string& text);
 
 		const char* const DEMO_UNUSED[] = { "+forward", "+back", "+moveleft", "+moveright", "+left", "+right", "+jump", "+duck", "+speed",
@@ -516,6 +518,28 @@ namespace camera
 				return Now();
 			}
 
+			int GuideStep() override
+			{
+				return static_cast<int>(Number(cvars.guide_step, -1, 8));
+			}
+
+			void SetGuideStep(int step) override
+			{
+				SetNumber(cvars.guide_step, static_cast<float>(step));
+			}
+
+			GuideFacts ForGuide() override
+			{
+				const auto placed = camera::Selected();
+				GuideFacts facts;
+				facts.cameras = static_cast<int>(cameras[Map()].All().size());
+				facts.follows = placed && placed->follow.mode != Follow::Mode::OFF && placed->follow.entity == 0;
+				facts.flies = freecam::Flies();
+				facts.records = recording->Active();
+				facts.demo = game->PlayingDemo();
+				return facts;
+			}
+
 			size_t LongestName() override
 			{
 				return 32;
@@ -598,6 +622,9 @@ namespace camera
 				std::vector<Row> page;
 				AddPart(page, "Look", { simple, position, size, speed, menu });
 				AddPart(page, "Pinned buttons", rows);
+				Row guide{ "Guide for the first start", nullptr, 0, 0, 1, { "Start it" }, 0, [](int) { return StartGuide(); } };
+				guide.help = "Shows you the most important things again, while you try them.";
+				AddPart(page, "Guide", { guide });
 				return page;
 			}
 		};
@@ -620,6 +647,12 @@ namespace camera
 		std::string EditOrder()
 		{
 			return menu.EditOrder();
+		}
+
+		std::string StartGuide()
+		{
+			menu.StartGuide();
+			return "";
 		}
 
 		// For the whole menu, and not for what is pinned.
@@ -1088,7 +1121,7 @@ namespace camera
 				// Another press is for the menu.
 				opened_with = 0;
 			} else if (!menu_actions.Enabled(action)) {
-				text = Selected() && (action == MenuAction::NEXT || action == MenuAction::PREVIOUS) ? "There's only one camera on this map."
+				text = action == MenuAction::UNDO ? "There's nothing to undo." : Selected() && (action == MenuAction::NEXT || action == MenuAction::PREVIOUS) ? "There's only one camera on this map."
 					: Selected() && action == MenuAction::TURN ? "Only a camera that moves behind something can be turned like that." : Selected() ? "The path of this camera needs more points for that." : "There's no camera on this map.";
 			} else {
 				text = action == MenuAction::CONTROL ? RunCommand(ControlCommand)
@@ -1153,6 +1186,16 @@ namespace camera
 			menu.OpenLast();
 	}
 
+	void BXT_CALL GuideCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		if (LoadedMap().empty())
+			return;
+		// The question also counts as not started.
+		const bool runs = menu_actions.GuideStep() > 0;
+		runs ? menu.EndGuide() : menu.StartGuide();
+		Print(runs ? "The guide is closed. bxt_camera_guide starts it again." : "The guide is on your screen. bxt_camera_guide closes it.");
+	}
+
 	void BXT_CALL HelpCommand(bxt_plugin*, int, const char* const*, void*)
 	{
 		const struct { const char* name; const char* text; } COMMANDS[] = {
@@ -1163,6 +1206,8 @@ namespace camera
 			{ "bxt_camera_switch", "your view or the camera's view on the whole screen" },
 			{ "bxt_camera_record", "records a video, and the same again stops it" },
 			{ "bxt_camera_hud", "hides or shows your HUD" },
+			{ "bxt_camera_undo", "takes back your last change to the cameras" },
+			{ "bxt_camera_guide", "shows you the most important things while you try them" },
 		};
 		constexpr size_t WIDTH = 23;
 		Print("The most important commands:");

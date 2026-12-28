@@ -1,4 +1,5 @@
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -7,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -31,6 +33,7 @@
 #include "recording.hpp"
 #include "saved.hpp"
 #include "setups.hpp"
+#include "undo.hpp"
 #include "sound.hpp"
 
 #include <GL/gl.h>
@@ -851,6 +854,8 @@ static void TestPlugin()
 	CHECK(bxt_plugin_main(&api, nullptr));
 	CHECK(fake.detours.size() == 22);
 	first_cvars = fake.cvars;
+	// The other tests are for players who are done with it.
+	fake.cvars["bxt_camera_guide_step"] = "-1";
 	UseWholeMenu();
 
 	// Nothing changes without a camera.
@@ -3681,7 +3686,6 @@ static void TestSaved()
 	CHECK(saves->Find(here, "Long jump")->cameras.size() == 2 && saves->ForStart(here)->Automatic());
 
 	// Loading it again brings back everything.
-	cvars["bxt_camera_fov"] = "90";
 	fake.console.clear();
 	Command("bxt_camera_load", { "long jump" });
 	CHECK(Printed("Loaded \"Long jump\" for the map s1: 2 cameras."));
@@ -3912,6 +3916,11 @@ static void TestLists()
 		void SetKeys(const std::string& new_keys) override { keys = new_keys; }
 		double time = 100;
 		double Time() override { return time; }
+		int guide = -1;
+		GuideFacts facts;
+		int GuideStep() override { return guide; }
+		void SetGuideStep(int step) override { guide = step; }
+		GuideFacts ForGuide() override { return facts; }
 		std::string open_keys[TAB_COUNT + 1] = { "f8", "", "f9", "", "" };
 		std::string OpenKey(MenuTab tab) override { return open_keys[static_cast<int>(tab)]; }
 		void SetOpenKey(MenuTab tab, const std::string& key) override { open_keys[static_cast<int>(tab)] = key; }
@@ -4983,6 +4992,143 @@ static void TestLists()
 	CHECK(file.All().size() == 2 && file.All()[0].first == "one" && file.All()[0].second.at("own") == "c" && file.All()[0].second.size() == 1);
 	CHECK(file.Remove("one") && file.All().size() == 1);
 	std::filesystem::remove("menus for the tests.txt");
+
+	// The guide asks once. The game's keys work while it's there, and it doesn't matter if other menus are pinned.
+	menu.Close();
+	menu.Point(false);
+	actions.keys.clear();
+	actions.buttons = actions.controls = actions.demos = "";
+	actions.disabled = {};
+	draw();
+	CHECK(!menu.ShowsGuide() && !menu.Detached());
+	actions.guide = 0;
+	actions.facts.demo = true;
+	draw();
+	CHECK(!menu.ShowsGuide() && !has("Welcome"));
+	actions.facts.demo = false;
+	draw();
+	CHECK(menu.Detached() && has("Welcome to the camera plugin") && has("No thanks"));
+	menu.Point(true);
+	click_on("No thanks");
+	CHECK(actions.guide == -1 && !menu.ShowsGuide() && !has("Welcome") && actions.told.find("can start the guide again") != std::string::npos);
+	actions.guide = 0;
+	draw();
+	click_on("Start the guide");
+	CHECK(actions.guide == 1 && has("Your keybinds") && has("1 / 7") && has("Keep ALT") && !has("Back") && has("Skip guide"));
+	const auto wait = [&] {
+		actions.time += 6;
+		draw();
+		draw();
+	};
+	// A new key for the pointer is chosen in the options.
+	menu.Open();
+	menu.Point(true);
+	draw();
+	click_on("Choose another");
+	CHECK(menu.Tab() == MenuTab::OPTIONS && menu.ChoosingKey() && has("Press a key"));
+	key('y');
+	CHECK(actions.keys == "pointer=Y" && !menu.ChoosingKey() && has("This is the whole menu. F8"));
+	menu.Close();
+	actions.keys.clear();
+	actions.guide = -1;
+	draw();
+	menu.StartGuide();
+	draw();
+	const std::string old_open_keys[2] = { std::exchange(actions.open_keys[0], ""), std::exchange(actions.open_keys[2], "") };
+	click_on("Keep ALT");
+	CHECK(has("Use F8") && !has("Keep ALT"));
+	click_on("Use F8");
+	CHECK(actions.open_keys[0] == "F8" && !has("Use F8") && has("opens the whole menu."));
+	wait();
+	CHECK(actions.guide == 1);
+	menu.Open();
+	draw();
+	CHECK(actions.guide == 1 && has("also closes it"));
+	wait();
+	CHECK(actions.guide == 2 && has("Your first camera") && has("2 / 7") && has("Back"));
+	actions.open_keys[0] = old_open_keys[0];
+	actions.open_keys[2] = old_open_keys[1];
+	// It goes on when there's a new camera, but not at once.
+	menu.Close();
+	draw();
+	CHECK(has("Open the menu with"));
+	actions.buttons = "1 0";
+	menu.ShowTab(MenuTab::CAMERAS);
+	draw();
+	draw();
+	CHECK(!has("Open the menu with"));
+	wait();
+	CHECK(actions.guide == 2);
+	actions.facts.cameras = 1;
+	draw();
+	CHECK(actions.guide == 2 && has("Here is your new camera."));
+	wait();
+	CHECK(actions.guide == 3 && has("Let it follow you"));
+	actions.facts.follows = true;
+	draw();
+	wait();
+	CHECK(actions.guide == 4 && has("Fly around"));
+	// Going back to something that is done doesn't go on by itself.
+	click_on("Back");
+	CHECK(actions.guide == 3 && has("This camera follows you."));
+	wait();
+	CHECK(actions.guide == 3);
+	click_on("Next");
+	// Flying and recording also have to stop.
+	actions.facts.flies = true;
+	draw();
+	wait();
+	CHECK(actions.guide == 4 && has("To stop:"));
+	actions.facts.flies = false;
+	draw();
+	CHECK(has("Your own view is back."));
+	wait();
+	CHECK(actions.guide == 5 && has("Record a video"));
+	actions.facts.records = true;
+	draw();
+	actions.facts.records = false;
+	draw();
+	wait();
+	CHECK(actions.guide == 6 && has("Watch your demos"));
+	menu.Open();
+	menu.ShowTab(MenuTab::DEMOS);
+	draw();
+	wait();
+	// The example is only there until the player says no.
+	CHECK(actions.guide == 7 && has("A menu of your own") && ReadOwnMenus(actions.own).size() == 1);
+	click_on("Back");
+	CHECK(actions.guide == 6 && actions.own.empty());
+	click_on("Next");
+	CHECK(ReadOwnMenus(actions.own).size() == 1);
+	click_on("No thanks");
+	CHECK(actions.guide == 8 && actions.own.empty() && has("You're ready"));
+	actions.guide = 7;
+	draw();
+	click_on("Skip guide");
+	CHECK(actions.guide == -1 && actions.own.empty());
+	actions.guide = 7;
+	draw();
+	click_on("Keep this one");
+	CHECK(actions.guide == 8 && ReadOwnMenus(actions.own).size() == 1);
+	click_on("Close");
+	CHECK(actions.guide == -1 && ReadOwnMenus(actions.own).size() == 1);
+	// If the player has one of their own, it stays.
+	actions.own = "work=1,0.5,0.5,1,view";
+	actions.guide = 7;
+	draw();
+	CHECK(has("You already have a menu") && ReadOwnMenus(actions.own).size() == 1);
+	click_on("Skip guide");
+	CHECK(actions.own == "work=1,0.5,0.5,1,view");
+	actions.own.clear();
+	actions.guide = 7;
+	draw();
+	click_on("Choose the buttons");
+	CHECK(actions.guide == 8 && menu.Busy() && ReadOwnMenus(actions.own).size() == 1);
+	key(K_ESCAPE);
+	menu.EndGuide();
+	menu.Close();
+	menu.Point(false);
+	actions.own.clear();
 }
 
 // A temporary camera, and what the player can do with it.
@@ -5145,7 +5291,7 @@ static void TestMenu()
 	key('x');
 	Command("bxt_camera_menu");
 	draw();
-	CHECK(drawn("There's no camera on this map yet."));
+	CHECK(drawn("No camera on this map yet."));
 	key_saw_demo = -1;
 	key('r');
 	CHECK(key_saw_demo == -1);
@@ -5884,6 +6030,165 @@ static void TestMenu()
 }
 
 // What a new player sees, without the settings that the other tests use.
+namespace camera
+{
+	extern std::map<std::string, CameraList> cameras;
+	bool MenuHasMouse();
+}
+
+// What the player did last can be taken back.
+static void TestUndo()
+{
+	auto& cvars = fake.cvars;
+	const auto old = cvars;
+	SavedCamera one{ "m", "one", { 1, 2, 3, 4, 5, 90 }, { { "distance", 150 } } };
+	const auto with = [&](auto change) {
+		auto other = one;
+		change(other);
+		return std::vector<SavedCamera>{ other };
+	};
+	const std::vector<SavedCamera> start = { one };
+	CHECK(Difference(start, start).empty() && Difference(start, with([](SavedCamera& c) { c.settings["distance"] = 150.0001; })).empty());
+	CHECK(Difference(start, {}) == "removing the camera \"one\"" && Difference({}, start) == "adding the camera \"one\"");
+	CHECK(Difference({}, { one, one }) == "adding 2 cameras");
+	CHECK(Difference(start, with([](SavedCamera& c) { c.name = "two"; })) == "renaming the camera \"one\" to \"two\"");
+	CHECK(Difference(start, with([](SavedCamera& c) { c.values[0] = 9; })) == "moving the camera \"one\"");
+	CHECK(Difference(start, with([](SavedCamera& c) { c.values[5] = 60; })) == "changing the field of view of the camera \"one\"");
+	CHECK(Difference(start, with([](SavedCamera& c) { c.settings["distance"] = 200; })) == "changing the settings of the camera \"one\"");
+	CHECK(Difference(start, with([](SavedCamera& c) { c.settings["locked"] = 1; })) == "locking the camera \"one\"");
+	CHECK(Difference(start, with([](SavedCamera& c) { c.path = Path(); c.path->points.push_back({}); })) == "changing the path of the camera \"one\"");
+	CHECK(Difference(start, with([](SavedCamera& c) { c.follow = Follow(); c.follow->mode = Follow::Mode::LOOK; })) == "changing what the camera \"one\" follows");
+
+	GoToMap("undo1");
+	const auto settle = [] {
+		for (int i = 0; i < 4; ++i) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(215));
+			DrawFrame();
+		}
+	};
+	const auto names = [] {
+		std::string all;
+		for (const auto& camera : cameras["undo1"].All())
+			all += camera.name + " ";
+		return all;
+	};
+	settle();
+	fake.console.clear();
+	Command("bxt_camera_undo");
+	CHECK(Printed("There's nothing to undo.") && !CanUndo());
+	Command("bxt_camera_add", { "a" });
+	Command("bxt_camera_undo"); // Right after it, without waiting.
+	CHECK(names().empty() && Printed("Took back adding the camera \"a\"."));
+	Command("bxt_camera_redo");
+	CHECK(names() == "a ");
+	settle();
+	Command("bxt_camera_add", { "b" });
+	settle();
+	cvars["bxt_camera_fov"] = "55";
+	settle();
+	Command("bxt_camera_follow", { "player", "behind" });
+	settle();
+	Command("bxt_camera_rename", { "c" });
+	settle();
+	Command("bxt_camera_remove");
+	settle();
+	CHECK(names() == "a " && CanUndo());
+	fake.console.clear();
+	Command("bxt_camera_undo");
+	CHECK(names() == "a c " && Printed("removing the camera \"c\"") && cameras["undo1"].All()[1].follow.mode == Follow::Mode::BEHIND && cameras["undo1"].All()[1].fov == 55);
+	// A camera that moves by itself is no change.
+	view_x = 500;
+	settle();
+	view_x = 11;
+	Command("bxt_camera_undo");
+	CHECK(names() == "a b " && Printed("renaming the camera \"b\" to \"c\""));
+	Command("bxt_camera_undo");
+	CHECK(cameras["undo1"].All()[1].follow.mode == Follow::Mode::OFF);
+	Command("bxt_camera_undo");
+	CHECK(cameras["undo1"].All()[1].fov != 55);
+	Command("bxt_camera_redo");
+	CHECK(cameras["undo1"].All()[1].fov == 55);
+	// After a new change, there's nothing to do again.
+	Command("bxt_camera_lock");
+	fake.console.clear();
+	Command("bxt_camera_redo");
+	CHECK(Printed("There's nothing to redo."));
+	Command("bxt_camera_undo");
+	CHECK(Printed("locking the camera"));
+	RemoveCameras();
+	cvars["bxt_camera_fov"] = "90";
+	// Another map has its own changes.
+	GoToMap("undo2");
+	fake.console.clear();
+	Command("bxt_camera_undo");
+	CHECK(Printed("There's nothing to undo."));
+	GoToMap("undo1");
+	Command("bxt_camera_undo");
+	CHECK(!names().empty());
+	RemoveCameras();
+	GoToMap("c1a0");
+	RemoveCameras();
+	for (const auto& cvar : old)
+		cvars[cvar.first] = cvar.second;
+}
+
+// The guide in the game, like after the first start.
+static void TestGuideInGame()
+{
+	auto& cvars = fake.cvars;
+	const auto old = cvars;
+	const auto key = [](int key, int down) { Detour<void __cdecl(int, int)>("engine:Key_Event")(key, down); };
+	const auto drawn = [](const std::string& text) {
+		fake.drawn.clear();
+		DrawFrame();
+		return fake.drawn.find(text) != std::string::npos;
+	};
+	CHECK(first_cvars.at("bxt_camera_guide_step") == "0");
+	RemoveCameras();
+	cvars["bxt_camera_guide_step"] = "0";
+	cvars["bxt_camera_menu_keys"] = "";
+	cvars["bxt_camera_buttons_position"] = cvars["bxt_camera_controls_position"] = "";
+	CHECK(drawn("Welcome to the camera plugin") && drawn("Hold ALT"));
+	// The key for the pointer works without any pinned menu.
+	CHECK(!MenuHasMouse());
+	key(K_ALT, 1);
+	CHECK(MenuHasMouse());
+	key(K_ALT, 0);
+	CHECK(!MenuHasMouse());
+	cvars["bxt_camera_hide_hud"] = "1";
+	CHECK(!drawn("Welcome"));
+	cvars["bxt_camera_hide_hud"] = "0";
+	Command("bxt_camera_guide");
+	CHECK(cvars["bxt_camera_guide_step"] == "1" && drawn("Your keybinds"));
+	cvars["bxt_camera_guide_step"] = "2";
+	drawn("");
+	Command("bxt_camera_add", { "one" });
+	CHECK(drawn("Here is your new camera."));
+	cvars["bxt_camera_guide_step"] = "3";
+	drawn("");
+	CHECK(!drawn("This camera follows you."));
+	Command("bxt_camera_follow", { "player" });
+	CHECK(drawn("This camera follows you."));
+	cvars["bxt_camera_guide_step"] = "4";
+	drawn("");
+	Command("bxt_camera_freecam");
+	CHECK(drawn("To stop:"));
+	Command("bxt_camera_freecam");
+	CHECK(drawn("Your own view is back."));
+	cvars["bxt_camera_guide_step"] = "8";
+	CHECK(drawn("You're ready"));
+	Command("bxt_camera_guide");
+	CHECK(cvars["bxt_camera_guide_step"] == "-1" && !drawn("Skip guide"));
+	RemoveCameras();
+	// Without a camera, the menu has the first steps.
+	cvars["bxt_camera_menu_keys"] = WHOLE_MENU_KEYS;
+	Command("bxt_camera_menu");
+	CHECK(drawn("No camera on this map yet. Start with:") && drawn("Follows you or stands still") && drawn("Then you can:"));
+	Command("bxt_camera_menu");
+	for (const auto& cvar : old)
+		cvars[cvar.first] = cvar.second;
+}
+
 static void TestFirstMenus()
 {
 	auto& cvars = fake.cvars;
@@ -7504,6 +7809,8 @@ int main(int, char** argv)
 	Run("TestMenu", [&] { TestMenu(); });
 	Run("TestFreecam", [&] { TestFreecam(); });
 	Run("TestFirstMenus", [&] { TestFirstMenus(); });
+	Run("TestUndo", [&] { TestUndo(); });
+	Run("TestGuideInGame", [&] { TestGuideInGame(); });
 	Run("TestVideo", [&] { TestVideo(); });
 	Run("TestSound", [&] { TestSound(); });
 	Run("TestGameSounds", [&] { TestGameSounds(); });

@@ -272,6 +272,8 @@ namespace camera
 	void BXT_CALL RenameCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL LockCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL UndoCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL RedoCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL ZoomInCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL ZoomOutCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL ControlCommand(bxt_plugin*, int, const char* const*, void*);
@@ -281,5 +283,6 @@ namespace camera
 
 	std::vector<Command> CameraCommands();
 	std::vector<Command> SaveCommands();
+	std::vector<Command> UndoCommands();
 	std::vector<Function> ViewFunctions();
 }

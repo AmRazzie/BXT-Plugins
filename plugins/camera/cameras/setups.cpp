@@ -460,6 +460,21 @@ namespace camera
 		return used < 0 ? ForMap(last_map) : SavePlace{ demo_setups[used].belongs, "" };
 	}
 
+	std::vector<SavedCamera> UsedCameras()
+	{
+		return Content();
+	}
+
+	std::string CamerasText(const std::vector<SavedCamera>& cameras)
+	{
+		return TextOf(cameras);
+	}
+
+	void PutCameras(const std::vector<SavedCamera>& cameras)
+	{
+		Put(cameras);
+	}
+
 	std::string UsedSave()
 	{
 		const auto& setup = Used();

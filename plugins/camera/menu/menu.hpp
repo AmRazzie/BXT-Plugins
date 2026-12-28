@@ -104,7 +104,7 @@ namespace camera
 		SIMPLE, // Shows all settings, or only the simple ones.
 		SETTINGS, // Back to the main page.
 		// For cameras.
-		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT,
+		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, UNDO, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT,
 		PREVIOUS,
 		AUTO, // Only a key, which opens the settings for switching.
 		MOMENT,
@@ -127,6 +127,14 @@ namespace camera
 
 	// The part with the settings for when the next camera gets selected.
 	constexpr const char* SWITCHING_PART = "Automatic switching";
+
+	// What the guide for the first start has to know.
+	struct GuideFacts
+	{
+		int cameras = 0;
+		bool follows = false; // The selected camera follows the player.
+		bool flies = false, records = false, demo = false;
+	};
 
 	// What the menu does. The functions with a text return what to tell the player.
 	struct MenuActions
@@ -245,6 +253,10 @@ namespace camera
 		virtual void Tell(const std::string& text) = 0;
 		// In real seconds.
 		virtual double Time() = 0;
+		// Where the player is in the guide: 0 before it asked, and -1 after it ended.
+		virtual int GuideStep() = 0;
+		virtual void SetGuideStep(int step) = 0;
+		virtual GuideFacts ForGuide() = 0;
 	};
 
 	// The name of a key in the console, or an empty text if it can't be bound.
@@ -272,7 +284,7 @@ namespace camera
 		// What a key does while the menu is closed.
 		MenuAction GameAction(int key, bool demo);
 		bool IsScrollKey(int key);
-		// The detached buttons stay on the screen while the menu is closed.
+		// The detached buttons and the guide stay on the screen while the menu is closed.
 		bool Detached();
 		// Whether these have the buttons of the tab.
 		bool TabDetached();
@@ -300,6 +312,10 @@ namespace camera
 		bool IsPointerKey(int key);
 		// The one to hold for turning a camera, which can't be the one for the pointer.
 		bool IsTurnKey(int key);
+		// The guide for the first start.
+		bool ShowsGuide() const;
+		void StartGuide();
+		void EndGuide();
 		// At the bottom of the open menu.
 		void Tell(const std::string& text) { message = text; }
 		// The button under the pointer in the last frame, for looking into problems.
@@ -434,6 +450,35 @@ namespace camera
 		Piece OwnPiece(Canvas& canvas, int menu) const;
 		std::string UniqueName(const std::string& name, int except) const;
 
+		// In guide.cpp.
+		struct GuideButton
+		{
+			std::string text;
+			std::function<void()> run;
+			bool main = false; // What most players want.
+			Area area = {};
+		};
+		void UpdateGuide();
+		void GoInGuide(int step);
+		bool TriedInGuide(int step, const GuideFacts& now);
+		void ChooseKeyInGuide(bool pointer);
+		void ShowExample();
+		void RemoveExample();
+		void ChooseOwnButtons();
+		std::string MenuKey();
+		std::string HowToPress(MenuAction action);
+		std::string HowToOpen();
+		void GuideText(std::string& heading, std::string& text, std::vector<GuideButton>& choices);
+		void DrawGuide(Canvas& canvas, const Area* picture);
+		void PlaceGuide(const Canvas& canvas, int width, int height, const Area* picture);
+		bool ClickGuide();
+		void MoveGuide();
+		// What the player has to click now gets a frame.
+		bool GuideMarks(MenuAction action) const;
+		bool GuideMarksTab(MenuTab shown) const;
+		bool GuideMarksSetting(const std::string& name) const;
+		void DrawMark(Canvas& canvas, const Area& area);
+
 		// Everything on a page, with the rows that the menu has itself.
 		std::vector<Setting> PageSettings(MenuTab where, MenuPage from);
 		std::string SetPlace(int place, float value);
@@ -529,6 +574,8 @@ namespace camera
 		std::vector<int> DrawDemo(Canvas& canvas, const Setting& demo, const Area& area, const Color& name, const Color& columns);
 		// A click on one sorts the list.
 		void DrawHeadings(Canvas& canvas, const Area& area);
+		// Instead of the settings, while there's no camera.
+		void DrawFirstSteps(Canvas& canvas, const Area& area);
 		void DrawSettings(Canvas& canvas);
 		std::vector<MenuAction> ShownButtons() const;
 		std::vector<MenuAction> TabButtons(MenuTab where, MenuPage from) const;
@@ -569,6 +616,8 @@ namespace camera
 		// Finds the place of the controls, if they are next to the buttons of the tab.
 		void PutBeside(const Canvas& canvas, Area area);
 		void DrawDetached(Canvas& canvas);
+		// Nothing there is under the pointer if the guide is.
+		void UnderGuide(const std::function<void()>& draw);
 		void DrawPiece(Canvas& canvas, const Piece& piece);
 		// Away from the detached buttons and the camera's picture, as far as there's room.
 		void FindRoom(const Canvas& canvas, const Area* picture);
@@ -607,6 +656,21 @@ namespace camera
 		} resized;
 		int panel_others = 0, least_width = 0; // The height of everything but the lists, in the last frame.
 		std::vector<OwnMenu> own;
+		struct
+		{
+			int step = -2; // In the last frame.
+			int cameras = 0; // When the step started.
+			bool started = false; // Flying or recording, which also has to stop.
+			bool done = false;
+			double done_at = -1; // It's -1 if it was already like that.
+			bool pointer_chosen = false, chooses_pointer = false;
+			std::string example; // The name of the menu that the player maybe doesn't want.
+			bool held = false;
+			float x = -1, y = -1; // Where the player moved it.
+		} guide;
+		int cameras_for_guide = 0, guide_place = 7;
+		Area guide_area;
+		std::vector<GuideButton> guide_buttons;
 		int chosen_own = 0; // The one in the options.
 		std::vector<OwnRow> own_rows;
 		int own_start = 0; // Where these start on their page.
