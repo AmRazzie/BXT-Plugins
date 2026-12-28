@@ -1,10 +1,11 @@
-// The guide for the first start. It asks if the player wants it, and every step goes on when they tried something.
+// The guide for the first start. It asks if the player wants it, and every step tells what to do and if that worked.
 
 #include "actions.hpp"
 #include "layout.hpp"
 #include "style.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <utility>
 
@@ -18,7 +19,6 @@ namespace camera
 		// The numbers that the player sees are the ones of these steps.
 		enum Step { ENDED = -1, ASKS, KEYS, FIRST_CAMERA, FOLLOWS, FREECAM, VIDEO, DEMOS, OWN_MENU, READY };
 		constexpr int LAST_NUMBER = OWN_MENU;
-		constexpr double READING_SECONDS = 5; // Before the next step comes by itself.
 		constexpr const char* EXAMPLE = "My menu";
 		constexpr const char* FOLLOW_ROW = "Follow";
 		const std::vector<MenuAction> EXAMPLE_BUTTONS = { MenuAction::PLACE, MenuAction::FREECAM, MenuAction::SWITCH, MenuAction::RECORD };
@@ -73,7 +73,7 @@ namespace camera
 		actions.SetGuideStep(ENDED);
 		if (finished)
 			return;
-		const std::string text = "The options for the menu can start the guide again.";
+		const std::string text = "You can start the guide again with the button \"Start guide\" in the options.";
 		if (open)
 			message = text;
 		else
@@ -160,7 +160,6 @@ namespace camera
 		if (guide.step != step) {
 			guide.step = step;
 			guide.cameras = now.cameras;
-			// After going back to it, the player decides when it goes on.
 			guide.done = TriedInGuide(step, now);
 			if (step == OWN_MENU)
 				ShowExample();
@@ -175,12 +174,8 @@ namespace camera
 			guide.chooses_pointer = false;
 			guide.pointer_chosen = PointerKey() != 0;
 		}
-		if (!guide.done && TriedInGuide(step, now)) {
-			guide.done = true;
-			guide.done_at = actions.Time();
-		}
-		if (guide.done_at >= 0 && actions.Time() - guide.done_at >= READING_SECONDS && !Busy())
-			GoInGuide(step + 1);
+		// The player decides when it goes on, but then the button for that blinks.
+		guide.done = guide.done || TriedInGuide(step, now);
 	}
 
 	// A small menu that is already there, so that the player sees what it's about.
@@ -233,11 +228,18 @@ namespace camera
 
 	void Menu::DrawMark(Canvas& canvas, const Area& area)
 	{
-		constexpr int WIDTH = 2;
-		canvas.Fill({ area.x, area.y, area.width, WIDTH }, ACCENT);
-		canvas.Fill({ area.x, area.y + area.height - WIDTH, area.width, WIDTH }, ACCENT);
-		canvas.Fill({ area.x, area.y + WIDTH, WIDTH, area.height - 2 * WIDTH }, ACCENT);
-		canvas.Fill({ area.x + area.width - WIDTH, area.y + WIDTH, WIDTH, area.height - 2 * WIDTH }, ACCENT);
+		// The frame is outside, so that the text stays readable. It never disappears completely.
+		constexpr int WIDTH = 3;
+		constexpr double SECONDS = 1;
+		const auto light = static_cast<float>(0.5 + 0.5 * std::cos(actions.Time() / SECONDS * 2 * 3.14159265));
+		auto frame = ACCENT, inside = ACCENT;
+		frame.a = 0.35f + 0.65f * light;
+		inside.a = 0.35f * light;
+		canvas.Fill(area, inside);
+		canvas.Fill({ area.x - WIDTH, area.y - WIDTH, area.width + 2 * WIDTH, WIDTH }, frame);
+		canvas.Fill({ area.x - WIDTH, area.y + area.height, area.width + 2 * WIDTH, WIDTH }, frame);
+		canvas.Fill({ area.x - WIDTH, area.y, WIDTH, area.height }, frame);
+		canvas.Fill({ area.x + area.width, area.y, WIDTH, area.height }, frame);
 	}
 
 	// How to use a button from where the player is now.
@@ -297,7 +299,8 @@ namespace camera
 				break;
 			}
 			if (guide.done) {
-				text = "This is the whole menu. " + MenuKey() + " also closes it.";
+				text = "This is the whole menu, and " + MenuKey() + " closes it. Drag its top to move it, and drag its edges or corners to change its size. "
+					"The menus on your screen can do that too.";
 			} else if (Typing()) {
 				text = "Press the key that should open the menu.";
 			} else if (MenuKey().empty()) {
@@ -316,7 +319,8 @@ namespace camera
 			break;
 		case FOLLOWS:
 			heading = "Let it follow you";
-			text = guide.done ? "This camera follows you. With \"Follow style\" it stays at its place and watches you, or it moves behind you."
+			text = guide.done ? "This camera follows you. \"Follow style\" lets it stay and watch you, or move behind you. "
+					"The button \"" + ButtonText(MenuAction::SIMPLE) + "\" below the cameras switches between the most important settings and all of them."
 				: no_camera ? needs_camera()
 				: open ? "Click " + Quoted(FOLLOW_ROW) + " in the settings of the camera until it shows \"You\"."
 				: HowToOpen() + ". In the settings of the camera, click " + Quoted(FOLLOW_ROW) + " until it shows \"You\".";
@@ -450,8 +454,11 @@ namespace camera
 		if (!choices.empty())
 			y += row_height + 4;
 		x = area.x + GAP;
-		for (auto& button : moves)
+		for (auto& button : moves) {
 			x = draw(button, x);
+			if (button.main)
+				DrawMark(canvas, guide_buttons.back().area);
+		}
 		GuideButton skip{ "Skip guide", [this] { EndGuide(); } };
 		draw(skip, area.x + width - 3 * GAP - canvas.TextWidth(skip.text));
 	}

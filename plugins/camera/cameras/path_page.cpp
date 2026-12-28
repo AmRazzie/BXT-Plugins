@@ -23,7 +23,7 @@ namespace camera
 					return rows;
 				if (placed->follow.mode == Follow::Mode::BEHIND) {
 					add({ "This camera", nullptr, 0, 0, 1, { "Stop following" }, 0, [](int) { return RunCommand(FollowCommand, { "off" }); } },
-						"It moves behind something, so it can't move along a path.");
+						"It moves behind something, so it can't move along a campath.");
 					return rows;
 				}
 				using auto_switch::When;
@@ -34,8 +34,8 @@ namespace camera
 						"Fly the camera to a place and press \"New point\". In a demo, a point also keeps the time of the demo.");
 				const bool with_demo = path.demo && game->PlayingDemo();
 				if (!with_demo) {
-					add(Switch("It starts", cvars.path_start, "Only with \"Play path\"", "When it's selected"),
-						"When the camera starts to move along its path. The game starts it too when a level loads.");
+					add(Switch("It starts", cvars.path_start, "Only with \"Play campath\"", "When it's selected"),
+						"When the camera starts to move along its campath. The game starts it too when a level loads.");
 				}
 				const bool next = static_cast<When>(placed->settings.auto_when) == When::PATH;
 				std::vector<std::string> ends = { "Stays there", "Next camera comes" };
@@ -49,7 +49,7 @@ namespace camera
 					return std::string();
 				} }, with_demo ? "What happens at the last point." : "If the last point is where the first one is, it goes around without stopping there.");
 				if (!with_demo) {
-					add({ "Speed", cvars.path_speed, 0.1f, 5, 0.1f }, "For the whole path, with 1 as normal.");
+					add({ "Speed", cvars.path_speed, 0.1f, 5, 0.1f }, "For the whole campath, with 1 as normal.");
 					if (!path.demo)
 						add({ "New point after", cvars.path_seconds, 0.5f, 30, 0.5f }, "How many seconds a new point comes after the last one.");
 				}
@@ -76,9 +76,9 @@ namespace camera
 			std::vector<Row> Options() override
 			{
 				auto line = Switch("Line in the level", cvars.path_show, "Hidden", "Shown");
-				line.help = "Shows the path of the selected camera. The green point is the one that you added or went to last.";
+				line.help = "Shows the campath of the selected camera. The green point is the one that you added or went to last.";
 				auto picture = Switch("Lines in the picture", cvars.path_show_in_picture, "Hidden", "Shown");
-				picture.help = "The path and the cones of other cameras in the camera's picture. Videos that you record never have them.";
+				picture.help = "The campath and the cones of other cameras in the camera's picture. Videos that you record never have them.";
 				picture.show = Show::ALL;
 				return { line, picture };
 			}
@@ -104,7 +104,7 @@ namespace camera
 			{
 				const auto placed = Selected();
 				if (action == MenuAction::PATH_PLAY && placed && path::Moves(*placed))
-					return "Stop path";
+					return "Stop campath";
 				if (action == MenuAction::PATH_SET && placed && !placed->path.points.empty())
 					return "Move point " + std::to_string(placed->path.current + 1);
 				return "";

@@ -102,6 +102,7 @@ namespace camera
 		POINTER, // For its key, which the player holds in the game to click the detached buttons.
 		SEARCH,
 		SIMPLE, // Shows all settings, or only the simple ones.
+		GUIDE, // Starts the guide for the first start, or closes it.
 		SETTINGS, // Back to the main page.
 		// For cameras.
 		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, UNDO, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT,
@@ -477,6 +478,7 @@ namespace camera
 		bool GuideMarks(MenuAction action) const;
 		bool GuideMarksTab(MenuTab shown) const;
 		bool GuideMarksSetting(const std::string& name) const;
+		// It blinks.
 		void DrawMark(Canvas& canvas, const Area& area);
 
 		// Everything on a page, with the rows that the menu has itself.
@@ -662,7 +664,6 @@ namespace camera
 			int cameras = 0; // When the step started.
 			bool started = false; // Flying or recording, which also has to stop.
 			bool done = false;
-			double done_at = -1; // It's -1 if it was already like that.
 			bool pointer_chosen = false, chooses_pointer = false;
 			std::string example; // The name of the menu that the player maybe doesn't want.
 			bool held = false;

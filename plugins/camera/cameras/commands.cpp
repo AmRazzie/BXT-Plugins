@@ -258,7 +258,7 @@ namespace camera
 				const auto follow = FollowText(camera.follow);
 				text += (follow.empty() ? "" : ", " + follow) + (camera.locked ? ", locked" : "");
 				if (!camera.path.points.empty())
-					text += ", path with " + std::to_string(camera.path.points.size()) + (camera.path.points.size() > 1 ? " points" : " point");
+					text += ", campath with " + std::to_string(camera.path.points.size()) + (camera.path.points.size() > 1 ? " points" : " point");
 			}
 			Print(text);
 		}

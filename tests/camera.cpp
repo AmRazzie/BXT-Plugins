@@ -3203,7 +3203,7 @@ static void TestPath(const std::filesystem::path& file)
 	// It's saved with the camera. After selecting the camera, it starts by itself, and the next one can come at its end.
 	Command("bxt_camera_save_all");
 	Command("bxt_camera_path_clear");
-	CHECK(printed("has no path now"));
+	CHECK(printed("has no campath now"));
 	Command("bxt_camera_load_all");
 	Command("bxt_camera_path");
 	CHECK(printed("3. 3 seconds after point 2, at 2000 0 0, field of view 60"));
@@ -3242,7 +3242,7 @@ static void TestPath(const std::filesystem::path& file)
 	Command("bxt_camera_follow", { "player", "behind" });
 	fake.console.clear();
 	Command("bxt_camera_path_play");
-	CHECK(printed("can't move along a path"));
+	CHECK(printed("can't move along a campath"));
 	CHECK(draws() == 0);
 	RemoveCameras();
 	cvars["bxt_camera_cones"] = "2";
@@ -3260,7 +3260,7 @@ static void TestPath(const std::filesystem::path& file)
 	key('q'); // The last key before it would close it.
 	Command("bxt_camera_menu");
 	key(K_TAB);
-	CHECK(IsSelected("Path") && IsSelected("m") && drawn("None yet") && drawn("New point after"));
+	CHECK(IsSelected("Campath") && IsSelected("m") && drawn("None yet") && drawn("New point after"));
 	key(K_INS);
 	CHECK(drawn("Point 1 is here.") && drawn("Start"));
 	set("100");
@@ -3287,14 +3287,14 @@ static void TestPath(const std::filesystem::path& file)
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera_auto_when"] == "0" && cvars["bxt_camera_path_repeat"] == "1" && drawn("Starts again"));
 	key(K_RIGHTARROW);
-	CHECK(cvars["bxt_camera_path_repeat"] == "0" && drawn("Play path"));
+	CHECK(cvars["bxt_camera_path_repeat"] == "0" && drawn("Play campath"));
 	key('g');
-	CHECK(drawn("Stop path"));
+	CHECK(drawn("Stop campath"));
 	key('g');
 	key('z');
 	CHECK(drawn("Removed point 2.") && !drawn("Point 2"));
 	key('o');
-	GoToName(key, IsSelected, "Path", K_PGUP, K_PGDN);
+	GoToName(key, IsSelected, "Campath", K_PGUP, K_PGDN);
 	CHECK(drawn("Lines in the picture"));
 	key(K_DOWNARROW);
 	key(K_RIGHTARROW);
@@ -3305,7 +3305,7 @@ static void TestPath(const std::filesystem::path& file)
 	DrawFrame();
 	Command("bxt_camera_path_clear");
 	key(K_F1);
-	CHECK(IsSelected("Path") && IsSelected("m") && drawn("None yet"));
+	CHECK(IsSelected("Campath") && IsSelected("m") && drawn("None yet"));
 	Command("bxt_camera_path_menu");
 	fake.drawn.clear(); fake.selected.clear();
 	DrawFrame();
@@ -4017,7 +4017,7 @@ static void TestLists()
 	point(90, 20);
 	key(K_MOUSE1);
 	CHECK(menu.Tab() == MenuTab::PATH && !shows(0));
-	point(140, 20);
+	point(160, 20);
 	key(K_MOUSE1);
 	CHECK(menu.Tab() == MenuTab::DEMOS && shows(0) && shows(8) && !shows(9));
 
@@ -4117,7 +4117,7 @@ static void TestLists()
 	menu.Open();
 	key('o');
 	key(K_PGDN);
-	CHECK(has("Default settings") && !has("Keybinds work"));
+	CHECK(has("Default settings") && !has("When keybinds work"));
 	for (int i = 0; i < 10; ++i)
 		key(K_PGDN);
 	CHECK(has("Open the last tab") == false && has("- Keybinds\n    General\n") && has("    Saves\n") && has("Save over it"));
@@ -4157,7 +4157,7 @@ static void TestLists()
 	// Taking the key of a button that's also on another tab. The one that has the old key there gets the new one.
 	actions.keys = "play_folder=Y pointer=NONE scroll=ALT";
 	key('o');
-	row("Path", "Play path");
+	row("Campath", "Play campath");
 	key(K_ENTER);
 	key('v');
 	CHECK(actions.keys == "path_play=V play_folder=Y pointer=NONE record=G scroll=ALT" && !has("no key"));
@@ -4179,22 +4179,22 @@ static void TestLists()
 		key(K_MOUSE1);
 	};
 	click_name("- Keybinds");
-	CHECK(has("+ Keybinds\n") && !has("    General\n") && has("Play path"));
+	CHECK(has("+ Keybinds\n") && !has("    General\n") && has("Play campath"));
 	click_name("+ Keybinds");
-	CHECK(has("- Keybinds\n    General\n") && has("Play path"));
+	CHECK(has("- Keybinds\n    General\n") && has("Play campath"));
 	click_name("- Keybinds");
 	click_name("Default settings");
-	CHECK(!has("Play path") && has("+ Keybinds\n"));
+	CHECK(!has("Play campath") && has("+ Keybinds\n"));
 	click_name("+ Keybinds");
-	CHECK(has("Keybinds work") && canvas.selected.find("|    General|") != std::string::npos);
+	CHECK(has("When keybinds work") && canvas.selected.find("|    General|") != std::string::npos);
 	// The key that opens the tab.
-	row("General", "Open the tab Path");
+	row("General", "Open the tab Campath");
 	key(K_ENTER);
 	key(K_F1 + 8);
 	CHECK(has("F9 already opens the menu with the tab \"Demos\".") && actions.open_keys[1].empty());
 	key(K_ENTER);
 	key(K_F1 + 6);
-	CHECK(actions.open_keys[1] == "F7" && has("Open the tab Path"));
+	CHECK(actions.open_keys[1] == "F7" && has("Open the tab Campath"));
 	key(K_ENTER);
 	menu.KeyDown(K_ESCAPE, false);
 	actions.time += 1;
@@ -4206,7 +4206,7 @@ static void TestLists()
 	// It opens with the same page, and the button in the corner closes it.
 	menu.Open();
 	draw();
-	CHECK(menu.Tab() == MenuTab::OPTIONS && has("Keybinds work"));
+	CHECK(menu.Tab() == MenuTab::OPTIONS && has("When keybinds work"));
 	point(605, 20);
 	key(K_MOUSE1);
 	CHECK(!menu.IsOpen());
@@ -4380,7 +4380,7 @@ static void TestLists()
 	const auto tab_group = menu.Buttons();
 	CHECK(tab_group.y + tab_group.height == 1080 && find_text("Freecam").y + 16 < tab_group.y && on_screen());
 	// It snaps to that group.
-	drag("Path", 100, -300, -400);
+	drag("Campath", 100, -300, -400);
 	const auto moved_group = menu.Buttons();
 	CHECK(moved_group.x + moved_group.width < 1700 && actions.buttons != "1 1");
 	click_pin();
@@ -4596,7 +4596,7 @@ static void TestLists()
 	// A button on another tab.
 	key('i');
 	type("new po");
-	CHECK(has("New point\nPath\nINS\n") && !has("New camera\nCameras"));
+	CHECK(has("New point\nCampath\nINS\n") && !has("New camera\nCameras"));
 	key(K_BACKSPACE);
 	key(K_ENTER);
 	CHECK(menu.Tab() == MenuTab::PATH);
@@ -4606,9 +4606,9 @@ static void TestLists()
 		key(K_PGDN);
 	key('i');
 	type("g");
-	CHECK(before("Keybinds\n", "Play path\nOptions, Keybinds, Path\nG\n") && before("Play path\n", "Features\n") == has("Features\n"));
+	CHECK(before("Keybinds\n", "Play campath\nOptions, Keybinds, Campath\nG\n") && before("Play campath\n", "Features\n") == has("Features\n"));
 	key(K_ENTER);
-	CHECK(menu.Tab() == MenuTab::OPTIONS && has("Keybinds work") == false && has("Play path\nG\n"));
+	CHECK(menu.Tab() == MenuTab::OPTIONS && has("When keybinds work") == false && has("Play campath\nG\n"));
 	key(K_ENTER);
 	CHECK(has("Press a key"));
 	key(K_ESCAPE);
@@ -4844,7 +4844,7 @@ static void TestLists()
 	draw();
 	point(60, 48 + 24 + 5);
 	key(RIGHT);
-	CHECK(actions.selected == 1 && has("Rename") && has("Remove path"));
+	CHECK(actions.selected == 1 && has("Rename") && has("Remove campath"));
 	key('h');
 	CHECK(actions.ran == MenuAction::PICTURE && !has("Rename"));
 	// There's nothing for it on the title.
@@ -5020,6 +5020,14 @@ static void TestLists()
 		draw();
 		draw();
 	};
+	// It never goes on without the player.
+	const auto next = [&] {
+		const int step = actions.guide;
+		wait();
+		CHECK(actions.guide == step);
+		click_on("Next");
+		draw();
+	};
 	// A new key for the pointer is chosen in the options.
 	menu.Open();
 	menu.Point(true);
@@ -5027,7 +5035,7 @@ static void TestLists()
 	click_on("Choose another");
 	CHECK(menu.Tab() == MenuTab::OPTIONS && menu.ChoosingKey() && has("Press a key"));
 	key('y');
-	CHECK(actions.keys == "pointer=Y" && !menu.ChoosingKey() && has("This is the whole menu. F8"));
+	CHECK(actions.keys == "pointer=Y" && !menu.ChoosingKey() && has("This is the whole menu, and F8"));
 	menu.Close();
 	actions.keys.clear();
 	actions.guide = -1;
@@ -5043,8 +5051,8 @@ static void TestLists()
 	CHECK(actions.guide == 1);
 	menu.Open();
 	draw();
-	CHECK(actions.guide == 1 && has("also closes it"));
-	wait();
+	CHECK(actions.guide == 1 && has("This is the whole menu"));
+	next();
 	CHECK(actions.guide == 2 && has("Your first camera") && has("2 / 7") && has("Back"));
 	actions.open_keys[0] = old_open_keys[0];
 	actions.open_keys[2] = old_open_keys[1];
@@ -5062,11 +5070,11 @@ static void TestLists()
 	actions.facts.cameras = 1;
 	draw();
 	CHECK(actions.guide == 2 && has("Here is your new camera."));
-	wait();
+	next();
 	CHECK(actions.guide == 3 && has("Let it follow you"));
 	actions.facts.follows = true;
 	draw();
-	wait();
+	next();
 	CHECK(actions.guide == 4 && has("Fly around"));
 	// Going back to something that is done doesn't go on by itself.
 	click_on("Back");
@@ -5082,18 +5090,18 @@ static void TestLists()
 	actions.facts.flies = false;
 	draw();
 	CHECK(has("Your own view is back."));
-	wait();
+	next();
 	CHECK(actions.guide == 5 && has("Record a video"));
 	actions.facts.records = true;
 	draw();
 	actions.facts.records = false;
 	draw();
-	wait();
+	next();
 	CHECK(actions.guide == 6 && has("Watch your demos"));
 	menu.Open();
 	menu.ShowTab(MenuTab::DEMOS);
 	draw();
-	wait();
+	next();
 	// The example is only there until the player says no.
 	CHECK(actions.guide == 7 && has("A menu of your own") && ReadOwnMenus(actions.own).size() == 1 && !has("Next\n"));
 	click_on("Back");
@@ -5448,8 +5456,8 @@ static void TestMenu()
 		GoToName(draw_key, IsSelected, "    " + page, K_PGUP, K_PGDN);
 		GoToName(draw_key, IsSelected, name);
 	};
-	row("General", "Keybinds work");
-	CHECK(drawn("Open the tab Cameras") && drawn("Only in the menu"));
+	row("General", "When keybinds work");
+	CHECK(drawn("Open the tab Cameras") && drawn("When you see their menu"));
 	// Every default setting tells what it is for.
 	row("Following", "Distance");
 	CHECK(drawn("Only new cameras start with this."));
@@ -5477,10 +5485,10 @@ static void TestMenu()
 	draw();
 	CHECK(drawn("Added the camera"));
 	key('o');
-	row("General", "All menu keybinds");
+	row("General", "Reset keybinds");
 	key(K_ENTER);
 	draw();
-	CHECK(cvars["bxt_camera_menu_keys"].empty() && drawn("The buttons have their normal keybinds again."));
+	CHECK(cvars["bxt_camera_menu_keys"].empty() && drawn("All buttons have their default keybinds again."));
 	UseWholeMenu();
 	// The key for the next tab works on all tabs, and can't be used by another button there.
 	row("Every tab", "Next tab");
@@ -5490,7 +5498,7 @@ static void TestMenu()
 	key('b');
 	key('b');
 	draw();
-	CHECK(IsSelected("Path"));
+	CHECK(IsSelected("Campath"));
 	key('b');
 	draw();
 	CHECK(IsSelected("Demos"));
@@ -6056,7 +6064,7 @@ static void TestUndo()
 	CHECK(Difference(start, with([](SavedCamera& c) { c.values[5] = 60; })) == "changing the field of view of the camera \"one\"");
 	CHECK(Difference(start, with([](SavedCamera& c) { c.settings["distance"] = 200; })) == "changing the settings of the camera \"one\"");
 	CHECK(Difference(start, with([](SavedCamera& c) { c.settings["locked"] = 1; })) == "locking the camera \"one\"");
-	CHECK(Difference(start, with([](SavedCamera& c) { c.path = Path(); c.path->points.push_back({}); })) == "changing the path of the camera \"one\"");
+	CHECK(Difference(start, with([](SavedCamera& c) { c.path = Path(); c.path->points.push_back({}); })) == "changing the campath of the camera \"one\"");
 	CHECK(Difference(start, with([](SavedCamera& c) { c.follow = Follow(); c.follow->mode = Follow::Mode::LOOK; })) == "changing what the camera \"one\" follows");
 
 	GoToMap("undo1");
@@ -7140,12 +7148,12 @@ static void TestKinds(const std::filesystem::path& file)
 	CHECK(drawn("Search") && IsSelected("Cameras"));
 	key('o');
 	GoToName(key, selected, "    General", K_PGUP, K_PGDN);
-	GoToName(key, selected, "Keybinds work");
+	GoToName(key, selected, "When keybinds work");
 	key(K_ENTER);
-	CHECK(cvars["bxt_camera_game_keys"] == "1" && drawn("In the menu and the game"));
+	CHECK(cvars["bxt_camera_game_keys"] == "1" && drawn("Always"));
 	key('o');
 	key(K_ESCAPE);
-	CHECK(!drawn("Keybinds work"));
+	CHECK(!drawn("When keybinds work"));
 	fake.console.clear();
 	key('f');
 	CHECK(game_key == 0 && Printed("You fly a temporary camera.") && drawn("Freecam"));
@@ -7596,7 +7604,7 @@ static void TestKinds(const std::filesystem::path& file)
 	cvars["bxt_camera_buttons_position"] = "0.5 1";
 	Command("bxt_camera_path_menu");
 	key('y');
-	CHECK(!drawn("Search") && IsSelected("Path") && drawn("New point"));
+	CHECK(!drawn("Search") && IsSelected("Campath") && drawn("New point"));
 	Command("bxt_camera_menu");
 	key('y');
 	CHECK(!drawn("Search") && IsSelected("Cameras"));

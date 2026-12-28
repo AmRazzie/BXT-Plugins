@@ -54,7 +54,6 @@ namespace camera
 		std::string ResetPositions();
 		std::string EditOrder();
 		std::string ResetSize(bool reset);
-		std::string StartGuide();
 		void Tell(const std::string& text);
 
 		const char* const DEMO_UNUSED[] = { "+forward", "+back", "+moveleft", "+moveright", "+left", "+right", "+jump", "+duck", "+speed",
@@ -622,9 +621,6 @@ namespace camera
 				std::vector<Row> page;
 				AddPart(page, "Look", { simple, position, size, speed, menu });
 				AddPart(page, "Pinned buttons", rows);
-				Row guide{ "Guide for the first start", nullptr, 0, 0, 1, { "Start it" }, 0, [](int) { return StartGuide(); } };
-				guide.help = "Shows you the most important things again, while you try them.";
-				AddPart(page, "Guide", { guide });
 				return page;
 			}
 		};
@@ -647,12 +643,6 @@ namespace camera
 		std::string EditOrder()
 		{
 			return menu.EditOrder();
-		}
-
-		std::string StartGuide()
-		{
-			menu.StartGuide();
-			return "";
 		}
 
 		// For the whole menu, and not for what is pinned.
@@ -1122,7 +1112,7 @@ namespace camera
 				opened_with = 0;
 			} else if (!menu_actions.Enabled(action)) {
 				text = action == MenuAction::UNDO ? "There's nothing to undo." : Selected() && (action == MenuAction::NEXT || action == MenuAction::PREVIOUS) ? "There's only one camera on this map."
-					: Selected() && action == MenuAction::TURN ? "Only a camera that moves behind something can be turned like that." : Selected() ? "The path of this camera needs more points for that." : "There's no camera on this map.";
+					: Selected() && action == MenuAction::TURN ? "Only a camera that moves behind something can be turned like that." : Selected() ? "The campath of this camera needs more points for that." : "There's no camera on this map.";
 			} else {
 				text = action == MenuAction::CONTROL ? RunCommand(ControlCommand)
 					: action == MenuAction::FREECAM ? RunCommand(freecam::Command) : menu_actions.Run(action);

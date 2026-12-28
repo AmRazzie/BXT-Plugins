@@ -25,12 +25,12 @@ namespace camera
 	namespace
 	{
 		// The tab for options, in the same order as the pages.
-		const char* const OPTION_PAGES[] = { "Default settings", "Cameras", "Path", "Demos", "Menu", "Keybinds" };
+		const char* const OPTION_PAGES[] = { "Default settings", "Cameras", "Campath", "Demos", "Menu", "Keybinds" };
 		constexpr int OPTION_PAGE_COUNT = static_cast<int>(std::size(OPTION_PAGES));
 
 		const char* TabName(MenuTab tab)
 		{
-			static const char* const NAMES[TAB_COUNT + 1] = { "Cameras", "Path", "Demos", "Saves", "Options", "from the last time" };
+			static const char* const NAMES[TAB_COUNT + 1] = { "Cameras", "Campath", "Demos", "Saves", "Options", "from the last time" };
 			return NAMES[static_cast<int>(tab)];
 		}
 
@@ -1008,7 +1008,9 @@ namespace camera
 			settings.push_back(row);
 			key_rows.push_back(what);
 		};
-		add("Keybinds work", actions.KeysInGame() ? "In the menu and the game" : "Only in the menu", { KeyRow::IN_GAME, tab, 0 });
+		add("When keybinds work", actions.KeysInGame() ? "Always" : "When you see their menu", { KeyRow::IN_GAME, tab, 0 });
+		settings.back().help = "For the keybinds of buttons, such as F for Freecam. They work while the button's menu is on your screen, or always, also without any menu."
+			+ (PointerKey() ? " You hold " + KeyName(PointerKey()) + " for them in both cases." : std::string());
 		for (const auto opened : { MenuTab::CAMERAS, MenuTab::PATH, MenuTab::DEMOS, MenuTab::SAVES, MenuTab::OPTIONS })
 			add(std::string("Open the tab ") + TabName(opened), OpenKeyName(opened), { KeyRow::OPEN, opened, 0 });
 		add("Open the last tab", OpenKeyName(LAST_TAB), { KeyRow::OPEN, LAST_TAB, 0 });
@@ -1033,7 +1035,8 @@ namespace camera
 		for (const auto where : { MenuTab::CAMERAS, MenuTab::PATH, MenuTab::DEMOS, MenuTab::SAVES })
 			add_actions(TabName(where), where, TAB_ACTIONS[static_cast<int>(where)]);
 		part = "General";
-		add("All menu keybinds", "Back to normal", { KeyRow::RESET, tab, 0 });
+		add("Reset keybinds", "Reset to defaults", { KeyRow::RESET, tab, 0 });
+		settings.back().help = "Every button gets its default keybind again. The keybinds that open the menu stay as they are.";
 	}
 
 	// Commands can also change everything while the menu is open.
@@ -1171,6 +1174,7 @@ namespace camera
 		case MenuAction::DETACH_DEMOS:
 		case MenuAction::POINTER:
 		case MenuAction::SEARCH:
+		case MenuAction::GUIDE:
 		case MenuAction::HIDE_OWN:
 		case MenuAction::ADD_TO_OWN:
 			return true;
@@ -1257,6 +1261,9 @@ namespace camera
 			break;
 		case MenuAction::SETTINGS:
 			ShowPage(MenuPage::MAIN);
+			break;
+		case MenuAction::GUIDE:
+			actions.GuideStep() > 0 ? EndGuide() : StartGuide();
 			break;
 		case MenuAction::PLAY:
 			Step(setting, 1);
@@ -1361,14 +1368,14 @@ namespace camera
 		const auto key_row = page == MenuPage::KEYS ? key_rows[place].what : KeyRow::ACTION;
 		if (key_row == KeyRow::IN_GAME) {
 			actions.SetKeysInGame(!actions.KeysInGame());
-			message = actions.KeysInGame() ? "The keybinds also work while the menu is closed now. Keys for moving and shooting stay as they are."
-				: "The keybinds only work in the menu now, and do what they did before in the game.";
+			message = actions.KeysInGame() ? "The keybinds always work now, also without any menu on your screen. Keys for moving and shooting stay as they are."
+				: "The keybinds only work while you see their menu now. Otherwise the keys do what they did before in the game.";
 			Refresh();
 			return;
 		}
 		if (key_row == KeyRow::RESET) {
 			actions.SetKeys("");
-			message = "The buttons have their normal keybinds again.";
+			message = "All buttons have their default keybinds again.";
 			Refresh();
 			return;
 		}
@@ -2492,6 +2499,8 @@ namespace camera
 			return action == MenuAction::RENAME_DEMO ? "Rename" : "Delete";
 		if (action == MenuAction::HIDE_OWN)
 			return "Unpin";
+		if (action == MenuAction::GUIDE)
+			return actions.GuideStep() > 0 ? "Close guide" : "Start guide";
 		if (action == MenuAction::SIMPLE)
 			return actions.Simple() ? "All settings" : "Simple settings";
 		if (action == MenuAction::ADD_TO_OWN)
@@ -2747,7 +2756,8 @@ namespace camera
 		const int tools_width = row_height, tabs_width = controls ? 0 : TabsWidth(canvas);
 		const auto resize = [&](int new_columns) {
 			piece.columns = new_columns;
-			const int least = std::max(tools_width, tabs_width) + 2 * GAP;
+			// Both tabs and the pin fit next to each other.
+			const int least = tabs_width + (tabs_width ? GAP : 0) + tools_width + 2 * GAP;
 			piece.area.width = std::min(std::max(new_columns * button - 4 + 2 * GAP, least), room);
 			const bool one_row = tabs_width + tools_width + GAP <= piece.area.width - 2 * GAP;
 			const int header = one_row ? 1 : 2, button_rows = (count + new_columns - 1) / new_columns;
@@ -3196,15 +3206,19 @@ namespace camera
 		if (tab != MenuTab::DEMOS && !shows_results) {
 			const int list_width = inside * 3 / 10;
 			const int all_rows = list.height / row_height;
-			// The last row is for the button.
-			const bool has_button = has_more && all_rows > 2;
-			name_list.rows = all_rows - has_button;
+			// The last rows are for these buttons.
+			std::vector<MenuAction> below;
+			if (has_more)
+				below.push_back(MenuAction::SIMPLE);
+			if (tab == MenuTab::OPTIONS)
+				below.push_back(MenuAction::GUIDE);
+			if (all_rows <= static_cast<int>(below.size()) + 1)
+				below.clear();
+			name_list.rows = all_rows - static_cast<int>(below.size());
 			name_list.area = { left, list.y, list_width, name_list.rows * row_height };
 			DrawNames(canvas);
-			if (has_button) {
-				const Area place{ left, list.y + name_list.rows * row_height + 2, list_width, row_height - 2 };
-				DrawButton(canvas, MenuAction::SIMPLE, place, small_buttons);
-			}
+			for (size_t i = 0; i < below.size(); ++i)
+				DrawButton(canvas, below[i], { left, list.y + (name_list.rows + static_cast<int>(i)) * row_height + 2, list_width, row_height - 2 }, small_buttons);
 			list.x += list_width + GAP;
 			list.width -= list_width + GAP;
 		} else {

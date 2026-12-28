@@ -25,8 +25,8 @@ namespace camera
 		case MenuAction::REMOVE:
 			return kinds ? "Removes the selected preset, if it's one of yours." : "Removes the selected camera from this map.";
 		case MenuAction::LOCK: return "A locked camera can't be moved or removed until you unlock it.";
-		case MenuAction::UNDO: return "Takes back your last change to the cameras and their paths. You can go back many steps.";
-		case MenuAction::SAVE_NEW: return "Saves all cameras with their settings and paths under a new name.";
+		case MenuAction::UNDO: return "Takes back your last change to the cameras and their campaths. You can go back many steps.";
+		case MenuAction::SAVE_NEW: return "Saves all cameras with their settings and campaths under a new name.";
 		case MenuAction::LOAD_SAVE: return "Replaces the cameras with the ones of a save. The tab for saves has the list.";
 		case MenuAction::SAVE_OVER: return "Replaces the selected save with the cameras that are here now.";
 		case MenuAction::RENAME_SAVE: return "Gives the selected save another name.";
@@ -34,11 +34,11 @@ namespace camera
 		case MenuAction::SAVES_FOLDER: return "Opens the folder with the selected save in Windows.";
 		case MenuAction::DEFAULTS: return "Gives this camera the default settings for following. They are in the options.";
 		case MenuAction::MAKE_DEFAULT: return "The settings for following of this camera become the default settings for new cameras.";
-		case MenuAction::PATH_ADD: return "Adds a point to the path, where the camera is, or the freecam while you fly it.";
+		case MenuAction::PATH_ADD: return "Adds a point to the campath, where the camera is, or the freecam while you fly it.";
 		case MenuAction::PATH_SET: return "Moves the selected point to where the camera is, or the freecam while you fly it.";
-		case MenuAction::PATH_REMOVE: return "Removes the selected point from the path.";
-		case MenuAction::PATH_PLAY: return "The camera moves along its path. Use it again to stop.";
-		case MenuAction::PATH_CLEAR: return "Removes all points of the path.";
+		case MenuAction::PATH_REMOVE: return "Removes the selected point from the campath.";
+		case MenuAction::PATH_PLAY: return "The camera moves along its campath. Use it again to stop.";
+		case MenuAction::PATH_CLEAR: return "Removes all points of the campath.";
 		case MenuAction::PLAY: return "Plays the selected demo, or opens the selected folder.";
 		case MenuAction::PLAY_FOLDER: return "Plays all demos of the selected folder in a row. With a demo, it starts there. Use it again to stop.";
 		case MenuAction::PREVIOUS_DEMO: return "Plays the previous demo of the folder that plays.";
@@ -51,6 +51,7 @@ namespace camera
 		case MenuAction::DEMO_FASTER: return "Plays the demo faster. Sounds keep their normal speed.";
 		case MenuAction::OPEN_FOLDER: return "Opens the folder of the game in Windows, so that you can add demos. New ones are in the list when you come back.";
 		case MenuAction::RECORD_DEMO: return "Records what you play to a demo. Use it again to stop.";
+		case MenuAction::GUIDE: return "Shows you the most important things again, while you try them.";
 		case MenuAction::SIMPLE: return "Changes between the settings that most people need and all of them.";
 		case MenuAction::DETACH: return "Pins these buttons on your screen, so that they stay there while the menu is closed. Click it again to put them back.";
 		case MenuAction::DETACH_CONTROLS: return "Pins the buttons that every tab has on your screen. Click it again to put them back.";

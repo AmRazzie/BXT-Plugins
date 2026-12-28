@@ -27,6 +27,7 @@ namespace camera
 		{ MenuAction::TAB, "Next tab", "tab", K_TAB },
 		{ MenuAction::SEARCH, "Search", "search", 'i' },
 		{ MenuAction::SIMPLE, "Simple or all settings", "simple", 0 },
+		{ MenuAction::GUIDE, "Start guide", "guide", 0 },
 		{ MenuAction::DETACH, "Pin buttons", "detach", 0 },
 		{ MenuAction::DETACH_CONTROLS, "Pin controls", "detach_controls", 0 },
 		{ MenuAction::DETACH_DEMOS, "Pin demo menu", "detach_demos", 0 },
@@ -59,8 +60,8 @@ namespace camera
 			{ MenuAction::PATH_ADD, "New point", "path_add", K_INS },
 			{ MenuAction::PATH_SET, "Move point", "path_set", K_HOME },
 			{ MenuAction::PATH_REMOVE, "Remove point", "path_remove", 'z' },
-			{ MenuAction::PATH_PLAY, "Play path", "path_play", 'g' },
-			{ MenuAction::PATH_CLEAR, "Remove path", "path_clear", 0 },
+			{ MenuAction::PATH_PLAY, "Play campath", "path_play", 'g' },
+			{ MenuAction::PATH_CLEAR, "Remove campath", "path_clear", 0 },
 			{ MenuAction::UNDO, "Undo", "undo", K_BACKSPACE },
 			{ MenuAction::SAVE_NEW, "Save as new", "save", 's' },
 		},
@@ -212,7 +213,7 @@ namespace camera
 	{
 		// The first ones need a list, and the others are only keys.
 		const std::vector<MenuAction> without = { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::SETTINGS, MenuAction::SCROLL, MenuAction::HOLD_TURN, MenuAction::TAB,
-			MenuAction::POINTER, MenuAction::CLOSE, MenuAction::RENAME_SAVE, MenuAction::DELETE_SAVE };
+			MenuAction::POINTER, MenuAction::CLOSE, MenuAction::RENAME_SAVE, MenuAction::DELETE_SAVE, MenuAction::GUIDE };
 		std::vector<MenuAction> some;
 		for (const auto& all : { COMMON_ACTIONS, TAB_ACTIONS[0], TAB_ACTIONS[1], TAB_ACTIONS[2], TAB_ACTIONS[3] })
 			for (const auto& info : all)

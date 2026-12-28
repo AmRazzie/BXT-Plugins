@@ -139,7 +139,7 @@ namespace camera
 				paths += camera.path.has_value();
 				maps.insert(camera.map);
 			}
-			return count(save.cameras.size(), "camera") + (paths ? ", " + count(paths, "path") : "")
+			return count(save.cameras.size(), "camera") + (paths ? ", " + count(paths, "campath") : "")
 				+ (maps.size() > 1 ? ", " + count(maps.size(), "map") : "");
 		}
 
@@ -182,7 +182,7 @@ namespace camera
 					return std::string(ok ? "" : "The file couldn't be changed.");
 				} }, save->Automatic() ? "Yes means that you have changes that aren't in a save of yours. Then they are back the next time."
 					: "Yes means it's there as soon as its map or demo starts. Only one save for each of these does that."));
-				info("Has", Counts(*save), "Cameras are saved with all of their settings and with their paths.");
+				info("Has", Counts(*save), "Cameras are saved with all of their settings and with their campaths.");
 				info("Saved", TimeOf(*save), "When you saved it the last time.");
 				if (save->Automatic())
 					info("Changed from", save->from.empty() ? "No save" : save->from, "Your changes are kept here. Your own saves only change with \"Save over it\".");

@@ -58,7 +58,7 @@ namespace camera
 
 		// In the same order as auto_switch::When.
 		const std::vector<std::string> NEXT_COMES = {
-			"Never", "After some seconds", "After it first sees you", "When it doesn't see you", "At the end of its path"
+			"Never", "After some seconds", "After it first sees you", "When it doesn't see you", "At the end of its campath"
 		};
 
 		Row StopRow(const char* name, bxt_cvar* cvar)
@@ -340,7 +340,7 @@ namespace camera
 					"The time starts when this camera gets selected.",
 					"The time starts when you first come into its view.",
 					"Changes when you leave its view, to the nearest camera that sees you.",
-					"The tab \"Path\" is for making its path. Without one, this camera stays.",
+					"The tab \"Campath\" is for making its campath. Without one, this camera stays.",
 				};
 				const std::string text = HELP[static_cast<int>(camera.settings.auto_when)];
 				if (static_cast<When>(camera.settings.auto_when) == When::NEVER)

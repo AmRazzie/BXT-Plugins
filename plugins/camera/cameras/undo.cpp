@@ -68,7 +68,7 @@ namespace camera
 			if (ModeOf(before) != ModeOf(after) || (before.follow && after.follow && ModeOf(after) != Follow::Mode::OFF && before.follow->entity != after.follow->entity))
 				return "changing what " + name + " follows";
 			if (!SamePath(before, after))
-				return "changing the path of " + name;
+				return "changing the campath of " + name;
 			const auto locked = [](const SavedCamera& camera) { return camera.settings.count("locked") != 0; };
 			if (locked(before) != locked(after))
 				return (locked(after) ? "locking " : "unlocking ") + name;
