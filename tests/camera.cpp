@@ -3070,6 +3070,21 @@ static void TestPath(const std::filesystem::path& file)
 	CHECK(cone[0] == 1000 && std::abs(std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z) - 64) < 0.01f
 		&& std::abs(side.y / side.x) > 0.57f && std::abs(side.y / side.x) < 0.58f
 		&& std::abs(std::abs(side.z / side.y) - 0.75f) < 0.001f);
+	// Until the walls, and with the line from the middle. This level has none, so they end far away.
+	cvars["bxt_camera_ray"] = "1";
+	CHECK(draws() == 1 && fake.lines[0].size() == (22 + 3) * 6);
+	const auto& ray = fake.lines[0];
+	CHECK(ray[22 * 6] == 1000 && std::hypot(ray[22 * 6 + 3] - 1000, ray[22 * 6 + 4] - ray[22 * 6 + 1]) > 10000);
+	cvars["bxt_camera_ray"] = "0";
+	cvars["bxt_camera_cones_long"] = "1";
+	CHECK(draws() == 1 && fake.lines[0].size() == (22 + 4 + 4 * 24) * 6);
+	const auto& view_lines = fake.lines[0];
+	const float* const edge = &view_lines[22 * 6];
+	CHECK(edge[0] == 1000 && std::abs(edge[4] - edge[1]) / std::abs(edge[3] - edge[0]) > 0.57f
+		&& std::abs(edge[4] - edge[1]) / std::abs(edge[3] - edge[0]) < 0.58f);
+	// The outline is closed.
+	CHECK(std::equal(edge + 3, edge + 6, view_lines.end() - 3));
+	cvars["bxt_camera_cones_long"] = "0";
 	Command("bxt_camera_add", { "other" });
 	DrawFrame();
 	CHECK(draws() == 1 && fake.lines[0].size() == 22 * 6);
@@ -3617,6 +3632,10 @@ static void TestLists()
 		Timeline DemoTimeline() override { return timeline; }
 		double moved = -1;
 		std::string MoveDemo(double position) override { moved = position; return ""; }
+		std::vector<float> DemoSpeeds() override { return { 0.5f, 1, 2 }; }
+		float DemoSpeed() override { return speed; }
+		void SetDemoSpeed(float new_speed) override { speed = new_speed; }
+		float speed = 1;
 		std::string Rename(const std::string&) override { return ""; }
 		size_t LongestName() override { return 32; }
 		std::string SaveKind(const std::string&) override { return ""; }
@@ -4152,6 +4171,15 @@ static void TestLists()
 	CHECK(symbol(30, symbols + 32) == MenuAction::DEMO_SLOWER && symbol(70, symbols + 32) == MenuAction::DEMO_SPEED && symbol(110, symbols + 32) == MenuAction::DEMO_FASTER);
 	CHECK(symbol(148, symbols + 32) == MenuAction::PLAY_FOLDER && symbol(188, symbols + 32) == MenuAction::OPEN_FOLDER
 		&& symbol(228, symbols + 32) == MenuAction::RECORD_DEMO);
+	// The right mouse button on the ones for the speed has a list with all of them.
+	for (const int x : { 30, 70, 110 }) {
+		over_small(x, symbols + 32);
+		key(K_MOUSE1 + 1);
+		CHECK(has("Demo speed") && has("0.5x") && has("1x (normal)") && has("2x"));
+		point(canvas.places["2x"].x + 5.0f, canvas.places["2x"].y + 5.0f);
+		key(K_MOUSE1);
+		CHECK(std::exchange(actions.speed, 1.0f) == 2 && !has("Demo speed"));
+	}
 	// Without a demo, the one in the middle plays the selected one.
 	actions.disabled = { MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK };
 	draw();

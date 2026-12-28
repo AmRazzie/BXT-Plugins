@@ -206,6 +206,8 @@ namespace camera
 				&& cvar(cvars.path_speed, "bxt_camera_path_speed", "1")
 				&& cvar(cvars.path_seconds, "bxt_camera_path_seconds", "3")
 				&& cvar(cvars.cones, "bxt_camera_cones", "2")
+				&& cvar(cvars.cones_long, "bxt_camera_cones_long", "0")
+				&& cvar(cvars.ray, "bxt_camera_ray", "0")
 				&& cvar(cvars.path_show, "bxt_camera_path_show", "1")
 				&& cvar(cvars.path_show_in_picture, "bxt_camera_path_show_in_picture", "0")
 				&& cvar(cvars.follow_distance, "bxt_camera_follow_distance", "150")

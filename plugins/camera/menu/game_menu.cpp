@@ -202,6 +202,10 @@ namespace camera
 				return RunCommand(demo::GotoCommand, { std::to_string(position).c_str() });
 			}
 
+			std::vector<float> DemoSpeeds() override { return demo::Speeds(); }
+			float DemoSpeed() override { return demo::Speed(); }
+			void SetDemoSpeed(float speed) override { SetNumber(cvars.demo_speed, speed); }
+
 			std::string Rename(const std::string& name) override
 			{
 				const auto text = RunCommand(RenameCommand, { name.c_str() });

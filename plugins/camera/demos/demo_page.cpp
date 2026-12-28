@@ -211,8 +211,16 @@ namespace camera
 				switch (action) {
 				case MenuAction::RECORD_DEMO: return RunCommand(demo::RecordCommand);
 				case MenuAction::OPEN_FOLDER: {
+					// Windows needs a moment, and every further click would open another one.
+					constexpr double OPENING_SECONDS = 3;
+					static double opened = -100;
+					if (Now() - opened < OPENING_SECONDS)
+						return "The folder is already opening.";
+					opened = Now();
 					const auto folder = demo::GameFolder();
 					const auto problem = OpenFolder(folder);
+					if (!problem.empty())
+						opened = -100;
 					return problem.empty() ? "Opened the folder \"" + folder.u8string() + "\"." : problem;
 				}
 				// One click too many when it starts shouldn't stop it.

@@ -85,6 +85,11 @@ namespace camera
 			return;
 		chosen_own = menu;
 		std::vector<Choice> choices;
+		if (button == MenuAction::DEMO_SLOWER || button == MenuAction::DEMO_SPEED || button == MenuAction::DEMO_FASTER)
+			choices.push_back({ "Choose the speed", [=] {
+				DropForSpeed();
+				return std::string();
+			} });
 		if (button != MenuAction::NONE)
 			choices.push_back({ "Remove " + Quoted(ActionText(button)), [=] { return RemoveOwnButton(menu, button); } });
 		choices.push_back({ "Add a button", [=] {

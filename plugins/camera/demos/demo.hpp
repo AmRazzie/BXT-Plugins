@@ -28,6 +28,7 @@ namespace camera
 		float Seconds(); // How far to go back or forward.
 		constexpr float LEAST_SPEED = 0.1f, MOST_SPEED = 8;
 		float Speed(); // How fast demos play, with 1 as normal.
+		const std::vector<float>& Speeds(); // What the buttons and their dropdown menu have.
 		// In every new level.
 		void NewLevel();
 

@@ -41,7 +41,7 @@ namespace camera
 		case MenuAction::DEMO_BACK: return "Goes back in the demo. The options have the number of seconds.";
 		case MenuAction::DEMO_FORWARD: return "Goes forward in the demo. The options have the number of seconds.";
 		case MenuAction::DEMO_SLOWER: return "Plays the demo slower. Sounds keep their normal speed.";
-		case MenuAction::DEMO_SPEED: return "How fast the demo plays. Click it for the normal speed.";
+		case MenuAction::DEMO_SPEED: return "How fast the demo plays. Click it for the normal speed, or right click to choose one.";
 		case MenuAction::DEMO_FASTER: return "Plays the demo faster. Sounds keep their normal speed.";
 		case MenuAction::OPEN_FOLDER: return "Opens the folder of the game in Windows, so that you can add demos. New ones are in the list when you come back.";
 		case MenuAction::RECORD_DEMO: return "Records what you play to a demo. Use it again to stop.";

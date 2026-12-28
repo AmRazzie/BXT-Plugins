@@ -143,8 +143,14 @@ namespace camera
 					return std::string();
 				} };
 				cones.help = "Shows where your cameras are and what they see. The selected one is orange. Videos that you record never have this.";
+				auto cones_long = Switch("Cones end", cvars.cones_long, "After a short way", "At the walls");
+				cones_long.help = "At the walls, the lines go around the whole area that a camera sees. Doors and other moving things don't stop them.";
+				auto ray = Switch("Line from the middle", cvars.ray, "Hidden", "Shown");
+				ray.help = "A line from the middle of each shown camera to the wall that it points at, with a small cross at its end.";
 				AddPart(rows, "View and control", {
 					cones,
+					cones_long,
+					ray,
 					Switch("Show yourself", cvars.player),
 					Switch("Crosshair", cvars.crosshair, "In the middle", "Where you aim"),
 					{ "Flying speed", cvars.speed, MIN_SPEED, 10, 0.1f },

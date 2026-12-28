@@ -4,10 +4,27 @@
 #include "style.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <sstream>
 #include <utility>
 
 namespace camera
 {
+	namespace
+	{
+		std::string SpeedText(float speed)
+		{
+			std::ostringstream text;
+			text << speed;
+			return text.str();
+		}
+
+		bool IsSpeed(MenuAction action)
+		{
+			return action == MenuAction::DEMO_SLOWER || action == MenuAction::DEMO_SPEED || action == MenuAction::DEMO_FASTER;
+		}
+	}
+
 	void Menu::OpenDrop(const std::string& title, std::vector<Choice> choices)
 	{
 		drop = {};
@@ -70,12 +87,37 @@ namespace camera
 		OpenDrop(start == std::string::npos ? "" : demo->name.substr(start), Choices(some, pinned));
 	}
 
+	void Menu::DropForSpeed()
+	{
+		constexpr float SAME = 0.001f;
+		std::vector<Choice> choices;
+		for (const float speed : actions.DemoSpeeds()) {
+			Choice choice;
+			choice.text = SpeedText(speed) + "x" + (speed == 1 ? " (normal)" : "");
+			choice.run = [this, speed] {
+				actions.SetDemoSpeed(speed);
+				return std::string();
+			};
+			choice.chosen = std::abs(speed - actions.DemoSpeed()) < SAME;
+			choices.push_back(std::move(choice));
+		}
+		OpenDrop("Demo speed", std::move(choices));
+	}
+
 	bool Menu::RightClick()
 	{
 		if (!Active() || Typing() || ordering || dragged >= 0 || moving || moving_buttons || seeking || scrolled || resized.edges)
 			return false;
 		const bool closed = !std::exchange(drop, {}).choices.empty();
-		if (const auto piece = PointedPiece())
+		const auto piece = PointedPiece();
+		// The player's own menus have more than that for their buttons.
+		if (!piece || piece->what != Piece::OWN)
+			for (const auto& button : piece ? detached_buttons : buttons)
+				if (IsSpeed(button.action) && button.own < 0 && button.area.Has(mouse_x, mouse_y)) {
+					DropForSpeed();
+					return true;
+				}
+		if (piece)
 			return RightClickPiece(Piece(*piece)) || closed;
 		return (open && RightClickRow()) || closed;
 	}
@@ -213,7 +255,7 @@ namespace camera
 			if (asks || (hover && choice.enabled))
 				canvas.Fill(place, asks ? SELECTED : HOVER);
 			const int room = column - 2 * GAP - (keys[i].empty() ? 0 : canvas.TextWidth(keys[i]) + GAP);
-			canvas.Text(place.x + GAP, place.y + 4, asks ? "Click again" : Fit(canvas, choice.text, room), !choice.enabled ? DISABLED : asks ? ACCENT : WHITE);
+			canvas.Text(place.x + GAP, place.y + 4, asks ? "Click again" : Fit(canvas, choice.text, room), !choice.enabled ? DISABLED : asks || choice.chosen ? ACCENT : WHITE);
 			canvas.Text(place.x + column - GAP - canvas.TextWidth(keys[i]), place.y + 4, keys[i], choice.enabled ? GRAY : DISABLED);
 			drop_places.push_back(place);
 		}
