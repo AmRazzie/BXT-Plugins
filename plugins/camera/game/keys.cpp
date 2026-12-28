@@ -121,7 +121,7 @@ namespace camera
 			// Only if Key_Event() wasn't found, or if this version of the game is wrong about the console.
 			if (down && menu_keys::ForMenu(key)) {
 				WithDemo([&] {
-					menu_keys::Give(key, binding && ClosesMenu(binding));
+					menu_keys::Give(key, (binding && ClosesMenu(binding)) || menu_keys::Closes(key));
 					return true;
 				});
 				return 0;

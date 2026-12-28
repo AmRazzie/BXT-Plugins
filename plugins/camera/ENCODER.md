@@ -23,6 +23,8 @@ A second of 2560x1440 video at 60 FPS is about 900 megabytes of pictures. An enc
 2. Open it, and copy only `ffmpeg.exe` from the folder `bin` to `bxt_plugins/camera`.
 3. Record as always. The console shows "made by ffmpeg with NVIDIA NVENC" or another encoder.
 
+`bxt_camera_ffmpeg` opens that page. If `ffmpeg.exe` is missing when you record, the plugin asks if you want it.
+
 It has its own license, the GPL, and about 100 MB, so it isn't in the download of the plugin.
 
 ## Without ffmpeg

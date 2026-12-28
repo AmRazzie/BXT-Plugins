@@ -5,6 +5,9 @@
 
 namespace camera
 {
+	// The page of ffmpeg links to this one for Windows.
+	constexpr char FFMPEG_PAGE[] = "https://www.gyan.dev/ffmpeg/builds/";
+	bool HasFfmpeg();
 	void StopRecording();
 	// In every frame.
 	void UpdateRecording();

@@ -5,6 +5,7 @@
 #include <ctime>
 
 #include "demo.hpp"
+#include "game_menu.hpp"
 #include "scene.hpp"
 #include "times.hpp"
 
@@ -69,6 +70,12 @@ namespace camera
 			}
 			return true;
 		}
+	}
+
+	bool HasFfmpeg()
+	{
+		std::error_code error;
+		return std::filesystem::exists(plugin_folder / "ffmpeg.exe", error);
 	}
 
 	void StopRecording()
@@ -143,8 +150,11 @@ namespace camera
 		auto& format = settings.format;
 		if (!ReadVideoSettings(format))
 			return;
-		if (format.ffmpeg && !std::filesystem::exists(plugin_folder / "ffmpeg.exe", error))
-			Print("There's no ffmpeg.exe in the plugin's folder, so the encoder of Windows makes the video. It can fail for big videos. ENCODER.md tells how to get ffmpeg.");
+		if (format.ffmpeg && !HasFfmpeg()) {
+			Print("There's no ffmpeg.exe in the plugin's folder, so the encoder of Windows makes the video. It can fail for big videos.\n"
+				"You can get ffmpeg here: " + std::string(FFMPEG_PAGE) + "\nbxt_camera_ffmpeg opens that page.");
+			AskForFfmpeg();
+		}
 		std::filesystem::create_directories(settings.folder, error);
 		if (!std::filesystem::is_directory(settings.folder, error)) {
 			Print("The folder for the files couldn't be made: " + settings.folder.u8string());

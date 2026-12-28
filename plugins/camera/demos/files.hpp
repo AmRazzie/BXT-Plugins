@@ -10,6 +10,8 @@ namespace camera
 	std::string RenameDemoFile(const std::filesystem::path& folder, const std::string& demo, const std::string& name);
 	// In a window of Windows.
 	std::string OpenFolder(const std::filesystem::path& folder);
+	// In the browser of the player.
+	std::string OpenPage(const std::string& address);
 	// Whether the player uses the game now, and not another window.
 	bool GameInFront();
 	// With the folders of the demo.

@@ -53,6 +53,8 @@ namespace camera
 
 	bool Menu::ShowsGuide() const
 	{
+		if (ffmpeg != FfmpegQuestion::NO)
+			return true;
 		const int step = actions.GuideStep();
 		// The question can wait until the demo is over.
 		return step != ENDED && !(step == ASKS && actions.ForGuide().demo);
@@ -405,6 +407,40 @@ namespace camera
 		}
 	}
 
+	void Menu::FfmpegText(std::string& heading, std::string& text, std::vector<GuideButton>& choices)
+	{
+		using Answer = MenuActions::Ffmpeg;
+		const auto close = [this] { ffmpeg = FfmpegQuestion::NO; };
+		const auto pointer = KeyName(PointerKey());
+		const auto mouse = Active() ? "" : pointer.empty() ? " The command bxt_camera_ffmpeg opens the page too." : " Hold " + pointer + " to use the mouse here.";
+		if (ffmpeg == FfmpegQuestion::ASKS) {
+			heading = "ffmpeg isn't there";
+			text = "Windows makes this video now, which can fail for big ones. The free program ffmpeg doesn't have that problem." + mouse;
+			choices = {
+				{ "Get ffmpeg", [this] {
+					ffmpeg = FfmpegQuestion::DOWNLOADS;
+					actions.Tell(actions.AnswerFfmpeg(Answer::PAGE));
+				}, true },
+				{ "Not now", close },
+				{ "Don't ask again", [this, close] {
+					close();
+					actions.Tell(actions.AnswerFfmpeg(Answer::NEVER));
+				} },
+			};
+			return;
+		}
+		heading = "Get ffmpeg";
+		text = "Download ffmpeg-release-essentials.zip from the page in your browser. Copy only ffmpeg.exe from its folder bin to bxt_plugins\\camera. The next video uses it." + mouse;
+		choices = {
+			{ "Open that folder", [this] {
+				const auto problem = actions.AnswerFfmpeg(Answer::FOLDER);
+				if (!problem.empty())
+					actions.Tell(problem);
+			}, true },
+			{ "Close", close },
+		};
+	}
+
 	// The list with all buttons opens at the example, and it stays there for more than one.
 	void Menu::ChooseOwnButtons()
 	{
@@ -431,18 +467,21 @@ namespace camera
 		guide_buttons.clear();
 		if (!ShowsGuide())
 			return;
-		cameras_for_guide = actions.ForGuide().cameras;
-		UpdateGuide();
-		// It just went on to the next step.
-		if (guide.step != actions.GuideStep())
+		const bool asks = ffmpeg != FfmpegQuestion::NO;
+		if (!asks) {
+			cameras_for_guide = actions.ForGuide().cameras;
 			UpdateGuide();
-		if (!ShowsGuide() || guide.step != actions.GuideStep())
-			return;
+			// It just went on to the next step.
+			if (guide.step != actions.GuideStep())
+				UpdateGuide();
+			if (!ShowsGuide() || guide.step != actions.GuideStep())
+				return;
+		}
 
 		std::string heading, text;
 		std::vector<GuideButton> choices, moves;
-		GuideText(heading, text, choices);
-		const bool counts = guide.step > ASKS && guide.step < READY;
+		asks ? FfmpegText(heading, text, choices) : GuideText(heading, text, choices);
+		const bool counts = !asks && guide.step > ASKS && guide.step < READY;
 		if (counts) {
 			if (guide.step > KEYS)
 				moves.push_back({ "Back", [this] { GoInGuide(guide.step - 1); } });

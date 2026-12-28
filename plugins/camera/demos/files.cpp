@@ -67,6 +67,15 @@ namespace camera
 		return "";
 	}
 
+	std::string OpenPage(const std::string& address)
+	{
+#ifdef _WIN32
+		if (reinterpret_cast<intptr_t>(ShellExecuteA(nullptr, "open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+			return "Windows couldn't open the page " + address;
+#endif
+		return "The page is open in your browser: " + address;
+	}
+
 	bool GameInFront()
 	{
 #ifdef _WIN32
