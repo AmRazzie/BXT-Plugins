@@ -14,30 +14,53 @@ namespace camera
 		{
 			lines.insert(lines.end(), { from.x, from.y, from.z, to.x, to.y, to.z });
 		}
+
+		constexpr int SIDES[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
+
+		// The directions of a camera, and half of its view's size at a distance of 1.
+		struct View
+		{
+			explicit View(const PathPoint& camera)
+			{
+				bxt_screen screen;
+				api->screen(plugin, &screen);
+				const float aspect = screen.width > 0 ? static_cast<float>(screen.height) / screen.width : 0.75f;
+				const float angles[] = { camera.place.angles.x, camera.place.angles.y, camera.place.angles.z };
+				AngleVectors(angles, forward, right, up);
+				wide = std::tan(std::min(std::max(camera.fov, 1.0f), 170.0f) / 2 / DEGREES);
+				high = wide * aspect;
+			}
+
+			// With a length of 1.
+			Vec3 Direction(float side, float above) const
+			{
+				const float length = std::sqrt(1 + side * side + above * above);
+				return { (forward[0] + right[0] * side + up[0] * above) / length, (forward[1] + right[1] * side + up[1] * above) / length,
+					(forward[2] + right[2] * side + up[2] * above) / length };
+			}
+
+			float forward[3], right[3], up[3], wide, high;
+		};
 	}
 
 	void AddCone(std::vector<float>& lines, const PathPoint& camera, float length)
 	{
-		bxt_screen screen;
-		api->screen(plugin, &screen);
-		const float aspect = screen.width > 0 ? static_cast<float>(screen.height) / screen.width : 0.75f;
-		const float angles[] = { camera.place.angles.x, camera.place.angles.y, camera.place.angles.z };
-		float forward[3], right[3], up[3];
-		AngleVectors(angles, forward, right, up);
+		const View view(camera);
+		const auto& forward = view.forward;
+		const auto& right = view.right;
+		const auto& up = view.up;
 		const auto at = [&](float away, float side, float above) {
 			const auto& origin = camera.place.origin;
 			return Vec3{ origin.x + forward[0] * away + right[0] * side + up[0] * above, origin.y + forward[1] * away + right[1] * side + up[1] * above,
 				origin.z + forward[2] * away + right[2] * side + up[2] * above };
 		};
-		const int sides[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
-
 		// The length is the one of the edges, so that a wide view isn't much bigger than others.
-		const float wide = std::tan(std::min(std::max(camera.fov, 1.0f), 170.0f) / 2 / DEGREES), high = wide * aspect;
+		const float wide = view.wide, high = view.high;
 		const float away = length / std::sqrt(1 + wide * wide + high * high);
-		const auto corner = [&](int i) { return at(away, sides[i][0] * wide * away, sides[i][1] * high * away); };
+		const auto corner = [&](int i) { return at(away, SIDES[i][0] * wide * away, SIDES[i][1] * high * away); };
 		// The camera itself is a box behind that.
 		const float size = length / 16;
-		const auto box = [&](int i, float back) { return at(-back, sides[i][0] * size, sides[i][1] * size); };
+		const auto box = [&](int i, float back) { return at(-back, SIDES[i][0] * size, SIDES[i][1] * size); };
 		for (int i = 0; i < 4; ++i) {
 			const int next = (i + 1) % 4;
 			AddLine(lines, camera.place.origin, corner(i));
@@ -52,18 +75,79 @@ namespace camera
 		AddLine(lines, at(away, mark / 4, mark), at(away, 0, mark * 1.3f));
 	}
 
+	namespace
+	{
+		// Farther than any level.
+		constexpr float FAR_AWAY = 16384;
+
+		Vec3 WallAt(const Vec3& from, const Vec3& direction)
+		{
+			const auto at = [&](float distance) {
+				return Vec3{ from.x + direction.x * distance, from.y + direction.y * distance, from.z + direction.z * distance };
+			};
+			// A little before the wall, or it would hide the line.
+			constexpr float SPACE = 1;
+			return at(std::max(game->Trace(from, at(FAR_AWAY)) * FAR_AWAY - SPACE, 0.0f));
+		}
+	}
+
+	// The edges of what the camera sees, until the walls.
+	static void AddView(std::vector<float>& lines, const PathPoint& camera)
+	{
+		constexpr int PARTS = 24; // Of every side.
+		const View view(camera);
+		const auto direction = [&](int side, int part) {
+			const int next = (side + 1) % 4;
+			const float moved = static_cast<float>(part) / PARTS;
+			const float x = SIDES[side][0] + (SIDES[next][0] - SIDES[side][0]) * moved, y = SIDES[side][1] + (SIDES[next][1] - SIDES[side][1]) * moved;
+			return view.Direction(x * view.wide, y * view.high);
+		};
+		const auto& origin = camera.place.origin;
+		const auto first = WallAt(origin, direction(0, 0));
+		auto last = first;
+		for (int side = 0; side < 4; ++side) {
+			AddLine(lines, origin, last);
+			for (int part = 1; part <= PARTS; ++part) {
+				const auto next = side == 3 && part == PARTS ? first : WallAt(origin, direction(side, part));
+				AddLine(lines, last, next);
+				last = next;
+			}
+		}
+	}
+
+	// From the middle of the camera to what it points at, with a small cross there.
+	static void AddRay(std::vector<float>& lines, const PathPoint& camera)
+	{
+		constexpr float SIZE = 6;
+		const View view(camera);
+		const auto end = WallAt(camera.place.origin, view.Direction(0, 0));
+		AddLine(lines, camera.place.origin, end);
+		const auto& right = view.right;
+		const auto& up = view.up;
+		AddLine(lines, { end.x - right[0] * SIZE, end.y - right[1] * SIZE, end.z - right[2] * SIZE },
+			{ end.x + right[0] * SIZE, end.y + right[1] * SIZE, end.z + right[2] * SIZE });
+		AddLine(lines, { end.x - up[0] * SIZE, end.y - up[1] * SIZE, end.z - up[2] * SIZE }, { end.x + up[0] * SIZE, end.y + up[1] * SIZE, end.z + up[2] * SIZE });
+	}
+
 	std::vector<LevelLines> CameraCones(bool in_picture)
 	{
-		constexpr float LENGTH = 64;
 		const int wanted = static_cast<int>(Number(cvars.cones, 0, 2)); // None, the selected one or all.
 		if (wanted == 0 || Enabled(cvars.hide_hud))
 			return {};
 		std::vector<float> selected, others;
+		const auto add = [](std::vector<float>& lines, const PathPoint& camera) {
+			constexpr float LENGTH = 64;
+			AddCone(lines, camera, LENGTH);
+			if (Enabled(cvars.cones_long))
+				AddView(lines, camera);
+			if (Enabled(cvars.ray))
+				AddRay(lines, camera);
+		};
 		const auto current = Selected();
 		if (current && !(in_picture && !freecam::camera)) {
 			// It can be on its way from another one.
 			const bool moves = shown && !freecam::camera;
-			AddCone(selected, moves ? PathPoint{ shown->place, shown->fov } : PathPoint{ current->place, current->Fov() }, LENGTH);
+			add(selected, moves ? PathPoint{ shown->place, shown->fov } : PathPoint{ current->place, current->Fov() });
 		}
 		if (wanted == 2)
 			for (const auto& camera : cameras[Map()].All()) {
@@ -71,7 +155,7 @@ namespace camera
 				if ((current && camera.id == current->id) || camera.away || camera.follow.mode == Follow::Mode::BEHIND)
 					continue;
 				const auto now = path::Now(camera);
-				AddCone(others, { now.place, now.Fov() }, LENGTH);
+				add(others, { now.place, now.Fov() });
 			}
 		std::vector<LevelLines> all;
 		if (!others.empty())

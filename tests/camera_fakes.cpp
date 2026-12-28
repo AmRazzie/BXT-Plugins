@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <mutex>
+#include <utility>
 
 #include "camera_fakes.hpp"
 #include "capture.hpp"
@@ -51,6 +53,22 @@ namespace camera
 		return true;
 	}
 
+	bool Capture::TakeScreen(const int window[4], const int new_size[2], int count)
+	{
+		if (!fake_video.can_capture) {
+			error = "the test says so";
+			return false;
+		}
+		width = window[2];
+		height = window[3];
+		std::copy(new_size, new_size + 2, size);
+		fake_video.steps.push_back("screen");
+		counts[next] = count;
+		next = (next + 1) % BUFFERS;
+		++waiting;
+		return true;
+	}
+
 	void Capture::DrawPicture(const int rectangle[4], int)
 	{
 		if (has_picture)
@@ -76,11 +94,17 @@ namespace camera
 
 	namespace
 	{
+		std::mutex mutex;
+
 		class FakeEncoder : public Encoder
 		{
 		public:
+			explicit FakeEncoder(std::string name) : name(std::move(name)) {}
+
 			bool Write(const std::vector<uint8_t>& picture, int count) override
 			{
+				const std::lock_guard<std::mutex> lock(mutex);
+				fake_video.files[name].frames += count;
 				fake_video.frames += count;
 				// The sound of a picture has to come before it.
 				if (fake_video.sound_rate && fake_video.sound < static_cast<size_t>(fake_video.frames) * fake_video.sound_rate / fake_video.fps * 2)
@@ -90,6 +114,11 @@ namespace camera
 
 			bool WriteSound(const std::vector<int16_t>& samples) override
 			{
+				const std::lock_guard<std::mutex> lock(mutex);
+				auto& file = fake_video.files[name];
+				file.sound += samples.size();
+				for (const int sample : samples)
+					file.loudest = std::max(file.loudest, std::abs(sample));
 				fake_video.sound += samples.size();
 				for (const int sample : samples)
 					fake_video.loudest = std::max(fake_video.loudest, std::abs(sample));
@@ -100,14 +129,19 @@ namespace camera
 
 			bool Finish() override
 			{
+				const std::lock_guard<std::mutex> lock(mutex);
 				fake_video.finished = true;
 				return true;
 			}
+
+		private:
+			const std::string name;
 		};
 	}
 
-	std::unique_ptr<Encoder> MakeMp4Encoder(const std::filesystem::path&, const VideoFormat& format, std::string& error)
+	std::unique_ptr<Encoder> MakeMp4Encoder(const std::filesystem::path& path, const VideoFormat& format, std::string& error)
 	{
+		const std::lock_guard<std::mutex> lock(mutex);
 		if (!fake_video.can_encode) {
 			error = "there is no encoder";
 			return nullptr;
@@ -124,6 +158,6 @@ namespace camera
 		fake_video.frames = fake_video.loudest = 0;
 		fake_video.sound = 0;
 		fake_video.sound_late = false;
-		return std::make_unique<FakeEncoder>();
+		return std::make_unique<FakeEncoder>(path.filename().u8string());
 	}
 }

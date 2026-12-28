@@ -56,6 +56,8 @@ namespace camera
 		bxt_cvar* path_speed;
 		bxt_cvar* path_seconds;
 		bxt_cvar* cones;
+		bxt_cvar* cones_long;
+		bxt_cvar* ray;
 		bxt_cvar* path_show;
 		bxt_cvar* path_show_in_picture;
 		bxt_cvar* follow_distance;
@@ -109,6 +111,10 @@ namespace camera
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
 		bxt_cvar* record_sound;
+		bxt_cvar* record_sound_from;
+		bxt_cvar* record_sound_file;
+		bxt_cvar* record_view;
+		bxt_cvar* record_hud;
 		bxt_cvar* record_ffmpeg;
 		bxt_cvar* record_encoder;
 		bxt_cvar* record_codec;

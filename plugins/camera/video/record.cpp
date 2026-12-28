@@ -1,8 +1,10 @@
 #include "record.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <ctime>
 
+#include "demo.hpp"
 #include "scene.hpp"
 #include "times.hpp"
 
@@ -19,7 +21,21 @@ namespace camera
 			if (description.empty())
 				return;
 			told_description = true;
-			Print("The video is " + description + ".");
+			Print((recording->Settings().view == RecordSettings::View::BOTH ? "The videos are " : "The video is ") + description + ".");
+		}
+
+		// The demo or the folder of demos that plays, or the map.
+		std::string StartOfName()
+		{
+			if (!game->PlayingDemo())
+				return Map();
+			const auto folder = demo::PlayingFolder();
+			auto name = folder.count > 0 && !folder.folder.empty() ? folder.folder : demo::name;
+			std::replace(name.begin(), name.end(), '\\', '/');
+			while (!name.empty() && name.back() == '/')
+				name.pop_back();
+			name = name.substr(name.rfind('/') + 1);
+			return name.empty() ? Map() : name;
 		}
 
 		// Prints what's wrong and returns false if a setting isn't possible.
@@ -59,17 +75,27 @@ namespace camera
 	{
 		if (!recording->Active())
 			return;
-		const auto path = recording->Path().u8string();
+		const auto settings = recording->Settings();
+		const auto all = settings.Files();
+		std::string files;
+		for (const auto& file : all)
+			files += (files.empty() ? "" : ", ") + (all.size() > 1 ? file.filename() : file).u8string();
+		if (all.size() > 1)
+			files = settings.folder.u8string() + ", with " + files;
 		const bool saved_video = recording->Stop();
 		TellDescription();
 		if (saved_video) {
-			Print("Saved the video, " + TimeText(recording->Seconds()) + ": " + path);
+			Print((all.size() > 1 ? "Saved the folder, " : "Saved the video, ") + TimeText(recording->Seconds()) + ": " + files);
 			return;
 		}
+		// This only removes it if nothing is in there.
+		std::error_code ignored;
+		if (all.size() > 1)
+			std::filesystem::remove(settings.folder, ignored);
 		const auto error = recording->Error();
 		Print("The recording stopped because " + (error.empty() ? "the camera's view was never drawn" : error) + ".");
 		if (!error.empty() && recording->Seconds() > 0)
-			Print("What was recorded before that may be in " + path);
+			Print("What was recorded before that may be in " + files);
 	}
 
 	void BXT_CALL RecordCommand(bxt_plugin*, int argc, const char* const* argv, void*)
@@ -82,31 +108,53 @@ namespace camera
 			return;
 
 		auto name = JoinName(argc, argv);
-		if (name.empty()) {
-			name = Map() + "_" + DateText();
-		}
-		if (!SavedCameras::ValidName(name) || name.find_first_of("/:*?<>|") != std::string::npos) {
+		const auto date = name.empty() ? DateText() : "";
+		if (!date.empty())
+			name = StartOfName();
+		else if (!SavedCameras::ValidName(name) || name.find_first_of("/:*?<>|") != std::string::npos) {
 			Print("Usage: bxt_camera_record [name], where the name can be used for a file");
 			return;
 		}
 
 		std::error_code error;
 		const auto videos = plugin_folder / "videos";
-		std::filesystem::create_directories(videos, error);
-		const auto path = videos / std::filesystem::u8path(name + ".mp4");
-		if (std::filesystem::exists(path, error)) {
-			Print("There's already a video with this name: " + path.u8string());
-			return;
-		}
-		VideoFormat format;
+		RecordSettings settings;
+		settings.folder = videos;
+		settings.name = name;
+		settings.date = date;
+		using View = RecordSettings::View;
+		settings.view = static_cast<View>(static_cast<int>(Number(cvars.record_view, 0, 2)));
+		settings.hud = Enabled(cvars.record_hud);
+		settings.sound = static_cast<RecordSettings::Sound>(static_cast<int>(Number(cvars.record_sound_from, 0, 2)));
+		settings.sound_file = Enabled(cvars.record_sound_file);
+		settings.mixer = Enabled(cvars.record_sound) ? mixer.get() : nullptr;
+		settings.ears = [](bool player) {
+			const auto& place = player || !shown ? player_view : shown->place;
+			return Ears{ place.origin, place.angles, player };
+		};
+		// More than one file goes into a folder.
+		if (settings.Files().size() > 1)
+			settings.folder /= std::filesystem::u8path(name + (date.empty() ? "" : "_" + date));
+		for (const auto& file : settings.Files())
+			if (std::filesystem::exists(file, error)) {
+				Print("There's already a file with this name: " + file.u8string());
+				return;
+			}
+		auto& format = settings.format;
 		if (!ReadVideoSettings(format))
 			return;
 		if (format.ffmpeg && !std::filesystem::exists(plugin_folder / "ffmpeg.exe", error))
 			Print("There's no ffmpeg.exe in the plugin's folder, so the encoder of Windows makes the video. It can fail for big videos. ENCODER.md tells how to get ffmpeg.");
+		std::filesystem::create_directories(settings.folder, error);
+		if (!std::filesystem::is_directory(settings.folder, error)) {
+			Print("The folder for the files couldn't be made: " + settings.folder.u8string());
+			return;
+		}
 		told_description = false;
-		recording->Start(path, format, static_cast<int>(Number(cvars.record_height, 0, 16384)),
-			Enabled(cvars.record_sound) ? mixer.get() : nullptr);
-		Print("Recording the camera's view. Run bxt_camera_record again to stop.");
+		settings.max_height = static_cast<int>(Number(cvars.record_height, 0, 16384));
+		recording->Start(settings);
+		const char* const what[] = { "the camera's view", "the main view with the camera's picture", "the camera's view and the main view" };
+		Print(std::string("Recording ") + what[static_cast<int>(settings.view)] + ". Run bxt_camera_record again to stop.");
 	}
 
 	void UpdateRecording()

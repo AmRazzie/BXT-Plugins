@@ -320,13 +320,36 @@ namespace camera
 		CopyForScreen(only_on_screen);
 		Draw(player, window, GL_NEAREST, 0);
 
+		{
+			const Bindings bindings;
+			gl.ActiveTexture(TEXTURE0);
+			glBindTexture(GL_TEXTURE_2D, picture.texture);
+			// The picture in the corner is smaller, and without these it would flicker.
+			gl.GenerateMipmap(GL_TEXTURE_2D);
+		}
+		has_picture = true;
+		return Read(count);
+	}
+
+	bool Capture::TakeScreen(const int new_window[4], const int new_size[2], int count)
+	{
+		if (!Prepare(new_window[2], new_window[3], new_size))
+			return false;
+		std::copy(new_window, new_window + 4, window);
+		CopyTo(picture);
+		if (small_picture.texture) {
+			const Bindings bindings;
+			gl.ActiveTexture(TEXTURE0);
+			glBindTexture(GL_TEXTURE_2D, picture.texture);
+			gl.GenerateMipmap(GL_TEXTURE_2D);
+		}
+		return Read(count);
+	}
+
+	bool Capture::Read(int count)
+	{
 		const Bindings bindings;
 		gl.ActiveTexture(TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, picture.texture);
-		// The picture in the corner is smaller, and without these it would flicker.
-		gl.GenerateMipmap(GL_TEXTURE_2D);
-		has_picture = true;
-
 		// Fetch() makes room before this.
 		if (waiting == BUFFERS)
 			return Fail("a picture was lost");

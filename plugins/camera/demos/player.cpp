@@ -422,12 +422,18 @@ namespace camera
 			return Number(cvars.demo_speed, LEAST_SPEED, MOST_SPEED);
 		}
 
+		const std::vector<float>& Speeds()
+		{
+			static const std::vector<float> speeds = { LEAST_SPEED, 0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 4, MOST_SPEED };
+			return speeds;
+		}
+
 		namespace
 		{
 			// To the next one of these.
 			void ChangeSpeed(bool faster)
 			{
-				const float speeds[] = { LEAST_SPEED, 0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 4, MOST_SPEED };
+				const auto& speeds = Speeds();
 				constexpr float SAME = 0.001f;
 				const float old = Speed();
 				float speed = old;

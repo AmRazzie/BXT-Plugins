@@ -800,7 +800,7 @@ static void TestPlugin()
 	event_api.EV_StopSound = GameStopEvent;
 	fake.client.pEventAPI = &event_api;
 	fake.client.COM_LoadFile = [](char* path, int, int* size) -> byte* {
-		if (std::string(path) != "sound/test/beep.wav")
+		if (std::string(path) != "sound/test/beep.wav" && std::string(path) != "sound/test/fvox/beep.wav")
 			return nullptr;
 		const auto wave = MakeWave(22050, 1, 16, std::vector<int>(5000, 10000));
 		*size = static_cast<int>(wave.size());
@@ -2200,6 +2200,13 @@ static void TestFolder()
 	leave();
 	CHECK(plays("run_2"));
 	level(false);
+	// A video is called like the folder.
+	fake.console.clear();
+	Command("bxt_camera_set", { "0", "0", "0", "0", "0" });
+	Command("bxt_camera_record");
+	frames(5);
+	Command("bxt_camera_record");
+	CHECK(Printed("runs of today_camera_20"));
 	fake.console.clear();
 	Command("bxt_camera_demo_play_folder");
 	CHECK(Printed("The folder stops after this demo.") && fake.ran.empty());
@@ -3070,6 +3077,21 @@ static void TestPath(const std::filesystem::path& file)
 	CHECK(cone[0] == 1000 && std::abs(std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z) - 64) < 0.01f
 		&& std::abs(side.y / side.x) > 0.57f && std::abs(side.y / side.x) < 0.58f
 		&& std::abs(std::abs(side.z / side.y) - 0.75f) < 0.001f);
+	// Until the walls, and with the line from the middle. This level has none, so they end far away.
+	cvars["bxt_camera_ray"] = "1";
+	CHECK(draws() == 1 && fake.lines[0].size() == (22 + 3) * 6);
+	const auto& ray = fake.lines[0];
+	CHECK(ray[22 * 6] == 1000 && std::hypot(ray[22 * 6 + 3] - 1000, ray[22 * 6 + 4] - ray[22 * 6 + 1]) > 10000);
+	cvars["bxt_camera_ray"] = "0";
+	cvars["bxt_camera_cones_long"] = "1";
+	CHECK(draws() == 1 && fake.lines[0].size() == (22 + 4 + 4 * 24) * 6);
+	const auto& view_lines = fake.lines[0];
+	const float* const edge = &view_lines[22 * 6];
+	CHECK(edge[0] == 1000 && std::abs(edge[4] - edge[1]) / std::abs(edge[3] - edge[0]) > 0.57f
+		&& std::abs(edge[4] - edge[1]) / std::abs(edge[3] - edge[0]) < 0.58f);
+	// The outline is closed.
+	CHECK(std::equal(edge + 3, edge + 6, view_lines.end() - 3));
+	cvars["bxt_camera_cones_long"] = "0";
 	Command("bxt_camera_add", { "other" });
 	DrawFrame();
 	CHECK(draws() == 1 && fake.lines[0].size() == 22 * 6);
@@ -3617,6 +3639,10 @@ static void TestLists()
 		Timeline DemoTimeline() override { return timeline; }
 		double moved = -1;
 		std::string MoveDemo(double position) override { moved = position; return ""; }
+		std::vector<float> DemoSpeeds() override { return { 0.5f, 1, 2 }; }
+		float DemoSpeed() override { return speed; }
+		void SetDemoSpeed(float new_speed) override { speed = new_speed; }
+		float speed = 1;
 		std::string Rename(const std::string&) override { return ""; }
 		size_t LongestName() override { return 32; }
 		std::string SaveKind(const std::string&) override { return ""; }
@@ -4152,6 +4178,15 @@ static void TestLists()
 	CHECK(symbol(30, symbols + 32) == MenuAction::DEMO_SLOWER && symbol(70, symbols + 32) == MenuAction::DEMO_SPEED && symbol(110, symbols + 32) == MenuAction::DEMO_FASTER);
 	CHECK(symbol(148, symbols + 32) == MenuAction::PLAY_FOLDER && symbol(188, symbols + 32) == MenuAction::OPEN_FOLDER
 		&& symbol(228, symbols + 32) == MenuAction::RECORD_DEMO);
+	// The right mouse button on the ones for the speed has a list with all of them.
+	for (const int x : { 30, 70, 110 }) {
+		over_small(x, symbols + 32);
+		key(K_MOUSE1 + 1);
+		CHECK(has("Demo speed") && has("0.5x") && has("1x (normal)") && has("2x"));
+		point(canvas.places["2x"].x + 5.0f, canvas.places["2x"].y + 5.0f);
+		key(K_MOUSE1);
+		CHECK(std::exchange(actions.speed, 1.0f) == 2 && !has("Demo speed"));
+	}
 	// Without a demo, the one in the middle plays the selected one.
 	actions.disabled = { MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK };
 	draw();
@@ -4873,7 +4908,7 @@ static void TestMenu()
 	// The options.
 	key('o');
 	draw();
-	CHECK(drawn("- Cameras") && IsSelected("    Picture") && drawn("- Default settings") && drawn("+ Keys") && drawn("Picture size") && !drawn("Flying speed"));
+	CHECK(drawn("- Cameras") && IsSelected("    Picture") && drawn("+ Default settings") && drawn("+ Keys") && drawn("Picture size") && !drawn("Flying speed"));
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera"] == "0");
 	key(K_LEFTARROW);
@@ -5554,7 +5589,7 @@ static void TestRecording(const std::filesystem::path& folder)
 		CHECK(DrawFrame() == 3);
 	fake.console.clear();
 	Command("bxt_camera_record");
-	CHECK(Printed("Saved the video, 0:01: ") && Printed("test.mp4"));
+	CHECK(Printed("Saved the video, 0:01: ") && Printed("test_camera.mp4"));
 	CHECK(fake_video.finished && std::abs(fake_video.frames - 63) <= 1 && fake_video.fps == 60);
 	CHECK(fake_video.width == 640 && fake_video.height == 480);
 	CHECK(fake_video.encoder == 0 && !fake_video.h265 && fake_video.quality == 0 && fake_video.bitrate == 20000000);
@@ -5566,11 +5601,11 @@ static void TestRecording(const std::filesystem::path& folder)
 	CHECK(DrawFrame() == 3 && steps.empty());
 
 	// It doesn't replace old videos.
-	std::ofstream(videos / "test.mp4") << "old";
+	std::ofstream(videos / "test_camera.mp4") << "old";
 	fake.console.clear();
 	Command("bxt_camera_record", { "test" });
-	CHECK(Printed("There's already a video with this name"));
-	std::filesystem::remove(videos / "test.mp4");
+	CHECK(Printed("There's already a file with this name"));
+	std::filesystem::remove(videos / "test_camera.mp4");
 
 	// Another camera is in the same video, and going there takes the time of the video.
 	params.frametime = 1.0f / 60;
@@ -5652,6 +5687,113 @@ static void TestRecording(const std::filesystem::path& folder)
 	fake.cvars["bxt_camera_record_quality"] = "0";
 	fake.cvars["bxt_camera_record_height"] = "0";
 
+	// The main view, where the camera's picture is drawn like without a video, and then both.
+	fake.cvars["bxt_camera_cones"] = "2";
+	fake.cvars["bxt_camera_path_show_in_picture"] = "1";
+	Command("bxt_camera_add", { "third" });
+	const auto has_lines = [] {
+		fake.lines.clear();
+		fake_drawing.level.clear();
+		fake.events[BXT_EVENT_WORLD](nullptr, "", nullptr);
+		return !fake.lines.empty();
+	};
+	const auto record_views = [&](const char* views, const char* hud, const char* sound_file, int frames) {
+		fake.cvars["bxt_camera_record_view"] = views;
+		fake.cvars["bxt_camera_record_hud"] = hud;
+		fake.cvars["bxt_camera_record_sound_file"] = sound_file;
+		fake_video.files.clear();
+		fake.console.clear();
+		Command("bxt_camera_record", { "views" });
+		steps.clear();
+		CHECK(has_lines() == (*views == '0'));
+		CHECK(DrawFrame() == 3);
+		const auto first = steps;
+		for (int i = 1; i < frames; ++i)
+			DrawFrame();
+		Command("bxt_camera_record");
+		CHECK(has_lines());
+		return first;
+	};
+	DrawFrame();
+	using Steps = std::vector<std::string>;
+	const std::string both_corner = "draw 10 230 320 240";
+	auto& files = fake_video.files;
+	CHECK((record_views("1", "1", "0", 20) == Steps{ "screen" }) && Printed("Recording the main view with") && Printed("Saved the video, "));
+	CHECK(files.size() == 1 && files["views_player.mp4"].frames >= 20 && files["views_player.mp4"].sound == files["views_player.mp4"].frames * 735u * 2);
+	CHECK((record_views("1", "0", "0", 5) == Steps{ "screen" }));
+	CHECK((record_views("2", "0", "0", 20) == Steps{ "save", "take", "lines", "screen", both_corner }));
+	CHECK(Printed("The videos are 640x480") && Printed("Saved the folder, ") && Printed("views_camera.mp4, ") && Printed("views_player.mp4"));
+	CHECK(files.size() == 2 && files["views_camera.mp4"].frames >= 20 && files["views_camera.mp4"].frames == files["views_player.mp4"].frames
+		&& files["views_camera.mp4"].sound == files["views_player.mp4"].sound && files["views_camera.mp4"].sound > 0);
+	CHECK((record_views("2", "1", "1", 20) == Steps{ "save", "take", "lines", "screen", both_corner }));
+	CHECK(files["views_camera.mp4"].sound == 0 && fake_video.sound_rate == 0 && Printed("views_camera.wav") && !Printed("views_player.wav"));
+	const auto wave_seconds = [&](const char* name) {
+		std::ifstream file(videos / "views" / name, std::ios::binary);
+		const std::string data{ std::istreambuf_iterator<char>(file), {} };
+		uint32_t size = 0;
+		if (data.size() < 44 || data.compare(0, 4, "RIFF") || data.compare(36, 4, "data"))
+			return -1.0;
+		std::memcpy(&size, &data[40], 4);
+		return size == data.size() - 44 ? size / 4 / 44100.0 : -1.0;
+	};
+	CHECK(std::abs(wave_seconds("views_camera.wav") - files["views_camera.mp4"].frames / 60.0) < 0.001);
+	fake.console.clear();
+	Command("bxt_camera_record", { "views" });
+	CHECK(Printed("There's already a file with this name") && Printed("views_camera.wav"));
+	std::filesystem::remove(videos / "views" / "views_camera.wav");
+	fake.cvars["bxt_camera_record_sound_from"] = "1";
+	record_views("0", "1", "1", 5);
+	CHECK(wave_seconds("views_camera.wav") < 0 && wave_seconds("views_player.wav") > 0);
+	std::filesystem::remove(videos / "views" / "views_player.wav");
+	// Files for the sound are from both, also with only one video.
+	fake.cvars["bxt_camera_record_sound_from"] = "2";
+	for (const char* views : { "0", "1", "2" }) {
+		record_views(views, "1", "1", 5);
+		CHECK(files.size() == (*views == '2' ? 2 : 1) && wave_seconds("views_camera.wav") > 0 && wave_seconds("views_player.wav") == wave_seconds("views_camera.wav"));
+		std::filesystem::remove(videos / "views" / "views_camera.wav");
+		std::filesystem::remove(videos / "views" / "views_player.wav");
+	}
+	std::filesystem::remove(videos / "views");
+	// Nothing stays there if nothing was recorded.
+	Command("bxt_camera_record", { "views" });
+	CHECK(std::filesystem::exists(videos / "views"));
+	Command("bxt_camera_record");
+	std::filesystem::remove(videos / "views" / "views_camera.wav");
+	std::filesystem::remove(videos / "views" / "views_player.wav");
+	std::filesystem::remove(videos / "views");
+	fake.cvars["bxt_camera_record_sound_file"] = "0";
+	Command("bxt_camera_record", { "views" });
+	Command("bxt_camera_record");
+	CHECK(!std::filesystem::exists(videos / "views"));
+	// Without a name, it starts with the map, the demo or the folder of demos.
+	const auto start_of_name = [&] {
+		files.clear();
+		Command("bxt_camera_record");
+		for (int i = 0; i < 3; ++i)
+			DrawFrame();
+		Command("bxt_camera_record");
+		const auto file = files.empty() ? "" : files.begin()->first;
+		// The date has 19 letters.
+		return file.size() > 23 ? file.substr(0, file.size() - 23) : "";
+	};
+	fake.cvars["bxt_camera_record_sound_file"] = "0";
+	fake.cvars["bxt_camera_record_view"] = "0";
+	CHECK(start_of_name() == "c1a0_camera_");
+	fake.cvars["bxt_camera_record_view"] = "1";
+	CHECK(start_of_name() == "c1a0_player_");
+	fake.cvars["bxt_camera_record_view"] = "2";
+	fake.console.clear();
+	start_of_name();
+	const auto folder_at = fake.console.find("c1a0_20");
+	CHECK(folder_at != std::string::npos && fake.console.compare(folder_at + 24, 7, ", with ") == 0);
+	for (const auto& entry : std::filesystem::directory_iterator(videos))
+		if (entry.path().filename().u8string().find("c1a0_20") == 0)
+			std::filesystem::remove(entry.path());
+	for (const char* setting : { "bxt_camera_record_sound_from", "bxt_camera_record_view", "bxt_camera_record_sound_file", "bxt_camera_path_show_in_picture" })
+		fake.cvars[setting] = "0";
+	Command("bxt_camera_remove");
+	DrawFrame();
+
 	// Problems stop it, and the camera still works.
 	const auto fails = [&](bool& possible, const char* text) {
 		possible = false;
@@ -5693,6 +5835,8 @@ static void TestRecording(const std::filesystem::path& folder)
 	Detour<void __cdecl()>("client:HUD_Shutdown")();
 	CHECK(Printed("The recording stopped") || Printed("Saved the video"));
 	CHECK(Printed("The recording stopped because the camera's view was never drawn."));
+	// From TestGameSounds().
+	std::filesystem::remove(videos / "sound");
 	std::filesystem::remove(videos);
 }
 
@@ -5748,7 +5892,9 @@ static void TestSound()
 	const Vec3 here{ 0, 0, 0 };
 	const auto mix = [&](int count, double now = 0) {
 		out.clear();
-		mixer.Mix(here, here, count, now, out);
+		std::vector<std::vector<int16_t>> all;
+		mixer.Mix({ { here, here } }, count, now, all);
+		out = all.at(0);
 		CHECK(out.size() == static_cast<size_t>(count) * 2);
 	};
 	const auto sound = [](int entity, int channel, const char* name, Vec3 origin, float attenuation = 0.8f, int flags = 0) {
@@ -5903,6 +6049,18 @@ static void TestGameSounds()
 	record(true);
 	CHECK(fake_video.loudest > 5000);
 	from_demo = false;
+	// The voice of the suit is only for the player. Each view can have its own sounds.
+	const auto suit = [&](const char* from) {
+		fake.cvars["bxt_camera_record_view"] = "2";
+		fake.cvars["bxt_camera_record_sound_from"] = from;
+		fake_video.files.clear();
+		std::strcpy(name, "test/fvox/beep.wav");
+		record(true);
+		std::strcpy(name, "test/beep.wav");
+		return std::make_pair(fake_video.files["sound_camera.mp4"].loudest > 5000, fake_video.files["sound_player.mp4"].loudest > 5000);
+	};
+	CHECK(suit("0") == std::make_pair(false, false) && suit("1") == std::make_pair(true, true) && suit("2") == std::make_pair(false, true));
+	fake.cvars["bxt_camera_record_view"] = fake.cvars["bxt_camera_record_sound_from"] = "0";
 	heard.clear();
 	unsigned char other[] = { 1, 0, 0, 0, 5, 6, 7, 8 };
 	Hooked(GameReadBuffer)(sizeof(other), other);
@@ -5992,6 +6150,13 @@ static void TestBelongs(const std::filesystem::path& file)
 	// One for a demo, and one for its folder that's used on all maps.
 	play("runs/easy/run_1", "c1a0");
 	CHECK(count() == 1);
+	// A video is called like the demo.
+	fake.console.clear();
+	Command("bxt_camera_record");
+	DemoFrame();
+	DemoFrame();
+	Command("bxt_camera_record");
+	CHECK(Printed("run_1_camera_20") && !Printed("easy_run_1"));
 	Command("bxt_camera_add", { "door" });
 	Command("bxt_camera_set", { "2", "2", "2", "0", "0" });
 	fake.console.clear();
@@ -6767,34 +6932,43 @@ static void TestFfmpeg()
 	CHECK(FfmpegError("") == "" && FfmpegError("[") == "[");
 }
 
+// Shows how many checks each part had, so that a part that didn't run is noticed.
+template<typename Part>
+static void Run(const char* name, Part part)
+{
+	const int before = checks;
+	part();
+	std::cout << name << ": " << checks - before << "\n";
+}
+
 int main(int, char** argv)
 {
-	TestFfmpeg();
-	TestCameraViews();
-	TestDemoEverything();
-	TestPlugin();
-	TestZoom();
-	TestControl();
-	TestCameras();
-	TestFollow();
-	TestDemo();
-	TestClockFinder();
-	TestTimes();
-	TestPlayback();
-	TestLists();
-	TestMenu();
-	TestFreecam(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
-	TestVideo();
-	TestSound();
-	TestGameSounds();
-	TestRecording(std::filesystem::absolute(argv[0]).parent_path());
-	TestAuto();
-	TestPathPoints();
-	TestPath(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
-	TestDemoPath();
-	TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
-	TestBelongs(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
-	TestKinds(std::filesystem::absolute(argv[0]).parent_path() / "kinds.txt");
+	Run("TestFfmpeg", [&] { TestFfmpeg(); });
+	Run("TestCameraViews", [&] { TestCameraViews(); });
+	Run("TestDemoEverything", [&] { TestDemoEverything(); });
+	Run("TestPlugin", [&] { TestPlugin(); });
+	Run("TestZoom", [&] { TestZoom(); });
+	Run("TestControl", [&] { TestControl(); });
+	Run("TestCameras", [&] { TestCameras(); });
+	Run("TestFollow", [&] { TestFollow(); });
+	Run("TestDemo", [&] { TestDemo(); });
+	Run("TestClockFinder", [&] { TestClockFinder(); });
+	Run("TestTimes", [&] { TestTimes(); });
+	Run("TestPlayback", [&] { TestPlayback(); });
+	Run("TestLists", [&] { TestLists(); });
+	Run("TestMenu", [&] { TestMenu(); });
+	Run("TestFreecam", [&] { TestFreecam(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt"); });
+	Run("TestVideo", [&] { TestVideo(); });
+	Run("TestSound", [&] { TestSound(); });
+	Run("TestGameSounds", [&] { TestGameSounds(); });
+	Run("TestRecording", [&] { TestRecording(std::filesystem::absolute(argv[0]).parent_path()); });
+	Run("TestAuto", [&] { TestAuto(); });
+	Run("TestPathPoints", [&] { TestPathPoints(); });
+	Run("TestPath", [&] { TestPath(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt"); });
+	Run("TestDemoPath", [&] { TestDemoPath(); });
+	Run("TestSaved", [&] { TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt"); });
+	Run("TestBelongs", [&] { TestBelongs(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt"); });
+	Run("TestKinds", [&] { TestKinds(std::filesystem::absolute(argv[0]).parent_path() / "kinds.txt"); });
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;
 }

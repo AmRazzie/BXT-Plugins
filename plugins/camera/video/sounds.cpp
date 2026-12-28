@@ -27,7 +27,8 @@ namespace camera
 		void Send(const SoundStart& sound)
 		{
 			mixer->ServerSound(sound, Now());
-			demo::WriteSound(sound);
+			if (!sound.only_player)
+				demo::WriteSound(sound);
 		}
 
 		int Index(edict_t* entity)
@@ -43,8 +44,7 @@ namespace camera
 				float origin[3];
 				for (int i = 0; i < 3; ++i)
 					origin[i] = v.origin[i] + (v.mins[i] + v.maxs[i]) / 2;
-				if (!IsForPlayer(name))
-					Send({ Index(entity), channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch });
+				Send({ Index(entity), channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch, IsForPlayer(name) });
 			}
 			original_EmitSound(entity, channel, name, volume, attenuation, flags, pitch);
 		}
@@ -69,17 +69,17 @@ namespace camera
 			// The first thing in there is the name. Negative channels are for the sounds of menus.
 			char name[65] = {};
 			if (channel < 0 || channel >= CHAN_NETWORKVOICE_BASE || !origin
-				|| !api->read_memory(plugin, sound, name, 64) || !name[0] || IsForPlayer(name))
+				|| !api->read_memory(plugin, sound, name, 64) || !name[0])
 				return;
-			mixer->ClientSound({ entity, channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch }, Now());
+			mixer->ClientSound({ entity, channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch, IsForPlayer(name) }, Now());
 		}
 
 		// What the weapons do on the player's side.
 		void PlaySound(int entity, float* origin, int channel, const char* name, float volume, float attenuation, int flags, int pitch)
 		{
 			original_PlaySound(entity, origin, channel, name, volume, attenuation, flags, pitch);
-			if (origin && name && !IsForPlayer(name))
-				mixer->ClientSound({ entity, channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch }, Now());
+			if (origin && name)
+				mixer->ClientSound({ entity, channel, name, { origin[0], origin[1], origin[2] }, volume, attenuation, flags, pitch, IsForPlayer(name) }, Now());
 		}
 
 		void StopSound(int entity, int channel, const char* name)

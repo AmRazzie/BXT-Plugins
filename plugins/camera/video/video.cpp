@@ -7,9 +7,6 @@ namespace camera
 {
 	namespace
 	{
-		// The game is a 32-bit program, so there isn't much room.
-		constexpr size_t MAX_WAITING_BYTES = 48 * 1024 * 1024;
-
 		uint8_t Limit(int value)
 		{
 			return static_cast<uint8_t>(std::min(std::max(value, 0), 255));
@@ -82,7 +79,7 @@ namespace camera
 	void VideoWriter::Add(std::vector<uint8_t> pixels, int count)
 	{
 		std::unique_lock<std::mutex> lock(mutex);
-		const size_t most = std::max<size_t>(MAX_WAITING_BYTES / std::max<size_t>(pixels.size(), 1), 2);
+		const size_t most = std::max<size_t>(format.waiting_bytes / std::max<size_t>(pixels.size(), 1), 2);
 		changed.wait(lock, [&] { return failed || pictures.size() < 2 * most; });
 		if (failed)
 			return;

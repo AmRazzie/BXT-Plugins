@@ -145,6 +145,10 @@ namespace camera
 		virtual void SetOrder(const DemoOrder& order) = 0;
 		virtual Timeline DemoTimeline() = 0;
 		virtual std::string MoveDemo(double position) = 0;
+		// How fast demos can play, and how fast they do that now.
+		virtual std::vector<float> DemoSpeeds() = 0;
+		virtual float DemoSpeed() = 0;
+		virtual void SetDemoSpeed(float speed) = 0;
 		virtual std::string Rename(const std::string& name) = 0;
 		virtual size_t LongestName() = 0;
 		// Saves the settings of the selected camera as a kind. Returns what's wrong, like Rename().
@@ -333,6 +337,7 @@ namespace camera
 			std::function<std::string()> run; // Returns what to tell the player.
 			MenuAction action = MenuAction::NONE;
 			bool enabled = true;
+			bool chosen = false; // It's like that already.
 		};
 
 		// What the player types a name for.
@@ -352,6 +357,7 @@ namespace camera
 		void DropForCamera();
 		void DropForList();
 		void DropForDemo(bool pinned);
+		void DropForSpeed();
 		void ClickDrop();
 		void DrawDrop(Canvas& canvas);
 		bool RightClickPiece(const Piece& piece);
@@ -567,7 +573,7 @@ namespace camera
 		};
 		std::vector<Branch> tree, leaves; // What is shown, and everything that can be selected.
 		std::string options_part; // The selected one, on the page for options.
-		std::set<MenuPage> closed_pages = { MenuPage::MENU_OPTIONS, MenuPage::KEYS }; // So that all pages fit at first.
+		std::set<MenuPage> closed_pages = { MenuPage::NEW_CAMERA_OPTIONS, MenuPage::MENU_OPTIONS, MenuPage::KEYS }; // So that all pages fit at first.
 		int camera = 0, setting = 0;
 		int shown_name = 0; // The selected one in the last frame.
 		List name_list, setting_list;
