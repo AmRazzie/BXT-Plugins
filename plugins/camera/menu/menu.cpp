@@ -2227,7 +2227,7 @@ namespace camera
 			DrawBox(canvas, row, text, folder, inside, header);
 			const auto marked_area = inside || header ? InBox(row, header) : row;
 			if (i == found)
-				canvas.Fill(marked_area, SELECTED_IN_BOX);
+				canvas.Fill(marked_area, header ? SELECTED : SELECTED_IN_BOX);
 			else if (row.Has(mouse_x, mouse_y) && !scrolled && !list.Track().Has(mouse_x, mouse_y))
 				canvas.Fill(marked_area, BUTTON);
 			canvas.Text(row.x + 2 * GAP, row.y + (header ? 5 : 4), Fit(canvas, text, where - 3 * GAP), i == found || header ? ACCENT : WHITE);
@@ -2287,7 +2287,7 @@ namespace camera
 			}
 			const auto marked_area = boxes ? InBox(row, header) : row;
 			if (i == selected)
-				canvas.Fill(marked_area, boxes ? SELECTED_IN_BOX : SELECTED);
+				canvas.Fill(marked_area, boxes && !header ? SELECTED_IN_BOX : SELECTED);
 			else if (row.Has(mouse_x, mouse_y))
 				canvas.Fill(marked_area, BUTTON);
 			int width = row.width - 3 * GAP;
@@ -2394,7 +2394,7 @@ namespace camera
 				DrawBox(canvas, area, shown.name, heading, inside, header);
 				const auto marked_area = inside || header ? InBox(area, header) : area;
 				if (i == setting)
-					canvas.Fill(marked_area, SELECTED_IN_BOX);
+					canvas.Fill(marked_area, header ? SELECTED : SELECTED_IN_BOX);
 				else if (hover)
 					canvas.Fill(marked_area, BUTTON);
 				DrawDemo(canvas, shown, header ? Area{ area.x, area.y + 1, area.width, area.height } : area, i == setting || header ? ACCENT : WHITE, WHITE);
@@ -2815,7 +2815,7 @@ namespace camera
 			DrawBox(canvas, row, demo.name, folder, inside, header);
 			const auto marked_area = inside || header ? InBox(row, header) : row;
 			if (i == demo_setting)
-				canvas.Fill(marked_area, SELECTED_IN_BOX);
+				canvas.Fill(marked_area, header ? SELECTED : SELECTED_IN_BOX);
 			else if (Active() && !moving_buttons && !scrolled && row.Has(mouse_x, mouse_y) && !list.Track().Has(mouse_x, mouse_y))
 				canvas.Fill(marked_area, BUTTON);
 			canvas.Text(row.x + GAP, row.y + (header ? 5 : 4), Fit(canvas, demo.name, row.width - 3 * GAP), i == demo_setting || demo.plays || header ? ACCENT : WHITE);

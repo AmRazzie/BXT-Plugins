@@ -47,7 +47,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`moving.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/moving.cpp) | Moves the cameras that follow something. |
 | [`setups.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/setups.cpp) | Loads the save for a map, a demo or a folder when it starts, and keeps changes in the automatic one. |
 | [`saves.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/saves.cpp) | The files with the saves, the copies of demos, and keeping the files by map in step. |
-| [`kinds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/kinds.cpp) | The kinds of cameras to add, and `kinds.txt`. |
+| [`kinds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/kinds.cpp) | The presets for new cameras, and `kinds.txt`. |
 | [`auto.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/auto.cpp) | Selects the next camera without the player. |
 | [`path.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/path.cpp), [`paths.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/paths.cpp) | The way through the points of a path, and moving the cameras along it. |
 | [`crosshair.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/crosshair.cpp) | Where the player aims in the camera's view. |

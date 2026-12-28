@@ -72,7 +72,7 @@ Click the field next to the tabs or press I, and type a part of a name. It finds
 
 ## The options
 
-The tab **Options** has everything that isn't only for one camera. O opens it from every tab, and goes back again. Its parts are in a tree on the left, and a click opens or closes them.
+The tab **Options** has everything that isn't only for one camera. O opens it from every tab, and goes back again. Its parts are in a list on the left, and a click on an orange header opens or closes what is below it.
 
 | Part | What's there |
 | --- | --- |

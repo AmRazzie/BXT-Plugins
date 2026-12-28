@@ -7,7 +7,7 @@ This page is about the cameras of the [camera plugin](README.md). They work whil
 - [Commands](#commands)
 - [Settings](#settings)
 - [Multiple cameras](#multiple-cameras)
-- [Kinds of cameras](#kinds-of-cameras)
+- [Camera presets](#camera-presets)
 - [Switching by itself](#switching-by-itself)
 - [Moving along a path](#moving-along-a-path)
 - [Locking a camera](#locking-a-camera)
@@ -52,8 +52,8 @@ The buttons for the selected camera:
 
 | Button | What it does |
 | --- | --- |
-| **New camera** | Asks for the [kind of camera](#kinds-of-cameras) that you want, and adds it. |
-| **Place camera** | Puts a new camera where you are, or where the [freecam](#freecam) is. |
+| **New camera** | Asks for the [camera preset](#camera-presets) that you want, and adds a camera with it. |
+| **Place last preset** | Adds a camera with the preset that you chose last, without asking. While you fly, the new camera stays there and you fly on. |
 | **Control camera** | Lets you [fly the selected camera](#controlling-a-camera) to another place. |
 | **Turn with mouse** | Lets you [turn the camera](#turning-it-with-the-mouse) with your mouse while you play. Only cameras that move behind something have it. |
 | **Lock camera** | [Locks](#locking-a-camera) it, so that it can't be moved by accident. |
@@ -86,6 +86,7 @@ The tab **Path** is for [moving a camera along a path](#moving-along-a-path). `b
 | Command | What it does |
 | --- | --- |
 | `bxt_camera_place` | Places a new camera where you are, looking where you look. While you fly the freecam or a camera, it's placed there, and you go on flying. |
+| `bxt_camera_place_last` | The same, with the [camera preset](#camera-presets) that you chose last. |
 | `bxt_camera_set <x> <y> <z> <pitch> <yaw>` | Puts the selected camera at an exact position. `bxt_camera_place` prints this command, so you can copy it to a config file. |
 | `bxt_camera_remove` | Removes the selected camera, and selects the one before it. |
 | `bxt_camera_freecam` | Lets you fly around with a [temporary camera](#freecam). Use it again to stop. |
@@ -108,9 +109,9 @@ The tab **Path** is for [moving a camera along a path](#moving-along-a-path). `b
 | Command | What it does |
 | --- | --- |
 | `bxt_camera_add [name]` | Adds another camera where you are, or where the camera is while you control it, and selects it. Without a name, it gets a number. |
-| `bxt_camera_add_kind <kind>` | Adds a camera of this [kind](#kinds-of-cameras). Without a name, it lists the kinds. |
-| `bxt_camera_save_kind <name>` | Saves the settings of the selected camera as a kind. |
-| `bxt_camera_remove_kind <name>` | Removes a kind that you saved. |
+| `bxt_camera_add_preset <preset>` | Adds a camera with this [preset](#camera-presets). Without a name, it lists the presets. |
+| `bxt_camera_save_preset <name>` | Saves the settings of the selected camera as a preset. |
+| `bxt_camera_remove_preset <name>` | Removes a preset that you saved. |
 | `bxt_camera_select <name>` | Selects a camera, by its name or its number in the list. |
 | `bxt_camera_next`, `bxt_camera_previous` | Selects the next camera, or the one before. |
 | `bxt_camera_auto_copy` | All cameras of the map [switch like the selected one](#settings-for-switching). |
@@ -167,6 +168,7 @@ These are for [moving along a path](#moving-along-a-path). The points have numbe
 | `bxt_camera_cones` | `2` | Shows [the cameras in the level](#seeing-the-cameras-in-the-level): `0` none, `1` the selected one, `2` all. |
 | `bxt_camera_cones_long` | `0` | `1` draws everything that they see, until the walls. |
 | `bxt_camera_ray` | `0` | `1` draws a line from the middle of each shown camera to the wall. |
+| `bxt_camera_last_preset` | `Free camera` | The preset that **Place last preset** and `bxt_camera_place_last` use. It changes when you choose another one. |
 | `bxt_camera_default_belongs_to` | `map` | What new cameras are for while a demo without a [save](#saves) plays: `map`, `demo` or `folder`. |
 
 ### Settings for switching
@@ -265,17 +267,19 @@ When you select another camera, its name is shown in the picture for a moment. T
 
 If you only place one camera, you don't need any of this.
 
-## Kinds of cameras
+## Camera presets
 
-**New camera** in the menu, or `bxt_camera_add_kind`, adds one of these:
+**New camera** in the menu, or `bxt_camera_add_preset`, adds one of these:
 
-| Kind | What it does |
+| Preset | What it does |
 | --- | --- |
 | **Third person** | Follows behind you, and [your mouse turns it](#turning-it-with-the-mouse) right away. |
 | **Free camera** | Stays where you are, and you can [fly it](#freecam). |
 | **Free camera that follows** | The same, but it always looks at you. |
 
-You can click a kind, or press its number in the list. To make your own, set up a camera the way you like it, and choose **Another kind** at the end of the list. It saves the zoom, how the camera follows you, and its settings for following and switching, but not its place. Your kinds are in `kinds.txt` in the plugin's folder, and **Remove kind** removes the selected one.
+You can click a preset, or press its number in the list. To make your own, set up a camera the way you like it, and choose **Save as a preset** at the end of the list. It saves the zoom, how the camera follows you, and its settings for following and switching, but not its place. Your presets are in `kinds.txt` in the plugin's folder, and **Remove preset** removes the selected one.
+
+Before version 2.54, these were called kinds of cameras. The commands `bxt_camera_add_kind`, `bxt_camera_save_kind` and `bxt_camera_remove_kind` still work.
 
 ## Switching by itself
 
@@ -390,7 +394,7 @@ Choose a key for **Hold and scroll to zoom** in the options, under **Keybinds** 
 
 - You fly with your normal keys and mouse: the movement keys fly where the camera looks, jump goes up, duck goes down, and the walk key slows down. It goes through walls.
 - The mouse wheel with Alt zooms.
-- `bxt_camera_place` or **Place camera** leaves a camera where you are, and you go on flying. **New point** adds a point to the [path](#moving-along-a-path) of the selected camera there.
+- `bxt_camera_place_last` or **Place last preset** leaves a camera where you are, and you go on flying. **New point** adds a point to the [path](#moving-along-a-path) of the selected camera there.
 - You can record a video of what the freecam sees.
 - The player stands still in the meantime, and keeps ducking if they were ducking before, but monsters can still attack them. You control the player again when you load a save or change the map.
 
