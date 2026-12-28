@@ -195,7 +195,7 @@ namespace camera
 			OwnMenu menu;
 			menu.name = EXAMPLE;
 			menu.x = 0.02f;
-			menu.y = 0.3f;
+			menu.y = 0.5f;
 			menu.buttons = ExampleNames();
 			own.push_back(menu);
 			SaveOwn();
@@ -406,7 +406,9 @@ namespace camera
 		if (counts) {
 			if (guide.step > KEYS)
 				moves.push_back({ "Back", [this] { GoInGuide(guide.step - 1); } });
-			moves.push_back({ "Next", [this] { GoInGuide(guide.step + 1); }, guide.done });
+			// The last one has an answer to choose instead.
+			if (guide.example.empty())
+				moves.push_back({ "Next", [this] { GoInGuide(guide.step + 1); }, guide.done });
 		}
 
 		constexpr int LEAST_LINES = 3;

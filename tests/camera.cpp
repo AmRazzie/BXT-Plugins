@@ -5095,7 +5095,7 @@ static void TestLists()
 	draw();
 	wait();
 	// The example is only there until the player says no.
-	CHECK(actions.guide == 7 && has("A menu of your own") && ReadOwnMenus(actions.own).size() == 1);
+	CHECK(actions.guide == 7 && has("A menu of your own") && ReadOwnMenus(actions.own).size() == 1 && !has("Next\n"));
 	click_on("Back");
 	CHECK(actions.guide == 6 && actions.own.empty());
 	click_on("Next");
