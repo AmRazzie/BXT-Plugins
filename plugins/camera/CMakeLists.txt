@@ -2,7 +2,7 @@
 file(GLOB sources CONFIGURE_DEPENDS *.cpp cameras/*.cpp demos/*.cpp game/*.cpp menu/*.cpp video/*.cpp)
 add_plugin(camera ${sources})
 target_include_directories(camera PRIVATE . cameras demos game menu video)
-foreach(page CAMERAS.md DEMOS.md ENCODER.md TECHNICAL.md)
+foreach(page CAMERAS.md DEMOS.md MENU.md ENCODER.md TECHNICAL.md)
 	configure_file(${page} "${CMAKE_BINARY_DIR}/bxt_plugins/camera/${page}" COPYONLY)
 endforeach()
 if (WIN32)

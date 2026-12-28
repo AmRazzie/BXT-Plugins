@@ -9,7 +9,7 @@ Plugins for [BunnymodXT-Plugin](https://github.com/AmRazzie/BunnymodXT-Plugin/tr
 
 | Plugin | Kind | What it does |
 | --- | --- | --- |
-| [camera](plugins/camera) | DLL | A camera you place in the level, with its view in a corner of the screen or in a video, and a list to play demos and move in them. There are pages about its [cameras](plugins/camera/CAMERAS.md), [demos](plugins/camera/DEMOS.md), [videos](plugins/camera/ENCODER.md) and [how it works](plugins/camera/TECHNICAL.md). |
+| [camera](plugins/camera) | DLL | A camera you place in the level, with its view in a corner of the screen or in a video, and a menu to play demos and move in them. There are pages about its [cameras](plugins/camera/CAMERAS.md), [demos](plugins/camera/DEMOS.md), [menu](plugins/camera/MENU.md), [videos](plugins/camera/ENCODER.md) and [how it works](plugins/camera/TECHNICAL.md). |
 | [Debugger](plugins/Debugger) | DLL | Explains errors and crashes of plugins and Bunnymod XT, and what to do about them. |
 | [hlinspect](plugins/hlinspect) | Luau | Shows monster schedules, routes, sounds, scripted sequences and nodes. |
 | [presets](plugins/presets) | DLL | A menu for saving your settings, loaded plugins and key binds as presets. |
