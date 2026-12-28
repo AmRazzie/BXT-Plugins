@@ -79,6 +79,7 @@ namespace camera
 			// When the game closes, the plugin is unloaded only after Windows has stopped all other threads, which is too late
 			// for finishing a video.
 			StopRecording();
+			FinishSetup();
 			next_HUD_Shutdown();
 		}
 
@@ -87,7 +88,7 @@ namespace camera
 			view->ForgetEntities();
 			shown.reset();
 			follower.Reset();
-			UpdateBelongs();
+			UpdateSetup();
 			for (auto& map : cameras)
 				map.second.RestartAll();
 			visible.clear();
@@ -180,6 +181,7 @@ namespace camera
 				+ ", ground: " + std::to_string(player_ground.value) + " of " + std::to_string(player_ground.least) + " to "
 				+ std::to_string(player_ground.most) + ", feet: " + NumberText(player_feet)
 				+ "\n" + CrosshairStatus() + "\nSwitching: " + auto_switch::Status() + "\nLast switches: " + auto_switch::LastSwitches()
+				+ "\nSave: " + (UsedSave().empty() ? "none" : UsedSave()) + (SetupChanged() ? " with changes" : "") + ", for " + PlaceText(UsedPlace())
 				+ "\nLast click: " + menu_keys::LastClick());
 		}
 
@@ -190,13 +192,14 @@ namespace camera
 				{ "bxt_camera_menu", MenuCommand },
 				{ "bxt_camera_path_menu", PathMenuCommand },
 				{ "bxt_camera_demo_menu", DemoMenuCommand },
+				{ "bxt_camera_saves_menu", SavesMenuCommand },
 				{ "bxt_camera_options_menu", OptionsMenuCommand },
 				{ "bxt_camera_last_menu", LastMenuCommand },
 				{ "bxt_camera_hud", HudCommand },
 				{ "bxt_camera_record", RecordCommand },
 				{ "bxt_camera_status", StatusCommand },
 			};
-			for (const auto& part : { CameraCommands(), KindCommands(), path::Commands(), demo::Commands() })
+			for (const auto& part : { CameraCommands(), SaveCommands(), KindCommands(), path::Commands(), demo::Commands() })
 				all.insert(all.end(), part.begin(), part.end());
 			return all;
 		}
@@ -345,7 +348,7 @@ namespace camera
 			// For when the plugin is loaded in the middle of the game.
 			HookClient();
 			HookSetCrosshair();
-			UpdateBelongs();
+			UpdateSetup();
 			UpdateMenu();
 			demo::UpdateRecording();
 			if (Enabled(cvars.record_sound)) {
@@ -368,6 +371,7 @@ namespace camera
 		void BXT_CALL Unload(bxt_plugin*, const char*, void*)
 		{
 			StopRecording();
+			FinishSetup();
 			usage::Unload();
 			control::Reset();
 			ShowCrosshair();
@@ -421,7 +425,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	view = std::make_unique<Camera>(*game);
 	mixer = std::make_unique<Mixer>(*game);
 	plugin_folder = Folder();
-	saved = std::make_unique<SavedCameras>(plugin_folder / "cameras.txt");
+	OpenSaves();
 	OpenKinds();
 	OpenPresets();
 

@@ -3,7 +3,6 @@
 #include "pages.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <utility>
 
 #include "game_menu.hpp"
@@ -56,16 +55,6 @@ namespace camera
 		const std::vector<std::string> NEXT_COMES = {
 			"Never", "After some seconds", "After it first sees you", "When it doesn't see you", "At the end of its path"
 		};
-		const std::vector<std::string> BELONGS = { "map", "demo", "folder" };
-
-		Row BelongsRow(const Belongs& belongs)
-		{
-			const auto folder = belongs.to == Belongs::To::FOLDER ? belongs : BelongsNow(Belongs::To::FOLDER);
-			const auto text = folder.to == Belongs::To::FOLDER ? BelongsText(folder) : "the folder";
-			Row row{ "Show this camera in", nullptr, 0, 0, 1, { "The map", "The demo", char(std::toupper(text[0])) + text.substr(1) },
-				static_cast<int>(belongs.to), [](int value) { return RunCommand(BelongsCommand, { BELONGS[value].c_str() }); } };
-			return With(row, "In the map, it's always there. It can also be there only while this demo plays, or a demo of its folder.", Show::ALL);
-		}
 
 		Row StopRow(const char* name, bxt_cvar* cvar)
 		{
@@ -122,9 +111,6 @@ namespace camera
 				std::vector<Row> rows;
 				AddPart(rows, "View", {
 					With({ "Field of view", cvars.fov, MIN_FOV, MAX_FOV, 1 }, "How much the camera sees, in degrees. A smaller one zooms in."),
-					With({ "Position", nullptr, 0, 0, 1, { "Free", "Locked" }, placed->locked, [](int) { return RunCommand(LockCommand); } },
-						"A locked camera can't be moved or removed by accident."),
-					BelongsRow(placed->belongs),
 				});
 				// What does nothing with this camera now is only for the search.
 				const bool behind = follows && follow_mode == Follow::Mode::BEHIND;
@@ -141,16 +127,16 @@ namespace camera
 					AddPart(rows, name, part);
 				};
 				AddPart(rows, "Following", {
-					With({ "Follows", nullptr, 0, 0, 1, targets, !follows ? 0 : follow.entity ? 2 : 1, SetFollow },
+					With({ "Follow", nullptr, 0, 0, 1, targets, !follows ? 0 : follow.entity ? 2 : 1, SetFollow },
 						"Aim the camera at a monster or another moving thing, and you can choose that here too."),
-					With({ "How", nullptr, 0, 0, 1, { "Looks at it", "Moves behind it" }, follow_mode == Follow::Mode::BEHIND, SetFollowMode },
+					With({ "Follow style", nullptr, 0, 0, 1, { "Looks at it", "Moves behind it" }, follow_mode == Follow::Mode::BEHIND, SetFollowMode },
 						"It can stay at its place and only turn, or move behind it like in a third person game.", follows ? Show::SIMPLE : Show::SEARCH),
 				});
 				add_part("Following", {
 					{ DISTANCE, { "Distance", cvars.follow_distance, 0, 1000, 5 } },
 					{ HEIGHT, { "Height", cvars.follow_height, -200, 400, 5 } },
-					{ SIDE, { "Angle sideways", cvars.follow_side, -180, 180, 5 } },
-					{ TILT, { "Angle up, down", cvars.follow_tilt, -89, 89, 5 } },
+					{ SIDE, { "Turn left/right", cvars.follow_side, -180, 180, 5 } },
+					{ TILT, { "Tilt up/down", cvars.follow_tilt, -89, 89, 5 } },
 					{ KEEP_ANGLE, Switch("After you turn it", cvars.follow_keep_angle, "Goes back", "Keeps the angle") },
 					{ SMOOTH, { "Smoothness", cvars.follow_smooth, 0, 2, 0.05f } },
 					{ STEADY, { "Steady in jumps", cvars.follow_steady, 0, 1, 0.1f } },
@@ -159,7 +145,7 @@ namespace camera
 				add_part("Starting and stopping", {
 					{ STARTS, Switch("Starts to follow", cvars.follow_wait, "Right away", "When it sees it") },
 					{ OUT_OF_VIEW, StopRow("When out of view", cvars.follow_stop) },
-					{ OUT_SECONDS, { "Seconds until then", cvars.follow_stop_time, 0, 10, 0.25f } },
+					{ OUT_SECONDS, { "Wait before that (seconds)", cvars.follow_stop_time, 0, 10, 0.25f } },
 				});
 				AddPart(rows, SWITCHING_PART, Switching(*placed));
 				return rows;
@@ -172,14 +158,14 @@ namespace camera
 				std::vector<Row> rows;
 				AddPart(rows, "Picture", {
 					With(Switch("Show the picture", cvars.show), "The view of the selected camera, in a corner of your screen."),
-					With({ "Picture size", cvars.size, 0.05f, 1, 0.05f }, "How much of your screen the picture has. With 1 it covers everything."),
-					With({ "Picture position", cvars.position, 0, 0, 1, { "Top left", "Top right", "Bottom left", "Bottom right" }, corner == corners.end() ? 0 : static_cast<int>(corner - corners.begin()),
+					With({ "Camera view size", cvars.size, 0.05f, 1, 0.05f }, "How much of your screen the picture has. With 1 it covers everything."),
+					With({ "Camera view corner", cvars.position, 0, 0, 1, { "Top left", "Top right", "Bottom left", "Bottom right" }, corner == corners.end() ? 0 : static_cast<int>(corner - corners.begin()),
 						[corners](int value) {
 							api->cvar_set(plugin, cvars.position, corners[value].c_str());
 							return std::string();
 						} }, "In which corner of your screen the picture is."),
 				});
-				Row cones{ "Cameras in the level", cvars.cones, 0, 0, 1, { "Hidden", "The selected one", "All" }, static_cast<int>(Number(cvars.cones, 0, 2)), [](int value) {
+				Row cones{ "Show cameras in the map", cvars.cones, 0, 0, 1, { "Hidden", "The selected one", "All" }, static_cast<int>(Number(cvars.cones, 0, 2)), [](int value) {
 					SetNumber(cvars.cones, static_cast<float>(value));
 					return std::string();
 				} };
@@ -233,13 +219,6 @@ namespace camera
 			{
 				using auto_switch::When;
 				std::vector<Row> rows;
-				AddPart(rows, "View", {
-					With({ "Show cameras in", cvars.default_belongs, 0, 0, 1, { "The map", "The demo", "The folder" },
-						static_cast<int>(std::find(BELONGS.begin(), BELONGS.end(), LowerText(cvars.default_belongs)) - BELONGS.begin()) % 3, [](int value) {
-							api->cvar_set(plugin, cvars.default_belongs, BELONGS[value].c_str());
-							return std::string();
-						} }, "In the map, they are always there. They can also be only for the demo that plays then, or for its folder.", Show::ALL),
-				});
 				const auto row = [](Following setting, const Row& row, Show show = Show::ALL) { return With(row, FollowingHelp(setting), show); };
 				AddPart(rows, "Following", {
 					row(DISTANCE, { "Distance", cvars.default_distance, 0, 1000, 5 }, Show::SIMPLE),
@@ -252,7 +231,7 @@ namespace camera
 				AddPart(rows, "Starting and stopping", {
 					row(STARTS, Switch("Starts to follow", cvars.default_wait, "Right away", "When it sees it")),
 					row(OUT_OF_VIEW, StopRow("When out of view", cvars.default_stop)),
-					row(OUT_SECONDS, { "Seconds until then", cvars.default_stop_time, 0, 10, 0.25f },
+					row(OUT_SECONDS, { "Wait before that (seconds)", cvars.default_stop_time, 0, 10, 0.25f },
 						Number(cvars.default_stop, FollowSettings::KEEP, FollowSettings::RETURN) != FollowSettings::KEEP ? Show::ALL : Show::SEARCH),
 				});
 				const auto when = static_cast<When>(static_cast<int>(Number(cvars.default_auto_when, 0, static_cast<float>(NEXT_COMES.size() - 1))));
@@ -381,7 +360,6 @@ namespace camera
 				case MenuAction::FREECAM:
 				case MenuAction::ADD:
 				case MenuAction::PLACE:
-				case MenuAction::LOAD_ALL:
 				case MenuAction::PICTURE:
 				case MenuAction::HIDE_HUD:
 				case MenuAction::SIMPLE:
@@ -393,8 +371,6 @@ namespace camera
 					return cameras[Map()].All().size() > 1;
 				case MenuAction::TURN:
 					return Selected() && Selected()->follow.mode == Follow::Mode::BEHIND;
-				case MenuAction::SAVE_ALL:
-					return Selected() || !unused_cameras.empty() || !removed_cameras.empty();
 				default:
 					return Selected() != nullptr;
 				}
@@ -456,8 +432,6 @@ namespace camera
 				case MenuAction::SIMPLE:
 					SetNumber(cvars.menu_simple, camera::Enabled(cvars.menu_simple) ? 0.0f : 1.0f);
 					return "";
-				case MenuAction::SAVE_ALL: return RunCommand(SaveAllCommand);
-				case MenuAction::LOAD_ALL: return RunCommand(LoadAllCommand);
 				case MenuAction::RECORD: return RunCommand(RecordCommand);
 				case MenuAction::REMOVE: return RunCommand(RemoveCommand);
 				case MenuAction::DEFAULTS: return placed ? UseDefaults(*placed, false) : "";

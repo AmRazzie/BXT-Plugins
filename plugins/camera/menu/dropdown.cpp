@@ -73,7 +73,7 @@ namespace camera
 
 	void Menu::DropForList()
 	{
-		OpenDrop("All cameras", Choices({ MenuAction::ADD, MenuAction::PLACE, MenuAction::PREVIOUS, MenuAction::NEXT, MenuAction::SAVE_ALL, MenuAction::LOAD_ALL }, false));
+		OpenDrop("All cameras", Choices({ MenuAction::ADD, MenuAction::PLACE, MenuAction::PREVIOUS, MenuAction::NEXT, MenuAction::SAVE_NEW, MenuAction::LOAD_SAVE }, false));
 	}
 
 	void Menu::DropForDemo(bool pinned)
@@ -86,6 +86,27 @@ namespace camera
 			some.insert(some.end(), { MenuAction::RENAME_DEMO, MenuAction::DELETE_DEMO });
 		const auto start = demo->name.find_first_not_of(' ');
 		OpenDrop(start == std::string::npos ? "" : demo->name.substr(start), Choices(some, pinned));
+	}
+
+	void Menu::DropForNewSave()
+	{
+		const auto names = actions.SaveChoices();
+		std::vector<Choice> choices;
+		for (size_t i = 0; i < names.size(); ++i) {
+			Choice choice;
+			choice.text = names[i];
+			choice.run = [this, i] {
+				save_choice = static_cast<int>(i);
+				StartNaming(Naming::NEW_SAVE, "");
+				return std::string();
+			};
+			choices.push_back(std::move(choice));
+		}
+		if (choices.size() == 1) {
+			choices.front().run();
+			return;
+		}
+		OpenDrop("What is it for?", std::move(choices));
 	}
 
 	void Menu::DropForSpeed()
@@ -159,6 +180,19 @@ namespace camera
 			DropForCamera();
 			return true;
 		}
+		if (tab == MenuTab::SAVES && name_list.area.Has(mouse_x, mouse_y)) {
+			const int row = name_list.first + (static_cast<int>(mouse_y) - name_list.area.y) / row_height;
+			const auto names = Names();
+			std::vector<MenuAction> some = { MenuAction::SAVE_NEW, MenuAction::SAVES_FOLDER };
+			std::string title = "Saves";
+			if (row < static_cast<int>(names.size()) && names[row].find_first_of("+-") != names[row].find_first_not_of(' ')) {
+				ClickName(row);
+				title = actions.NameOfSave();
+				some = { MenuAction::LOAD_SAVE, MenuAction::SAVE_OVER, MenuAction::RENAME_SAVE, MenuAction::DELETE_SAVE };
+			}
+			OpenDrop(title, Choices(some, false));
+			return true;
+		}
 		const auto row = std::find_if(rows.begin(), rows.end(), [&](const Row& row) { return row.area.Has(mouse_x, mouse_y); });
 		if (row == rows.end() || row->setting >= static_cast<int>(settings.size()))
 			return false;
@@ -196,8 +230,10 @@ namespace camera
 				clicked = static_cast<int>(i);
 		if (clicked < 0) {
 			// Its top doesn't do anything.
-			if (!drop_area.Has(mouse_x, mouse_y))
+			if (!drop_area.Has(mouse_x, mouse_y)) {
 				drop = {};
+				opened_for_naming = false;
+			}
 			return;
 		}
 		if (!drop.choices[clicked].enabled)

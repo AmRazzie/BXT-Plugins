@@ -16,6 +16,7 @@ namespace camera
 	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL PathMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL SavesMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL OptionsMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL LastMenuCommand(bxt_plugin*, int, const char* const*, void*); // Like it was when it was closed.
 	void BXT_CALL HelpCommand(bxt_plugin*, int, const char* const*, void*);

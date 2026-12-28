@@ -21,19 +21,6 @@ namespace camera
 	{
 		bool just_asked = false;
 
-		// A click shouldn't end the game or another demo by accident, so it needs two.
-		bool Sure(const std::string& what)
-		{
-			static std::string asked;
-			static double asked_at = -100;
-			constexpr double ASK_SECONDS = 5;
-			const bool sure = asked == what && Now() - asked_at <= ASK_SECONDS;
-			just_asked = !sure;
-			asked = sure ? "" : what;
-			asked_at = Now();
-			return sure;
-		}
-
 		std::string AskToPlay(const std::string& what)
 		{
 			return "Click again to play " + what + "." + (game->PlayingDemo() ? "" : " This ends the game that you play now.");
@@ -160,6 +147,14 @@ namespace camera
 				auto recorded = Switch("Recorded demos have", cvars.demo_everything, "What's near you", "The whole level");
 				recorded.help = "\"The whole level\" also records what is outside your PVS, the parts of the level that the game doesn't send you because you can't see "
 					"them from where you are. Then a camera can be anywhere in the demo. The files get bigger.";
+				const std::vector<std::string> places = { "map", "demo", "folder" };
+				const auto place = std::find(places.begin(), places.end(), LowerText(cvars.default_belongs)) - places.begin();
+				Row cameras{ "New cameras are for", nullptr, 0, 0, 1, { "The map", "The demo", "Its folder" }, static_cast<int>(place) % 3, [places](int value) {
+					api->cvar_set(plugin, cvars.default_belongs, places[value].c_str());
+					return std::string();
+				} };
+				cameras.show = Show::ALL;
+				cameras.help = "Until there is a save for a demo or its folder, new cameras are for this. You can always choose when you save them.";
 				Row speed{ "How fast demos play", cvars.demo_speed, demo::LEAST_SPEED, demo::MOST_SPEED, 0.05f };
 				speed.help = "1 is normal. Sounds keep their normal speed. Videos that you record have the speed that you see.";
 				return {
@@ -169,6 +164,7 @@ namespace camera
 					recorded,
 					With({ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 }, "How far the buttons for back and forward go in a demo."),
 					speed,
+					cameras,
 				};
 			}
 
@@ -245,6 +241,19 @@ namespace camera
 		};
 	}
 
+	// A click shouldn't end the game or another demo by accident.
+	bool Sure(const std::string& what)
+	{
+		static std::string asked;
+		static double asked_at = -100;
+		constexpr double ASK_SECONDS = 5;
+		const bool sure = asked == what && Now() - asked_at <= ASK_SECONDS;
+		just_asked = !sure;
+		asked = sure ? "" : what;
+		asked_at = Now();
+		return sure;
+	}
+
 	std::vector<DemoFile> AllDemos()
 	{
 		return demos;
@@ -272,8 +281,8 @@ namespace camera
 			return wrong;
 		usage::Other("Renaming a demo");
 		ReadDemos();
-		Print("Renamed the demo \"" + path + "\" to \"" + folder + name + "\"." + (MoveBelongs(path, folder + name) ? ""
-			: " Its cameras in the file still belong to the old name, because the file couldn't be written."));
+		Print("Renamed the demo \"" + path + "\" to \"" + folder + name + "\"." + (MoveSaves(path, folder + name) ? ""
+			: " Its saved cameras still have the old name, because their files couldn't be changed."));
 		return "";
 	}
 

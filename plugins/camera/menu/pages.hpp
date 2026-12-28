@@ -30,6 +30,7 @@ namespace camera
 		std::string part = {}; // Of its page, see Setting.
 		std::string path = {}; // Of a demo, see Setting.
 		Show show = Show::SIMPLE;
+		bool info = false; // Only to read.
 	};
 	// The same row with its explanation.
 	Row With(Row row, const std::string& help, Show show = Show::SIMPLE);
@@ -56,6 +57,18 @@ namespace camera
 	MenuPart& CameraPart();
 	MenuPart& PathPart();
 	MenuPart& DemoPart();
+	MenuPart& SavesPart();
+	// The rows of the tree with the saves, and the selected one or -1.
+	std::vector<std::string> SaveNames();
+	int SelectedSaveName();
+	void ClickSave(int name);
+	void MoveSave(int direction);
+	std::string NameOfSave();
+	std::vector<std::string> SaveChoices();
+	std::string SaveNew(int choice, const std::string& name);
+	std::string RenameSelectedSave(const std::string& name);
+	// For what needs two clicks. Returns true for the second one.
+	bool Sure(const std::string& what);
 	// The same as in MenuActions.
 	std::vector<DemoFile> AllDemos();
 	void ReadDemos();

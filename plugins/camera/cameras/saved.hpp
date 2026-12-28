@@ -48,6 +48,12 @@ namespace camera
 		const std::string header;
 	};
 
+	// One line of such a file. Returns false if it's something else.
+	bool ParseCamera(const std::string& line, SavedCamera& camera);
+	std::string CameraLine(const SavedCamera& camera);
+	// Replaces the file. The old one stays if something goes wrong in the middle.
+	bool WriteLines(const std::filesystem::path& path, const std::vector<std::string>& lines);
+
 	// Without the difference between upper and lower case, like for the names of maps on Windows.
 	bool SameName(const std::string& a, const std::string& b);
 }

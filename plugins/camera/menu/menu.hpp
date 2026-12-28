@@ -51,6 +51,7 @@ namespace camera
 		// tab for options has them at the side.
 		std::string part = {};
 		bool plays = false; // This demo plays now.
+		bool info = false; // Only to read.
 		std::string path = {}; // Of this demo, with its folders. Empty for everything else.
 		Show show = Show::SIMPLE;
 	};
@@ -86,8 +87,8 @@ namespace camera
 		std::vector<std::string> buttons; // The names of their actions.
 	};
 
-	enum class MenuTab { CAMERAS, PATH, DEMOS, OPTIONS };
-	constexpr int TAB_COUNT = 4;
+	enum class MenuTab { CAMERAS, PATH, DEMOS, SAVES, OPTIONS };
+	constexpr int TAB_COUNT = 5;
 	// For the key that opens the menu like it was the last time.
 	constexpr MenuTab LAST_TAB = static_cast<MenuTab>(TAB_COUNT);
 	enum class MenuPage { MAIN,
@@ -103,12 +104,14 @@ namespace camera
 		SIMPLE, // Shows all settings, or only the simple ones.
 		SETTINGS, // Back to the main page.
 		// For cameras.
-		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, SAVE_ALL, LOAD_ALL, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT,
+		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT,
 		PREVIOUS,
 		AUTO, // Only a key, which opens the settings for switching.
 		MOMENT,
 		SCROLL, // For its key, which the player holds in the game while they turn the mouse wheel.
 		HOLD_TURN, // For its key, which the player holds in the menu while the mouse turns the camera.
+		// For saves. The other tabs also have the first two, which show this tab.
+		SAVE_NEW, LOAD_SAVE, SAVE_OVER, RENAME_SAVE, DELETE_SAVE, SAVES_FOLDER,
 		// For the path of a camera.
 		PATH_ADD, PATH_SET, PATH_REMOVE, PATH_PLAY, PATH_CLEAR,
 		// For demos.
@@ -116,6 +119,11 @@ namespace camera
 		RENAME_DEMO, DELETE_DEMO, // Only in the dropdown menu.
 		HIDE_OWN, // For the pin of a menu that the player made.
 		ADD_TO_OWN }; // The only button of one that has no others yet.
+
+	constexpr bool IsForSaves(MenuAction action)
+	{
+		return action >= MenuAction::SAVE_NEW && action <= MenuAction::SAVES_FOLDER;
+	}
 
 	// The part with the settings for when the next camera gets selected.
 	constexpr const char* SWITCHING_PART = "Automatic switching";
@@ -155,6 +163,21 @@ namespace camera
 		// Both get the path of a demo. The first one returns what's wrong, like Rename().
 		virtual std::string RenameDemo(const std::string& path, const std::string& name) = 0;
 		virtual std::string DeleteDemo(const std::string& path) = 0;
+		// The lock next to a camera in the list, and a click on it. The result is a message.
+		enum class Lock { IMPOSSIBLE, OPEN, LOCKED };
+		virtual Lock LockOf(int camera) = 0;
+		virtual std::string ToggleLock(int camera) = 0;
+		// The rows of the tree with the saves, and the selected one or -1. A click on a folder opens or closes it.
+		virtual std::vector<std::string> SaveNames() = 0;
+		virtual int SelectedSaveName() = 0;
+		virtual void ClickSave(int name) = 0;
+		virtual void MoveSave(int direction) = 0;
+		virtual std::string NameOfSave() = 0; // The selected one.
+		// What the player can save the cameras for now, and saving them for one of these. The functions with a name return
+		// what's wrong, like Rename().
+		virtual std::vector<std::string> SaveChoices() = 0;
+		virtual std::string SaveNew(int choice, const std::string& name) = 0;
+		virtual std::string RenameSave(const std::string& name) = 0;
 		virtual DemoOrder Order() = 0;
 		virtual void SetOrder(const DemoOrder& order) = 0;
 		virtual Timeline DemoTimeline() = 0;
@@ -357,7 +380,7 @@ namespace camera
 		};
 
 		// What the player types a name for.
-		enum class Naming { CAMERA, KIND, DEMO, NEW_MENU, OWN_MENU, PRESET };
+		enum class Naming { CAMERA, KIND, DEMO, NEW_MENU, OWN_MENU, PRESET, NEW_SAVE, SAVE };
 
 		// The rows for the player's menus, on the page for the menu.
 		struct OwnRow
@@ -374,6 +397,8 @@ namespace camera
 		void DropForList();
 		void DropForDemo(bool pinned);
 		void DropForSpeed();
+		// Asks what a new save is for, if there's more than one answer.
+		void DropForNewSave();
 		void ClickDrop();
 		void DrawDrop(Canvas& canvas);
 		bool RightClickPiece(const Piece& piece);
@@ -489,6 +514,10 @@ namespace camera
 		void DrawTabs(Canvas& canvas, const Area& area);
 		void DrawBar(Canvas& canvas, List& list);
 		void DrawNames(Canvas& canvas);
+		// The place for the lock in the list with the cameras. The number is the row on the screen.
+		Area LockArea(int row) const;
+		// The camera with the lock under the pointer, or -1.
+		int LockUnderPointer();
 		// Returns where the columns start.
 		std::vector<int> DrawDemo(Canvas& canvas, const Setting& demo, const Area& area, const Color& name, const Color& columns);
 		// A click on one sorts the list.
@@ -547,6 +576,7 @@ namespace camera
 		bool open = false, typing = false;
 		Naming naming = Naming::CAMERA;
 		std::string named_demo; // Its path.
+		int save_choice = 0; // What the new save is for.
 		bool opened_for_adding = false, opened_for_naming = false;
 		struct
 		{

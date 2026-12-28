@@ -23,7 +23,7 @@ namespace camera
 	namespace
 	{
 		// For each tab, and LAST_TAB.
-		const char* const OPEN_COMMANDS[TAB_COUNT + 1] = { "bxt_camera_menu", "bxt_camera_path_menu", "bxt_camera_demo_menu", "bxt_camera_options_menu", "bxt_camera_last_menu" };
+		const char* const OPEN_COMMANDS[TAB_COUNT + 1] = { "bxt_camera_menu", "bxt_camera_path_menu", "bxt_camera_demo_menu", "bxt_camera_saves_menu", "bxt_camera_options_menu", "bxt_camera_last_menu" };
 		int opened_with = 0; // The key that opened the menu.
 		std::string new_open_keys[TAB_COUNT + 1]; // Chosen in the menu for that.
 
@@ -112,6 +112,7 @@ namespace camera
 					setting.path = row.path;
 					setting.part = row.part;
 					setting.show = row.show;
+					setting.info = row.info;
 					if (setting.slider) {
 						setting.value = row.cvar ? api->cvar_float(plugin, row.cvar) : row.number;
 						setting.text = NumberText(setting.value);
@@ -316,6 +317,28 @@ namespace camera
 				api->cvar_set(plugin, cvars.own_menus, menus.c_str());
 			}
 
+			Lock LockOf(int camera) override
+			{
+				const auto& all = cameras[Map()].All();
+				if (camera < 0 || camera >= static_cast<int>(all.size()) || (all[camera].follow.mode == Follow::Mode::BEHIND && !all[camera].locked))
+					return Lock::IMPOSSIBLE;
+				return all[camera].locked ? Lock::LOCKED : Lock::OPEN;
+			}
+
+			std::string ToggleLock(int camera) override
+			{
+				return RunCommand(LockCommand, { std::to_string(camera + 1).c_str() });
+			}
+
+			std::vector<std::string> SaveNames() override { return camera::SaveNames(); }
+			int SelectedSaveName() override { return camera::SelectedSaveName(); }
+			void ClickSave(int name) override { camera::ClickSave(name); }
+			void MoveSave(int direction) override { camera::MoveSave(direction); }
+			std::string NameOfSave() override { return camera::NameOfSave(); }
+			std::vector<std::string> SaveChoices() override { return camera::SaveChoices(); }
+			std::string SaveNew(int choice, const std::string& name) override { return camera::SaveNew(choice, name); }
+			std::string RenameSave(const std::string& name) override { return RenameSelectedSave(name); }
+
 			std::vector<std::string> Presets() override
 			{
 				// The menu asks in every frame.
@@ -482,12 +505,12 @@ namespace camera
 
 			static MenuPart& Part(MenuTab tab)
 			{
-				return tab == MenuTab::DEMOS ? DemoPart() : tab == MenuTab::PATH ? PathPart() : CameraPart();
+				return tab == MenuTab::SAVES ? SavesPart() : tab == MenuTab::DEMOS ? DemoPart() : tab == MenuTab::PATH ? PathPart() : CameraPart();
 			}
 
 			static MenuPart& Part(MenuAction action)
 			{
-				return Part(action >= MenuAction::PLAY ? MenuTab::DEMOS : action >= MenuAction::PATH_ADD ? MenuTab::PATH : MenuTab::CAMERAS);
+				return Part(IsForSaves(action) ? MenuTab::SAVES : action >= MenuAction::PLAY ? MenuTab::DEMOS : action >= MenuAction::PATH_ADD ? MenuTab::PATH : MenuTab::CAMERAS);
 			}
 
 			static std::vector<Row> Rows(MenuTab tab, MenuPage page)
@@ -896,7 +919,7 @@ namespace camera
 				return !name.empty() && (name == new_open_keys[static_cast<int>(tab)] || SameName(name, menu_actions.OpenKey(tab)));
 			};
 			// The key for another tab shows it first.
-			const bool any = opens(MenuTab::CAMERAS) || opens(MenuTab::PATH) || opens(MenuTab::DEMOS) || opens(MenuTab::OPTIONS);
+			const bool any = opens(MenuTab::CAMERAS) || opens(MenuTab::PATH) || opens(MenuTab::DEMOS) || opens(MenuTab::SAVES) || opens(MenuTab::OPTIONS);
 			Give(key, opens(LAST_TAB) || (any ? opens(menu.Tab()) : key == opened_with));
 			return true;
 		}
@@ -1025,7 +1048,7 @@ namespace camera
 				opened_with = 0;
 			} else if (action >= MenuAction::PLAY && menu.DemosDetached()) {
 				text = menu.RunDemo(action);
-			} else if (action == MenuAction::OPTIONS || action == MenuAction::SEARCH || action == MenuAction::AUTO || action == MenuAction::PLAY || (action == MenuAction::PLAY_FOLDER && !stops)
+			} else if (action == MenuAction::OPTIONS || action == MenuAction::SEARCH || action == MenuAction::LOAD_SAVE || (action == MenuAction::SAVE_NEW && menu_actions.Enabled(action)) || action == MenuAction::AUTO || action == MenuAction::PLAY || (action == MenuAction::PLAY_FOLDER && !stops)
 				|| ((action == MenuAction::ADD || action == MenuAction::RENAME) && menu_actions.Enabled(action))) {
 				if (OpenMenu())
 					menu.OpenFor(action);
@@ -1077,6 +1100,11 @@ namespace camera
 	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*)
 	{
 		OpenTab(MenuTab::DEMOS);
+	}
+
+	void BXT_CALL SavesMenuCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		OpenTab(MenuTab::SAVES);
 	}
 
 	void BXT_CALL OptionsMenuCommand(bxt_plugin*, int, const char* const*, void*)

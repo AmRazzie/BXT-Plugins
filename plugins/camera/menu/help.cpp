@@ -25,8 +25,12 @@ namespace camera
 		case MenuAction::REMOVE:
 			return kinds ? "Removes the selected kind, if it's one of yours." : "Removes the selected camera from this map.";
 		case MenuAction::LOCK: return "A locked camera can't be moved or removed until you unlock it.";
-		case MenuAction::SAVE_ALL: return "Saves all cameras of this map to a file.";
-		case MenuAction::LOAD_ALL: return "Gets back all cameras that you saved for this map.";
+		case MenuAction::SAVE_NEW: return "Saves all cameras with their settings and paths under a new name.";
+		case MenuAction::LOAD_SAVE: return "Replaces the cameras with the ones of a save. The tab for saves has the list.";
+		case MenuAction::SAVE_OVER: return "Replaces the selected save with the cameras that are here now.";
+		case MenuAction::RENAME_SAVE: return "Gives the selected save another name.";
+		case MenuAction::DELETE_SAVE: return "Moves the selected save to the recycle bin of Windows. It asks for a second click.";
+		case MenuAction::SAVES_FOLDER: return "Opens the folder with the selected save in Windows.";
 		case MenuAction::DEFAULTS: return "Gives this camera the default settings for following. They are in the options.";
 		case MenuAction::MAKE_DEFAULT: return "The settings for following of this camera become the default settings for new cameras.";
 		case MenuAction::PATH_ADD: return "Adds a point to the path, where the camera is, or the freecam while you fly it.";

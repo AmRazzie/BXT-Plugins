@@ -46,8 +46,8 @@ namespace camera
 			{ MenuAction::RENAME, "Rename", "rename", 'r' },
 			{ MenuAction::REMOVE, "Remove", "remove", K_DEL },
 			{ MenuAction::LOCK, "Lock camera", "lock", 'k' },
-			{ MenuAction::SAVE_ALL, "Save all", "save", 's' },
-			{ MenuAction::LOAD_ALL, "Load all", "load", 'l' },
+			{ MenuAction::SAVE_NEW, "Save as new", "save", 's' },
+			{ MenuAction::LOAD_SAVE, "Load", "load", 'l' },
 			{ MenuAction::DEFAULTS, "Use defaults", "defaults", 'd' },
 			{ MenuAction::MAKE_DEFAULT, "Make default", "make_default", 'm' },
 			{ MenuAction::SETTINGS, "Camera settings", "", 0 },
@@ -60,7 +60,7 @@ namespace camera
 			{ MenuAction::PATH_REMOVE, "Remove point", "path_remove", 'z' },
 			{ MenuAction::PATH_PLAY, "Play path", "path_play", 'g' },
 			{ MenuAction::PATH_CLEAR, "Remove path", "path_clear", 0 },
-			{ MenuAction::SAVE_ALL, "Save all", "save", 's' },
+			{ MenuAction::SAVE_NEW, "Save as new", "save", 's' },
 		},
 		{
 			{ MenuAction::PLAY, "Play", "", K_ENTER },
@@ -73,6 +73,14 @@ namespace camera
 			{ MenuAction::OPEN_FOLDER, "Game folder", "game_folder", 0 },
 			{ MenuAction::RECORD_DEMO, "Record demo", "record_demo", 'b' },
 		},
+		{
+			{ MenuAction::SAVE_NEW, "Save as new", "save", 's' },
+			{ MenuAction::LOAD_SAVE, "Load", "load", 'l' },
+			{ MenuAction::SAVE_OVER, "Save over it", "save_over", 0 },
+			{ MenuAction::RENAME_SAVE, "Rename", "rename_save", 'r' },
+			{ MenuAction::DELETE_SAVE, "Delete", "delete_save", K_DEL },
+			{ MenuAction::SAVES_FOLDER, "Open folder", "saves_folder", 0 },
+		},
 		{},
 	};
 
@@ -84,7 +92,7 @@ namespace camera
 		return all;
 	}
 	const std::vector<ActionInfo> ACTIONS[TAB_COUNT] = {
-		Together(TAB_ACTIONS[0]), Together(TAB_ACTIONS[1]), Together(TAB_ACTIONS[2]), Together(TAB_ACTIONS[3]),
+		Together(TAB_ACTIONS[0]), Together(TAB_ACTIONS[1]), Together(TAB_ACTIONS[2]), Together(TAB_ACTIONS[3]), Together(TAB_ACTIONS[4]),
 	};
 
 	const std::vector<MenuAction> COMMON_BUTTONS = {
@@ -107,6 +115,9 @@ namespace camera
 				MenuAction::DEMO_PAUSE, MenuAction::DEMO_BACK, MenuAction::DEMO_FORWARD,
 				MenuAction::DEMO_SLOWER, MenuAction::DEMO_SPEED, MenuAction::DEMO_FASTER,
 				MenuAction::OPEN_FOLDER, MenuAction::RECORD_DEMO };
+		case MenuTab::SAVES:
+			return { MenuAction::SAVE_NEW, MenuAction::LOAD_SAVE, MenuAction::SAVE_OVER, MenuAction::RENAME_SAVE, MenuAction::DELETE_SAVE,
+				MenuAction::SAVES_FOLDER };
 		default:
 			return {};
 		}
@@ -115,10 +126,10 @@ namespace camera
 	std::vector<MenuAction> WithoutButton(MenuTab tab)
 	{
 		if (tab == MenuTab::PATH)
-			return { MenuAction::SAVE_ALL };
+			return { MenuAction::SAVE_NEW };
 		if (tab != MenuTab::CAMERAS)
 			return {};
-		return { MenuAction::RENAME, MenuAction::SAVE_ALL, MenuAction::LOAD_ALL, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT };
+		return { MenuAction::RENAME, MenuAction::SAVE_NEW, MenuAction::LOAD_SAVE, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT };
 	}
 
 	// These show something in the menu.
@@ -199,9 +210,9 @@ namespace camera
 	{
 		// The first ones need a list, and the others are only keys.
 		const std::vector<MenuAction> without = { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::SETTINGS, MenuAction::SCROLL, MenuAction::HOLD_TURN, MenuAction::TAB,
-			MenuAction::POINTER, MenuAction::CLOSE };
+			MenuAction::POINTER, MenuAction::CLOSE, MenuAction::RENAME_SAVE, MenuAction::DELETE_SAVE };
 		std::vector<MenuAction> some;
-		for (const auto& all : { COMMON_ACTIONS, TAB_ACTIONS[0], TAB_ACTIONS[1], TAB_ACTIONS[2] })
+		for (const auto& all : { COMMON_ACTIONS, TAB_ACTIONS[0], TAB_ACTIONS[1], TAB_ACTIONS[2], TAB_ACTIONS[3] })
 			for (const auto& info : all)
 				if (!Has(without, info.action) && !Has(some, info.action))
 					some.push_back(info.action);
