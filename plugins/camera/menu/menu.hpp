@@ -213,6 +213,9 @@ namespace camera
 		virtual std::string OpenKey(MenuTab tab) = 0;
 		// An empty text removes it.
 		virtual void SetOpenKey(MenuTab tab, const std::string& key) = 0;
+		// What the player answered when ffmpeg was missing.
+		enum class Ffmpeg { PAGE, FOLDER, NEVER };
+		virtual std::string AnswerFfmpeg(Ffmpeg answer) = 0;
 		// Where the player moved the menu: two numbers from 0 to 1, or an empty text.
 		virtual std::string Position() = 0;
 		virtual void SetPosition(const std::string& position) = 0;
@@ -322,6 +325,10 @@ namespace camera
 		void Tell(const std::string& text) { message = text; }
 		// What the player has to hold, or an empty text without a key.
 		std::string HowToTurn();
+		// Tells the player where to get ffmpeg, in the same place as the guide.
+		void AskForFfmpeg() { ffmpeg = FfmpegQuestion::ASKS; }
+		bool AsksForFfmpeg() const { return ffmpeg != FfmpegQuestion::NO; }
+		void ForgetFfmpeg() { ffmpeg = FfmpegQuestion::NO; }
 		// The button under the pointer in the last frame, for looking into problems.
 		std::string PointedButton();
 		// If the player chose one, the menu only gets the mouse and the keys while it's held. The game has them before that.
@@ -675,6 +682,8 @@ namespace camera
 			bool held = false;
 			float x = -1, y = -1; // Where the player moved it.
 		} guide;
+		enum class FfmpegQuestion { NO, ASKS, DOWNLOADS } ffmpeg = FfmpegQuestion::NO;
+		void FfmpegText(std::string& heading, std::string& text, std::vector<GuideButton>& choices);
 		int cameras_for_guide = 0, guide_place = 7;
 		Area guide_area;
 		std::vector<GuideButton> guide_buttons;

@@ -916,7 +916,7 @@ namespace camera
 				return;
 			}
 			actions.SetOpenKey(row.tab, name);
-			message = name + " opens and closes the menu now. What it did before is replaced.";
+			message = name + " opens and closes the menu now, instead of what it does in the game.";
 			return;
 		}
 		if (!OpensTab(name).empty()) {
@@ -1395,6 +1395,10 @@ namespace camera
 		const auto& changed = settings[index];
 		float value = changed.value + direction * changed.step;
 		if (changed.slider) {
+			// The next multiple of the step, so that every slider can get to 0.
+			constexpr double NEAR_ENOUGH = 0.001;
+			const double steps = changed.value / static_cast<double>(changed.step);
+			value = static_cast<float>((direction > 0 ? std::floor(steps + NEAR_ENOUGH) + 1 : std::ceil(steps - NEAR_ENOUGH) - 1) * changed.step);
 			value = std::min(std::max(value, changed.min), changed.max);
 		} else {
 			// The other end comes after the last one.
@@ -1414,8 +1418,10 @@ namespace camera
 			return;
 		const auto& changed = settings[dragged];
 		const float part = std::min(std::max((mouse_x - row->slider.x) / std::max(row->slider.width - 1, 1), 0.0f), 1.0f);
-		const float steps = std::round((changed.max - changed.min) * part / changed.step);
-		const float value = std::min(changed.min + steps * changed.step, changed.max);
+		// Multiples of the step, so that every slider can get to 0. Its ends can be something else.
+		const float raw = changed.min + (changed.max - changed.min) * part;
+		const float value = part <= 0 ? changed.min : part >= 1 ? changed.max
+			: std::min(std::max(std::round(raw / changed.step) * changed.step, changed.min), changed.max);
 		if (value == changed.value)
 			return;
 		message = SetPlace(places[dragged], value);

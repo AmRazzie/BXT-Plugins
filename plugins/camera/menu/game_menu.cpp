@@ -7,11 +7,13 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <utility>
 
 #include "HLSDK/public/keydefs.h"
 
 #include "demo.hpp"
+#include "files.hpp"
 #include "layout.hpp"
 #include "pages.hpp"
 #include "presets.hpp"
@@ -47,7 +49,62 @@ namespace camera
 		// For each tab, and LAST_TAB.
 		const char* const OPEN_COMMANDS[TAB_COUNT + 1] = { "bxt_camera_menu", "bxt_camera_path_menu", "bxt_camera_demo_menu", "bxt_camera_saves_menu", "bxt_camera_options_menu", "bxt_camera_last_menu" };
 		int opened_with = 0; // The key that opened the menu.
-		std::string new_open_keys[TAB_COUNT + 1]; // Chosen in the menu for that.
+		// The keys for them that were chosen in the menu. The plugin has these itself, so that they are the same in every
+		// game folder. Binds of the game for the commands work too.
+		const char* const OPEN_NAMES[TAB_COUNT + 1] = { "cameras", "campath", "demos", "saves", "options", "last" };
+		const char NO_KEY[] = "NONE";
+
+		std::map<std::string, std::string> OwnOpenKeys()
+		{
+			std::map<std::string, std::string> keys;
+			std::istringstream stream(camera::Text(cvars.open_keys));
+			for (std::string word; stream >> word;) {
+				const auto equals = word.find('=');
+				if (equals != std::string::npos && equals + 1 < word.size())
+					keys[word.substr(0, equals)] = word.substr(equals + 1);
+			}
+			return keys;
+		}
+
+		void SetOwnOpenKey(MenuTab tab, const std::string& key)
+		{
+			auto keys = OwnOpenKeys();
+			keys[OPEN_NAMES[static_cast<int>(tab)]] = key.empty() ? NO_KEY : key;
+			std::string text;
+			for (const auto& one : keys)
+				text += (text.empty() ? "" : " ") + one.first + "=" + one.second;
+			api->cvar_set(plugin, cvars.open_keys, text.c_str());
+		}
+
+		std::string OwnOpenKey(MenuTab tab)
+		{
+			const auto keys = OwnOpenKeys();
+			const auto found = keys.find(OPEN_NAMES[static_cast<int>(tab)]);
+			return found == keys.end() || found->second == NO_KEY ? "" : found->second;
+		}
+
+		std::string BoundOpenKey(MenuTab tab)
+		{
+			const auto client = game->Client();
+			const auto key = client ? client->Key_LookupBinding(OPEN_COMMANDS[static_cast<int>(tab)]) : nullptr;
+			return key ? key : "";
+		}
+
+		// Binds from before the plugin had its own keys.
+		void TakeOpenKeys()
+		{
+			constexpr double SECONDS = 1;
+			static double last = -SECONDS;
+			if (Now() - last < SECONDS)
+				return;
+			last = Now();
+			const auto keys = OwnOpenKeys();
+			for (int i = 0; i <= TAB_COUNT; ++i) {
+				const auto bound = BoundOpenKey(static_cast<MenuTab>(i));
+				if (!keys.count(OPEN_NAMES[i]) && !bound.empty() && bound.find(' ') == std::string::npos)
+					SetOwnOpenKey(static_cast<MenuTab>(i), bound);
+			}
+		}
 
 		void RunInGame(MenuAction action);
 		std::string ChooseLayout(ButtonLayout layout);
@@ -55,6 +112,7 @@ namespace camera
 		std::string EditOrder();
 		std::string ResetSize(bool reset);
 		void Tell(const std::string& text);
+		void OpenTab(MenuTab tab);
 
 		const char* const DEMO_UNUSED[] = { "+forward", "+back", "+moveleft", "+moveright", "+left", "+right", "+jump", "+duck", "+speed",
 			"+attack", "+attack2", "+use", "+reload" };
@@ -496,21 +554,27 @@ namespace camera
 
 			std::string OpenKey(MenuTab tab) override
 			{
-				const auto client = game->Client();
-				const auto key = client ? client->Key_LookupBinding(OPEN_COMMANDS[static_cast<int>(tab)]) : nullptr;
-				return key ? key : "";
+				const auto own = OwnOpenKey(tab);
+				return own.empty() ? BoundOpenKey(tab) : own;
+			}
+
+			std::string AnswerFfmpeg(Ffmpeg answer) override
+			{
+				if (answer == Ffmpeg::PAGE)
+					return OpenPage(FFMPEG_PAGE);
+				if (answer == Ffmpeg::FOLDER)
+					return OpenFolder(plugin_folder);
+				SetNumber(cvars.record_ffmpeg, 0);
+				return "Windows makes your videos from now on. \"Use ffmpeg\" in the options for recording changes that.";
 			}
 
 			void SetOpenKey(MenuTab tab, const std::string& key) override
 			{
-				const auto old = OpenKey(tab);
+				const auto old = BoundOpenKey(tab);
 				if (!old.empty() && !SameName(old, key))
 					api->run(plugin, ("unbind \"" + old + "\"").c_str());
 				opened_with = 0;
-				new_open_keys[static_cast<int>(tab)] = key;
-				if (key.empty())
-					return;
-				api->run(plugin, ("bind \"" + key + "\" \"" + OPEN_COMMANDS[static_cast<int>(tab)] + "\"").c_str());
+				SetOwnOpenKey(tab, key);
 			}
 
 			double Time() override
@@ -930,6 +994,14 @@ namespace camera
 			return MenuOpen() && (menu.Typing() || !menu.HasPointerKey() || (pointer_key && IsFixed(key)));
 		}
 
+		bool Closes(int key)
+		{
+			const auto opens = [name = KeyName(key)](MenuTab tab) { return !name.empty() && SameName(name, menu_actions.OpenKey(tab)); };
+			// The key for another tab shows it first.
+			const bool any = opens(MenuTab::CAMERAS) || opens(MenuTab::PATH) || opens(MenuTab::DEMOS) || opens(MenuTab::SAVES) || opens(MenuTab::OPTIONS);
+			return opens(LAST_TAB) || (any ? opens(menu.Tab()) : key == opened_with);
+		}
+
 		bool Take(int key, int down)
 		{
 			if (key == K_SHIFT)
@@ -971,12 +1043,7 @@ namespace camera
 				return true;
 			if (Repeated(key))
 				return true;
-			const auto opens = [name = KeyName(key)](MenuTab tab) {
-				return !name.empty() && (name == new_open_keys[static_cast<int>(tab)] || SameName(name, menu_actions.OpenKey(tab)));
-			};
-			// The key for another tab shows it first.
-			const bool any = opens(MenuTab::CAMERAS) || opens(MenuTab::PATH) || opens(MenuTab::DEMOS) || opens(MenuTab::SAVES) || opens(MenuTab::OPTIONS);
-			Give(key, opens(LAST_TAB) || (any ? opens(menu.Tab()) : key == opened_with));
+			Give(key, Closes(key));
 			return true;
 		}
 	}
@@ -1064,6 +1131,12 @@ namespace camera
 				usage::Button(MenuAction::SCROLL, "key");
 				return true;
 			}
+			const auto name = KeyName(key);
+			for (int i = 0; i <= TAB_COUNT && !name.empty(); ++i)
+				if (SameName(name, OwnOpenKey(static_cast<MenuTab>(i)))) {
+					static_cast<MenuTab>(i) == LAST_TAB ? LastMenuCommand(nullptr, 0, nullptr, nullptr) : OpenTab(static_cast<MenuTab>(i));
+					return true;
+				}
 			const std::string bound = binding ? binding : "";
 			if ((!open && !all && !detached) || (shares && !pointer_key) || (shares ? IsForWalking(bound) : IsForPlayer(bound))
 				|| std::find(std::begin(OPEN_COMMANDS), std::end(OPEN_COMMANDS), bound) != std::end(OPEN_COMMANDS))
@@ -1186,6 +1259,20 @@ namespace camera
 		Print(runs ? "The guide is closed. bxt_camera_guide starts it again." : "The guide is on your screen. bxt_camera_guide closes it.");
 	}
 
+	void BXT_CALL FfmpegCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		Print(menu_actions.AnswerFfmpeg(MenuActions::Ffmpeg::PAGE));
+		Print("Download ffmpeg-release-essentials.zip there, and copy only ffmpeg.exe from its folder bin to " + plugin_folder.u8string());
+	}
+
+	void AskForFfmpeg()
+	{
+		// Once is enough until the game starts again.
+		static bool asked = false;
+		if (!std::exchange(asked, true))
+			menu.AskForFfmpeg();
+	}
+
 	void BXT_CALL HelpCommand(bxt_plugin*, int, const char* const*, void*)
 	{
 		const struct { const char* name; const char* text; } COMMANDS[] = {
@@ -1203,9 +1290,10 @@ namespace camera
 		Print("The most important commands:");
 		std::string menu_key;
 		for (const auto& command : COMMANDS) {
+			const auto open = std::find(std::begin(OPEN_COMMANDS), std::end(OPEN_COMMANDS), std::string(command.name));
 			const auto client = game->Client();
 			const auto found = client ? client->Key_LookupBinding(command.name) : nullptr;
-			const std::string key = found ? found : "";
+			const std::string key = open != std::end(OPEN_COMMANDS) ? menu_actions.OpenKey(static_cast<MenuTab>(open - std::begin(OPEN_COMMANDS))) : found ? found : "";
 			if (std::string(command.name) == OPEN_COMMANDS[0])
 				menu_key = key;
 			std::string name = command.name;
@@ -1246,6 +1334,9 @@ namespace camera
 
 	void UpdateMenu()
 	{
+		TakeOpenKeys();
+		if (menu.AsksForFfmpeg() && (HasFfmpeg() || !Enabled(cvars.record_ffmpeg)))
+			menu.ForgetFfmpeg();
 		const auto followed = UpdateAiming();
 		if (!followed.empty())
 			menu.IsOpen() ? menu.Tell(followed) : Tell(followed);

@@ -164,7 +164,8 @@ The menu changes most of these for you.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `bxt_camera_menu_simple` | `1` | `1` shows the settings that most people need, and `0` shows all of them. |
+| `bxt_camera_open_keys` | | The keybinds that open the menu, if you chose them in the menu. |
+| `bxt_camera_menu_simple` | `0` | `1` shows the settings that most people need, and `0` shows all of them. |
 | `bxt_camera_menu_speed` | `1` | Speed of the mouse pointer in the menu. |
 | `bxt_camera_menu_transparency` | `10` | How much you see through the menu, in percent. |
 | `bxt_camera_menu_position` | | Where you moved the menu, as a part of the screen, such as `0.5 1`. Nothing puts it next to the camera's picture. |

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "files.hpp"
 #include "game_menu.hpp"
 #include "hud.hpp"
 #include "record.hpp"
@@ -270,7 +271,7 @@ namespace camera
 					SetNumber(cvars.record_quality, value ? GOOD : 0.0f);
 					return std::string();
 				} };
-				return {
+				std::vector<Row> rows = {
 					With(size, "The height of videos. A video never gets bigger than the game's window."),
 					With({ "Frames per second", cvars.record_fps, 10, 240, 10 }, "More looks smoother, and is more work for your computer."),
 					With(kind, "With a bitrate, you know how big the file gets. With picture quality, every scene looks equally good, and the file gets as big as it needs to."),
@@ -283,6 +284,10 @@ namespace camera
 					With(Switch("Use ffmpeg", cvars.record_ffmpeg, "No", "If it's there"),
 						"It needs ffmpeg.exe in the plugin's folder. Without it, the encoder of Windows makes the videos, which can fail for big ones.", Show::ALL),
 				};
+				if (!HasFfmpeg())
+					rows.push_back(With({ "ffmpeg.exe", nullptr, 0, 0, 1, { "Not there, click to get it" }, 0, [](int) { return OpenPage(FFMPEG_PAGE); } },
+						"Opens the page for downloading it. Copy only ffmpeg.exe from the folder bin of that download to bxt_plugins\\camera."));
+				return rows;
 			}
 
 			std::vector<Row> Defaults() override

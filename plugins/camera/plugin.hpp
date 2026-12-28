@@ -95,6 +95,7 @@ namespace camera
 		bxt_cvar* default_keep_angle;
 		bxt_cvar* menu_speed;
 		bxt_cvar* menu_keys;
+		bxt_cvar* open_keys;
 		bxt_cvar* menu_simple;
 		bxt_cvar* game_keys;
 		bxt_cvar* menu_position;

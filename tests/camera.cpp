@@ -854,6 +854,14 @@ static void TestPlugin()
 	CHECK(bxt_plugin_main(&api, nullptr));
 	CHECK(fake.detours.size() == 22);
 	first_cvars = fake.cvars;
+	// Most tests are older than these defaults.
+	for (const auto& one : std::map<std::string, std::string>{ { "size", "0.3" }, { "crosshair", "1" }, { "speed", "1" }, { "select_time", "0" }, { "cones_long", "0" },
+			{ "ray", "0" }, { "path_show_in_picture", "0" }, { "follow_height", "40" }, { "follow_stop", "0" }, { "default_select_time", "0" },
+			{ "default_height", "40" }, { "default_stop", "0" }, { "menu_simple", "1" }, { "record_fps", "60" },
+			{ "record_hud", "1" }, { "record_quality", "0" }, { "record_ffmpeg", "0" } }) {
+		CHECK(first_cvars.at("bxt_camera_" + one.first) != one.second);
+		fake.cvars["bxt_camera_" + one.first] = one.second;
+	}
 	// The other tests are for players who are done with it.
 	fake.cvars["bxt_camera_guide_step"] = "-1";
 	UseWholeMenu();
@@ -3956,6 +3964,8 @@ static void TestLists()
 		std::string open_keys[TAB_COUNT + 1] = { "f8", "", "f9", "", "" };
 		std::string OpenKey(MenuTab tab) override { return open_keys[static_cast<int>(tab)]; }
 		void SetOpenKey(MenuTab tab, const std::string& key) override { open_keys[static_cast<int>(tab)] = key; }
+		std::vector<Ffmpeg> ffmpeg;
+		std::string AnswerFfmpeg(Ffmpeg answer) override { ffmpeg.push_back(answer); return ""; }
 		std::string Position() override { return "0 0"; }
 		void SetPosition(const std::string&) override {}
 		std::string buttons;
@@ -5571,8 +5581,15 @@ static void TestMenu()
 	CHECK(drawn("S is already used in the menu."));
 	key(K_ENTER);
 	key(K_F1 + 8);
-	CHECK(fake.ran == "bind \"F9\" \"bxt_camera_menu\"");
+	// The plugin has it, without a bind of the game.
+	CHECK(cvars["bxt_camera_open_keys"] == "cameras=F9" && fake.ran.find("bind \"F9\"") == std::string::npos);
 	key('o');
+	key(K_F1 + 8);
+	draw();
+	CHECK(!drawn("Cameras"));
+	key(K_F1 + 8);
+	draw();
+	CHECK(drawn("Search") && IsSelected("Cameras"));
 	key(K_F1 + 8);
 	draw();
 	CHECK(!drawn("Cameras"));
@@ -6272,6 +6289,8 @@ static void TestFirstMenus()
 	for (const auto name : { "bxt_camera_menu_simple", "bxt_camera_menu_keys", "bxt_camera_buttons_position", "bxt_camera_controls_position",
 			"bxt_camera_buttons_layout", "bxt_camera_buttons_columns", "bxt_camera_controls_columns", "bxt_camera_demos_position" })
 		cvars[name] = first_cvars.at(name);
+	CHECK(cvars["bxt_camera_menu_simple"] == "0");
+	cvars["bxt_camera_menu_simple"] = "1";
 
 	// Both groups are pinned, with only what works without a camera.
 	CHECK(drawn("Controls") && drawn("Freecam") && drawn("Hide picture") && drawn("Hide HUD") && drawn("New camera") && drawn("Place last preset"));
@@ -6300,6 +6319,17 @@ static void TestFirstMenus()
 		drawn("");
 		key(K_ENTER);
 	};
+	// Every slider can get to 0, also if its lowest value isn't a multiple of its step.
+	search("tilt up/down");
+	cvars["bxt_camera_follow_tilt"] = "-4";
+	drawn("");
+	CHECK(IsSelected("Tilt up/down"));
+	key(K_RIGHTARROW);
+	CHECK(std::stof(cvars["bxt_camera_follow_tilt"]) == 0);
+	key(K_LEFTARROW);
+	CHECK(std::stof(cvars["bxt_camera_follow_tilt"]) == -5);
+	cvars["bxt_camera_follow_tilt"] = "0";
+	drawn("");
 	search("steady in jumps");
 	CHECK(drawn("Steady in jumps") && IsSelected("Steady in jumps"));
 	key(K_TAB);
@@ -6367,10 +6397,16 @@ static void TestFirstMenus()
 
 	// The commands for a start, with the keys that they have.
 	const auto old_binding = fake.client.Key_LookupBinding;
+	cvars["bxt_camera_open_keys"] = "cameras=NONE";
 	fake.console.clear();
 	Command("bxt_camera_help");
 	CHECK(Printed("hold ALT and MOUSE3 and move the mouse") && Printed("bxt_camera_menu ") && Printed("bxt_camera_record ") && Printed("bind F8 bxt_camera_menu"));
+	cvars["bxt_camera_open_keys"] = "";
 	fake.client.Key_LookupBinding = [](const char* command) -> const char* { return std::string(command) == "bxt_camera_menu" ? "F7" : nullptr; };
+	// The plugin keeps a bind that was already there.
+	std::this_thread::sleep_for(std::chrono::milliseconds(1050));
+	DrawFrame();
+	CHECK(cvars["bxt_camera_open_keys"] == "cameras=F7");
 	fake.console.clear();
 	Command("bxt_camera_help");
 	CHECK(Printed("(F7)") && Printed("Press F7 for the menu") && !Printed("bind F8"));
@@ -6436,6 +6472,26 @@ static void TestRecording(const std::filesystem::path& folder)
 		Command("bxt_camera_record", { name });
 		CHECK(Printed("Usage: bxt_camera_record"));
 	}
+
+	// Without ffmpeg.exe, the player gets to know where it is. That goes away if they don't want it.
+	const auto drawn = [](const std::string& text) {
+		fake.drawn.clear(); fake.selected.clear();
+		DrawFrame();
+		return fake.drawn.find(text) != std::string::npos;
+	};
+	fake.cvars["bxt_camera_record_ffmpeg"] = "1";
+	fake.console.clear();
+	Command("bxt_camera_record", { "test" });
+	CHECK(Printed("https://www.gyan.dev/ffmpeg/builds/") && drawn("ffmpeg isn't there") && drawn("Get ffmpeg") && drawn("Not now"));
+	fake.cvars["bxt_camera_record_ffmpeg"] = "0";
+	DrawFrame();
+	CHECK(!drawn("ffmpeg isn't there"));
+	fake.cvars["bxt_camera_record_ffmpeg"] = "1";
+	Command("bxt_camera_record");
+	fake.console.clear();
+	Command("bxt_camera_ffmpeg");
+	CHECK(Printed("https://www.gyan.dev/ffmpeg/builds/") && Printed("ffmpeg-release-essentials.zip"));
+	fake_video.steps.clear();
 
 	// At 120 frames in a second, every second one is for the video.
 	params.frametime = 1.0f / 120;

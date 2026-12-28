@@ -155,19 +155,19 @@ These are for [moving along a path](#moving-along-a-path). The points have numbe
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera` | `1` | `0` hides the picture but keeps the camera. |
-| `bxt_camera_size` | `0.3` | Size of the picture, as a part of the screen from `0.05` to `1`. |
+| `bxt_camera_size` | `0.25` | Size of the picture, as a part of the screen from `0.05` to `1`. |
 | `bxt_camera_position` | `topleft` | `topleft`, `topright`, `bottomleft` or `bottomright`. |
 | `bxt_camera_fov` | `90` | Field of view of the selected camera, from `10` to `150`. |
 | `bxt_camera_fov_step` | `5` | How much one step of zooming changes `bxt_camera_fov`. |
-| `bxt_camera_speed` | `1` | How fast the camera flies, from `0.1` to `20`. `2` is twice as fast as normal. |
+| `bxt_camera_speed` | `2` | How fast the camera flies, from `0.1` to `20`. `2` is twice as fast as normal. |
 | `bxt_camera_orbit_player` | `1` | What you do while the mouse turns the camera. With `1`, you turn to where the camera looks when you move, shoot or use something. With `0`, only the camera turns. |
-| `bxt_camera_crosshair` | `1` | While the camera covers the whole screen, the crosshair shows [where you aim](#the-crosshair-in-third-person). `0` leaves it in the middle. |
+| `bxt_camera_crosshair` | `0` | While the camera covers the whole screen, the crosshair shows [where you aim](#the-crosshair-in-third-person). `0` leaves it in the middle. |
 | `bxt_camera_player` | `1` | Whether the camera shows you. |
 | `bxt_camera_far_entities` | `1` | Whether the camera shows entities, such as monsters and doors, outside the area you could see from your position. |
 | `bxt_camera_far_effects` | `1` | The same for effects, such as explosions, smoke and sparks. |
 | `bxt_camera_cones` | `2` | Shows [the cameras in the level](#seeing-the-cameras-in-the-level): `0` none, `1` the selected one, `2` all. |
-| `bxt_camera_cones_long` | `0` | `1` draws everything that they see, until the walls. |
-| `bxt_camera_ray` | `0` | `1` draws a line from the middle of each shown camera to the wall. |
+| `bxt_camera_cones_long` | `1` | `1` draws everything that they see, until the walls. |
+| `bxt_camera_ray` | `1` | `1` draws a line from the middle of each shown camera to the wall. |
 | `bxt_camera_last_preset` | `Free camera` | The preset that **Place last preset** and `bxt_camera_place_last` use. It changes when you choose another one. |
 | `bxt_camera_default_belongs_to` | `map` | What new cameras are for while a demo without a [save](#saves) plays: `map`, `demo` or `folder`. |
 
@@ -188,7 +188,7 @@ Every camera has its own values of the next ones, and they are saved with it. Th
 | `bxt_camera_auto_lost` | `1` | With `3`, how many seconds you have to be out of its view. A camera that moves behind you stays at least that long. | `bxt_camera_default_auto_lost` |
 | `bxt_camera_auto_random` | `0` | `1` selects any other camera after this one, instead of the next one in the list. | `bxt_camera_default_auto_random` |
 | `bxt_camera_auto_use` | `1` | `0` skips this camera. You can still select it yourself. | |
-| `bxt_camera_select_time` | `0` | How many seconds the view takes to go to this camera when it gets selected, up to `60`. With `0` it jumps there right away. | `bxt_camera_default_select_time` |
+| `bxt_camera_select_time` | `1` | How many seconds the view takes to go to this camera when it gets selected, up to `60`. With `0` it jumps there right away. | `bxt_camera_default_select_time` |
 
 `bxt_camera_auto_copy` gives the values of the selected camera to all cameras of the map, except for `bxt_camera_auto_use`.
 
@@ -203,7 +203,7 @@ Every camera has its own values of the first four, and they are saved with it.
 | `bxt_camera_path_speed` | `1` | How fast the camera goes through the whole path, from `0.05` to `20`. `2` is twice as fast. |
 | `bxt_camera_path_seconds` | `3` | How many seconds a new point comes after the last one. |
 | `bxt_camera_path_show` | `1` | Shows the path of the selected camera as a line in the level. |
-| `bxt_camera_path_show_in_picture` | `0` | `1` shows the line and the cones of the other cameras in the camera's picture too, also when the camera covers the whole screen. Videos that you record never have them. |
+| `bxt_camera_path_show_in_picture` | `1` | `1` shows the line and the cones of the other cameras in the camera's picture too, also when the camera covers the whole screen. Videos that you record never have them. |
 
 While a demo plays, a path that was made in a demo only uses the two for the line, because it has the times of the demo.
 
@@ -214,7 +214,7 @@ Every camera has its own values, and these variables are the ones of the selecte
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera_follow_distance` | `150` | How far `behind` stays away. |
-| `bxt_camera_follow_height` | `40` | How much higher `behind` is than what it follows. |
+| `bxt_camera_follow_height` | `0` | How much higher `behind` is than what it follows. |
 | `bxt_camera_follow_side` | `0` | From which side `behind` sees the target, in degrees from `-180` to `180`. `90` is from its right side, `-90` from its left side, and `180` from in front of it. |
 | `bxt_camera_follow_tilt` | `0` | How much further from above that is, in degrees. Below `0` it's from below. |
 | `bxt_camera_follow_keep_angle` | `0` | `1` keeps the angle to which you turned the camera with your mouse. With `0`, it goes back when you stop. |
@@ -222,7 +222,7 @@ Every camera has its own values, and these variables are the ones of the selecte
 | `bxt_camera_follow_steady` | `0` | How much of the up and down in jumps the camera leaves out, from `0` to `1`. With `1`, it stays at the same height while the target jumps. |
 | `bxt_camera_follow_level` | `0` | `1` stops all movement up and down. The camera stays at its height, and doesn't turn up or down either. |
 | `bxt_camera_follow_wait` | `0` | `1` makes the camera stay still until the target gets into its picture. |
-| `bxt_camera_follow_stop` | `0` | What the camera does when the target is out of its view. `0` keeps following, `1` stays where it is, and `2` goes back to where it started. |
+| `bxt_camera_follow_stop` | `1` | What the camera does when the target is out of its view. `0` keeps following, `1` stays where it is, and `2` goes back to where it started. |
 | `bxt_camera_follow_stop_time` | `1` | How long the target has to be out of view for that, in seconds. |
 
 New cameras start with the values of these variables. Changing them doesn't change the cameras that are already there.
@@ -230,12 +230,12 @@ New cameras start with the values of these variables. Changing them doesn't chan
 | Variable | Default | For |
 | --- | --- | --- |
 | `bxt_camera_default_distance` | `150` | `bxt_camera_follow_distance` |
-| `bxt_camera_default_height` | `40` | `bxt_camera_follow_height` |
+| `bxt_camera_default_height` | `0` | `bxt_camera_follow_height` |
 | `bxt_camera_default_smooth` | `0.2` | `bxt_camera_follow_smooth` |
 | `bxt_camera_default_steady` | `0` | `bxt_camera_follow_steady` |
 | `bxt_camera_default_level` | `0` | `bxt_camera_follow_level` |
 | `bxt_camera_default_wait` | `0` | `bxt_camera_follow_wait` |
-| `bxt_camera_default_stop` | `0` | `bxt_camera_follow_stop` |
+| `bxt_camera_default_stop` | `1` | `bxt_camera_follow_stop` |
 | `bxt_camera_default_stop_time` | `1` | `bxt_camera_follow_stop_time` |
 | `bxt_camera_default_keep_angle` | `0` | `bxt_camera_follow_keep_angle` |
 
@@ -248,16 +248,16 @@ These are read when a recording starts. The first four are [what videos have](#w
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera_record_view` | `0` | `0` records the camera's view, `1` the main view, and `2` both in two videos. |
-| `bxt_camera_record_hud` | `1` | `0` leaves the HUD out of the main view. |
+| `bxt_camera_record_hud` | `0` | `0` leaves the HUD out of the main view. |
 | `bxt_camera_record_sound`, `bxt_camera_record_sound_from` | `1`, `0` | The first one turns sound on or off. The second one is whose sounds: `0` the camera's, `1` yours, `2` each view its own. |
 | `bxt_camera_record_sound_file` | `0` | `1` saves the sound as a WAV file instead of having it in the video. |
-| `bxt_camera_record_fps` | `60` | Frames in a second of the video, from `10` to `240`. |
+| `bxt_camera_record_fps` | `100` | Frames in a second of the video, from `10` to `240`. |
 | `bxt_camera_record_height` | `0` | Makes the video smaller than the game's window, such as `1080` or `720`. `0` is the size of the window, and the video never gets bigger than that. |
 | `bxt_camera_record_ffmpeg` | `1` | Uses `ffmpeg.exe` for videos if you [put it in the plugin's folder](ENCODER.md#getting-ffmpeg). With `0`, it's always the encoder of Windows. |
 | `bxt_camera_record_encoder` | `auto` | What makes the video: `auto`, `nvenc`, `gpu` or `cpu`. `auto` tries an NVIDIA graphics card, then another one, and then the processor. |
 | `bxt_camera_record_codec` | `h264` | `h264` plays everywhere. `h265` looks better at the same size, but doesn't play in every program. |
 | `bxt_camera_record_bitrate` | `20` | Size of the video in megabits in a second, from `1` to `200`. More looks better. |
-| `bxt_camera_record_quality` | `0` | `1` to `100` keeps the same quality all the time, instead of using the bitrate. |
+| `bxt_camera_record_quality` | `80` | `1` to `100` keeps the same quality all the time, instead of using the bitrate. |
 
 ## Multiple cameras
 
