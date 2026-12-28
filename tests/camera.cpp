@@ -6873,34 +6873,43 @@ static void TestFfmpeg()
 	CHECK(FfmpegError("") == "" && FfmpegError("[") == "[");
 }
 
+// Shows how many checks each part had, so that a part that didn't run is noticed.
+template<typename Part>
+static void Run(const char* name, Part part)
+{
+	const int before = checks;
+	part();
+	std::cout << name << ": " << checks - before << "\n";
+}
+
 int main(int, char** argv)
 {
-	TestFfmpeg();
-	TestCameraViews();
-	TestDemoEverything();
-	TestPlugin();
-	TestZoom();
-	TestControl();
-	TestCameras();
-	TestFollow();
-	TestDemo();
-	TestClockFinder();
-	TestTimes();
-	TestPlayback();
-	TestLists();
-	TestMenu();
-	TestFreecam(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
-	TestVideo();
-	TestSound();
-	TestGameSounds();
-	TestRecording(std::filesystem::absolute(argv[0]).parent_path());
-	TestAuto();
-	TestPathPoints();
-	TestPath(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
-	TestDemoPath();
-	TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
-	TestBelongs(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt");
-	TestKinds(std::filesystem::absolute(argv[0]).parent_path() / "kinds.txt");
+	Run("TestFfmpeg", [&] { TestFfmpeg(); });
+	Run("TestCameraViews", [&] { TestCameraViews(); });
+	Run("TestDemoEverything", [&] { TestDemoEverything(); });
+	Run("TestPlugin", [&] { TestPlugin(); });
+	Run("TestZoom", [&] { TestZoom(); });
+	Run("TestControl", [&] { TestControl(); });
+	Run("TestCameras", [&] { TestCameras(); });
+	Run("TestFollow", [&] { TestFollow(); });
+	Run("TestDemo", [&] { TestDemo(); });
+	Run("TestClockFinder", [&] { TestClockFinder(); });
+	Run("TestTimes", [&] { TestTimes(); });
+	Run("TestPlayback", [&] { TestPlayback(); });
+	Run("TestLists", [&] { TestLists(); });
+	Run("TestMenu", [&] { TestMenu(); });
+	Run("TestFreecam", [&] { TestFreecam(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt"); });
+	Run("TestVideo", [&] { TestVideo(); });
+	Run("TestSound", [&] { TestSound(); });
+	Run("TestGameSounds", [&] { TestGameSounds(); });
+	Run("TestRecording", [&] { TestRecording(std::filesystem::absolute(argv[0]).parent_path()); });
+	Run("TestAuto", [&] { TestAuto(); });
+	Run("TestPathPoints", [&] { TestPathPoints(); });
+	Run("TestPath", [&] { TestPath(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt"); });
+	Run("TestDemoPath", [&] { TestDemoPath(); });
+	Run("TestSaved", [&] { TestSaved(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt"); });
+	Run("TestBelongs", [&] { TestBelongs(std::filesystem::absolute(argv[0]).parent_path() / "cameras.txt"); });
+	Run("TestKinds", [&] { TestKinds(std::filesystem::absolute(argv[0]).parent_path() / "kinds.txt"); });
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;
 }
