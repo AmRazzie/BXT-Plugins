@@ -9,6 +9,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <map>
 #include <memory>
 #include <set>
@@ -76,6 +77,8 @@ namespace
 	std::vector<Explanation> conflicts;
 	bool plugins_changed = true;
 
+	fs::path game_folder; // Where the game is installed.
+	std::string game_name;
 	std::string last_crash; // The whole report.
 	bool crash_is_new;
 	bool first_frame = true;
@@ -262,15 +265,36 @@ namespace
 		next_Cbuf_AddText(text);
 	}
 
-	std::string BuildNumber()
+	// The folder that the game is started with, such as "gearbox".
+	std::string FolderFromStart()
 	{
+		std::string folder;
+		#ifdef _WIN32
+		std::istringstream in(fs::path(GetCommandLineW()).u8string());
+		for (std::string word; in >> std::quoted(word, '"', '\0');) {
+			if (Lower(word) == "-game" && in >> std::quoted(word, '"', '\0'))
+				folder = word;
+		}
+		#endif
+		return folder.empty() ? "valve" : folder;
+	}
+
+	// Remembers which game this is, for the crash reports too.
+	void FindGame()
+	{
+		const auto client = static_cast<cl_enginefunc_t*>(api->get_interface(plugin, "cl_enginefuncs"));
+		const auto name = client && client->pfnGetGameDirectory ? client->pfnGetGameDirectory() : nullptr;
+		auto folder = fs::u8path(name && *name ? name : FolderFromStart());
+		if (!folder.has_filename())
+			folder = folder.parent_path();
 		const int build = api->build_number(plugin);
-		return build ? std::to_string(build) : "not known";
+		game_name = (game_folder.filename() / folder.filename()).u8string() + ", " + (build ? "version " + std::to_string(build) : "version not known");
+		SetGame(game_name);
 	}
 
 	std::string About()
 	{
-		std::string text = "Version of the game: " + BuildNumber() + "\nVersion of the plugin system: " + std::to_string(api->version) + "\nPlugins:\n";
+		std::string text = "Version of the plugin system: " + std::to_string(api->version) + "\nPlugins:\n";
 		for (const auto& listed : list.plugins) {
 			static const char* const states[] = { "loaded", "loaded in a moment", "not loaded", "error: " };
 			text += "  " + listed.name + (listed.version.empty() ? "" : " " + listed.version) + ", " + states[listed.state] + listed.error + '\n';
@@ -355,7 +379,7 @@ namespace
 
 	std::string CheckText()
 	{
-		std::string text = "Version of the game: " + BuildNumber() + ". Version of the plugin system: " + std::to_string(api->version) + ".\n";
+		std::string text = "Game: " + game_name + ". Version of the plugin system: " + std::to_string(api->version) + ".\n";
 
 		std::string loaded, soon, not_loaded;
 		for (const auto& listed : list.plugins) {
@@ -420,9 +444,10 @@ namespace
 
 	void Finish()
 	{
+		FindGame();
 		SetAbout(About());
 		if (list_for == For::START) {
-			Log(GENERAL, About());
+			Log(GENERAL, "Game: " + game_name + '\n' + About());
 			// Everything that went wrong before this plugin was loaded.
 			for (auto& problem : Problems(false)) {
 				if (logs && logged_problems.insert(ProblemKey(problem)).second)
@@ -791,6 +816,9 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 			reinterpret_cast<void**>(&next_CL_ReadDemoMessage_OLD)))
 		api->hook_bxt(plugin, "engine:Cbuf_AddText", reinterpret_cast<void*>(Cbuf_AddText), reinterpret_cast<void**>(&next_Cbuf_AddText));
 
+	std::error_code ec;
+	game_folder = fs::current_path(ec);
+	FindGame();
 	FindCrash();
 	FindBXT();
 	FindLibraries();

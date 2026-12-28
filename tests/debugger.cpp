@@ -444,7 +444,7 @@ static void TestPlugin()
 	CHECK(Has(game::console, "This demo ran the command +strafe"));
 
 	auto text = game::Typed("bxt_debug");
-	CHECK(Has(text, "Version of the game: 6153"));
+	CHECK(Has(text, ", version 6153"));
 	CHECK(Has(text, "Working: Debugger 1.0\n"));
 	CHECK(Has(text, "Not loaded: resting. Load one with bxt_plugins_load <name>."));
 	CHECK(Has(text, "Loaded in a moment: soon\n"));
@@ -515,6 +515,12 @@ static void TestCrashText()
 	auto text = write();
 	CHECK(Has(text, "the plugin \"camera\" was probably running") && Has(text, "null pointer") && Has(text, "bxt_plugins_unload camera"));
 	CHECK(CrashedAtStart(text) == "camera");
+	CHECK(!Has(text, "Game:"));
+	crash.game = "Half-Life/gearbox, version 6153";
+	CHECK(Has(CrashSummary(write()), "18:30:00.\n  Game: Half-Life/gearbox, version 6153\n  Where: "));
+	crash.address = 0x303;
+	CHECK(Has(write(), "missing or that the game had already removed"));
+	crash.address = 0x0C;
 
 	// Many functions of the game between the crash and the plugin. This was a crash where the plugin did nothing wrong.
 	crash.count = 0;
@@ -660,7 +666,7 @@ static DWORD RunCrash(const std::string& kind)
 {
 	char program[1024];
 	GetModuleFileNameA(NULL, program, sizeof(program));
-	auto line = '"' + std::string(program) + "\" " + kind;
+	auto line = '"' + std::string(program) + "\" " + kind + " -game \"C:\\My Games\\gearbox\"";
 	STARTUPINFOA startup = {};
 	startup.cb = sizeof(startup);
 	PROCESS_INFORMATION process;
@@ -689,7 +695,7 @@ static void TestCrashes()
 		}
 	};
 	run("Read", { "In the plugin \"crasher\".", "use something that doesn't exist", "while the game was starting", "Crashed at the start: crasher",
-		"at the address 0x0000000C", "crasher + 0x", "The last line" });
+		"at the address 0x0000000C", "crasher + 0x", "The last line", "gearbox, version 6153" });
 	run("Write", { "In the plugin \"crasher\".", "change memory that isn't there" });
 	run("Call", { "the plugin \"crasher\" was probably running", "called a function that doesn't exist" });
 	run("Divide", { "In the plugin \"crasher\".", "divided a number by zero" });
@@ -891,7 +897,7 @@ static void TestLogs()
 	CHECK(Has(late, "couldn't open x.txt") && !Has(late, "hello"));
 	CHECK(Has(late, "SLOW FRAME: the plugin took 50.00 ms"));
 	CHECK(Has(late, "Took ") && Has(late, "in a frame, the slowest"));
-	CHECK(Has(general, "The log was turned on.") && Has(general, "The log was turned off.") && Has(general, "Version of the game: 6153"));
+	CHECK(Has(general, "The log was turned on.") && Has(general, "The log was turned off.") && Has(general, ", version 6153"));
 	CHECK(Has(general, "Couldn't find sprites/x.spr") && !Has(general, "Nothing special") && !Has(general, "hunter2"));
 	CHECK(Has(general, "SLOW FRAME: ") && Has(general, "late 50.00 ms") && Has(general, " fps, a frame took "));
 	if (failures)
@@ -947,7 +953,7 @@ int main(int argc, char** argv)
 	// Files are written to the folder of this program, like the plugin does.
 	fs::current_path(fs::absolute(fs::u8path(argv[0])).parent_path());
 	#ifdef _WIN32
-	if (argc == 2)
+	if (argc > 1)
 		return Crash(argv[1]);
 	#endif
 

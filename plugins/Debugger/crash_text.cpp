@@ -70,10 +70,13 @@ namespace debugger
 		{
 			// Small addresses come from a pointer to nothing, plus the position of what was wanted from it.
 			const bool nothing = crash.address < 0x10000;
+			// Most things are at a multiple of 4, so otherwise the pointer itself had a wrong value.
+			const bool wrong = nothing && crash.address % 4 != 0;
 			switch (crash.kind) {
 			case CrashInfo::READ:
 			case CrashInfo::WRITE:
-				w.Add(nothing ? "It tried to %s something that doesn't exist (a null pointer).\n"
+				w.Add(wrong ? "It tried to %s something that's missing or that the game had already removed.\n"
+					: nothing ? "It tried to %s something that doesn't exist (a null pointer).\n"
 					: "It tried to %s memory that isn't there. Usually it kept something that the game had already removed.\n",
 					crash.kind == CrashInfo::READ ? "use" : "change");
 				break;
@@ -124,6 +127,8 @@ namespace debugger
 		const auto owner = culprit ? culprit->owner : Place::UNKNOWN;
 
 		w.Add("The game crashed on %s.\n", crash.time);
+		if (*crash.game)
+			w.Add("  Game: %s\n", crash.game);
 		w.Add("  Where: ");
 		if (crash.deleted_weapon)
 			w.Add("In the game itself, when it used the weapon in your hands.\n");

@@ -32,7 +32,7 @@ The same explanation is only shown once until the game is restarted.
 
 ## Crashes
 
-When the game crashes, the plugin writes a report. The next time you start the game, the console says what happened and which DLL plugin most likely did it, if there is one. The reports are in the `crashes` folder in the plugin's folder.
+When the game crashes, the plugin writes a report. The next time you start the game, the console says what happened and which DLL plugin most likely did it, if there is one. It also says which game it was, such as `Half-Life\gearbox, version 6153`. The reports are in the `crashes` folder in the plugin's folder.
 
 It also knows a crash that no plugin causes: picking up a weapon that you don't have yet while it's still falling. The game can delete that weapon from your hands afterwards, and crashes when it uses it.
 
