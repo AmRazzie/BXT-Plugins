@@ -7,6 +7,7 @@ This page is about the menu of the [camera plugin](README.md). What you can do w
 - [Search](#search)
 - [The options](#the-options)
 - [Keys](#keys)
+- [Typing](#typing)
 - [Playing while the menu is open](#playing-while-the-menu-is-open)
 - [The keys in the game](#the-keys-in-the-game)
 - [Pinned menus](#pinned-menus)
@@ -58,6 +59,10 @@ These buttons are on every tab:
 | **Hide picture** | Hides the camera's picture. |
 | **Hide HUD** | Hides [the HUD](README.md#hiding-the-hud). |
 
+## Typing
+
+Names and searches follow your own keyboard layout, with Shift and AltGr, so you can type letters such as `ä` and symbols such as `@`. The characters that Windows or Linux don't allow in the names of files are left out of names.
+
 ## Search
 
 Click the field next to the tabs or press I, and type a part of a name. It finds buttons, settings, options and keys, and shows where they are. It also finds the ones that the menu doesn't show with **Simple**. Enter or a click goes there, and Esc ends the search.
@@ -71,16 +76,16 @@ The tab **Options** has everything that isn't only for one camera. O opens it fr
 
 | Part | What's there |
 | --- | --- |
-| **Cameras** | **Picture** is for the camera's picture, **Recording** is for [what videos have](CAMERAS.md#what-videos-have), and **View and control** has the cameras in the level, the crosshair and flying. |
 | **Default settings** | What new cameras start with. The cameras that you already have stay as they are. |
+| **Cameras** | **Picture** is for the camera's picture, **Recording** is for [what videos have](CAMERAS.md#what-videos-have), and **View and control** has the cameras in the level, the crosshair and flying. |
 | **Path** | The line of a path. |
 | **Demos** | The order of the list, the speed, and [what recorded demos have](DEMOS.md#the-whole-level-in-a-demo). |
 | **Menu** | **Look** is for the size, place and transparency of the menu, and **Settings in the menu** there changes between **Simple** and **All**. **Simple** has the settings that most people need, on every tab and in the options. The button **All settings** or **Simple settings** below the list on the left does the same. The others are for [pinned menus](#pinned-menus), [your own menus](#your-own-menus) and [presets](#presets). |
-| **Keys** | [The keys](#keys) of all buttons. |
+| **Keybinds** | [The keybinds](#keys) of all buttons. |
 
 ## Keys
 
-The keys are written on the buttons. To change them, go to **Keys** in the options:
+The keys are written on the buttons. To change them, go to **Keybinds** in the options:
 
 - Click a row and press the new key. If another button has that key, the two are swapped. A button that's on more than one tab has the same key everywhere.
 - To remove a key, click its row and hold Esc for a moment. A short press on Esc keeps the key.
@@ -88,7 +93,7 @@ The keys are written on the buttons. To change them, go to **Keys** in the optio
 
 ## Playing while the menu is open
 
-The game goes on while the menu is open, and you can move and shoot like always. To use the menu, hold Alt. You can choose another key for **Key to use the mouse** in the options, under **Keys** and **Every tab**. If you [remove the key](#keys), the open menu always has your mouse and all keys.
+The game goes on while the menu is open, and you can move and shoot like always. To use the menu, hold Alt. You can choose another key for **Keybind to use the mouse** in the options, under **Keybinds** and **Every tab**. If you [remove the key](#keys), the open menu always has your mouse and all keys.
 
 - Until you hold that key, the game has your mouse and your keys, and your binds work as always. The keys on the buttons are darker then.
 - While you hold it, the mouse moves the pointer, and the keys on the buttons, the arrows, Enter, Esc and the mouse wheel are for the menu.
@@ -102,7 +107,7 @@ The game goes on while the menu is open, and you can move and shoot like always.
 
 With **These keys work** in the options, or `bxt_camera_game_keys 1`, the keys of the menu also work while it's closed. For example, F starts the freecam and T turns the camera with your mouse. A text at the bottom of the screen tells what a key did.
 
-- With a [**Key to use the mouse**](#playing-while-the-menu-is-open), which is Alt at first, they only work while you hold it, and only your keys for moving stay as they are.
+- With a [**Keybind to use the mouse**](#playing-while-the-menu-is-open), which is Alt at first, they only work while you hold it, and only your keys for moving stay as they are.
 - Your binds aren't changed. While this is on, a key of the menu does what the button does, and your bind for that key works again when you turn it off.
 - Keys for moving, shooting and other commands that start with `+` stay as they are. If a button has such a key, for example S for saving, choose another key for it.
 - The keys for the points of a [path](CAMERAS.md#moving-along-a-path) work too, unless a button on the tab **Cameras** has the same key.
@@ -119,7 +124,7 @@ With **These keys work** in the options, or `bxt_camera_game_keys 1`, the keys o
 | **Buttons** | The buttons of the tab for cameras or paths, with small tabs to change between them. |
 | **Demo menu** | A small menu with the list of demos, the timeline and the buttons for playing. This pin is on the tab **Demos**. |
 
-- To click them in the game, hold Alt, or the key that you chose for [**Key to use the mouse**](#playing-while-the-menu-is-open). While you hold it, your mouse moves the pointer and doesn't turn you, and the keys on the buttons work.
+- To click them in the game, hold Alt, or the key that you chose for [**Keybind to use the mouse**](#playing-while-the-menu-is-open). While you hold it, your mouse moves the pointer and doesn't turn you, and the keys on the buttons work.
 - Without such a key, the keys on the buttons always work in the game, also if **These keys work** is only on for the menu. Keys for moving, shooting and other commands that start with `+` stay as they are then, so buttons with such a key don't show it.
 - They only have the buttons that can do something now. For example, there's no **Next camera** with only one camera.
 - Drag them by a free place to move them, and by an edge to change their size.

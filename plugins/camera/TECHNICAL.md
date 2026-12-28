@@ -46,7 +46,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`view.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/view.cpp) | Draws the camera's view in the game. |
 | [`moving.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/moving.cpp) | Moves the cameras that follow something. |
 | [`setups.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/setups.cpp) | Loads the save for a map, a demo or a folder when it starts, and keeps changes in the automatic one. |
-| [`saves.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/saves.cpp) | The files with the saves, and the copies of demos. |
+| [`saves.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/saves.cpp) | The files with the saves, the copies of demos, and keeping the files by map in step. |
 | [`kinds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/kinds.cpp) | The kinds of cameras to add, and `kinds.txt`. |
 | [`auto.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/auto.cpp) | Selects the next camera without the player. |
 | [`path.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/path.cpp), [`paths.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/paths.cpp) | The way through the points of a path, and moving the cameras along it. |
@@ -93,6 +93,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`hud.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/hud.cpp) | Hides the HUD, and moves the crosshair. |
 | [`bxt_cross.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/bxt_cross.cpp) | Draws `bxt_cross` where the player aims. |
 | [`keys.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/keys.cpp) | Gets the keys before the game does, for the menu and while a demo plays. |
+| [`typing.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/typing.cpp) | What the player types with their own keyboard layout, for names and searches. |
 | [`mouse.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/mouse.cpp), [`pointer.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/game/pointer.cpp) | The mouse in demos, for engines that don't use it there. |
 
 ## How it gets into the game

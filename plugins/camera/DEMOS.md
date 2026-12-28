@@ -72,8 +72,8 @@ The timeline is for the demo that plays. Click it or drag its handle to go to an
 | `bxt_camera_demo_seconds` | `5` | How many seconds the buttons and the commands without a number go back and forward. |
 | `bxt_camera_demo_speed` | `1` | How fast demos play, from `0.1` to `8`. `0.5` is half as fast, and `2` is twice as fast. |
 | `bxt_camera_demo_sort` | `date` | The order of the list: `name`, `map`, `length` or `date`. With a `-` in front, such as `-name`, it's the other way around. |
-| `bxt_camera_demo_reset_sounds` | `1` | `1` stops all sounds when a demo loads a level, so that the ones from the level before don't go on. `0` leaves them like in the game. It's **Sounds in new levels** in the options. |
-| `bxt_camera_demo_everything` | `0` | `1` puts everything in the level into the demos you record, not only what is near you. It's **Recorded demos have** in the options. |
+| `bxt_camera_demo_reset_sounds` | `1` | `1` stops all sounds when a demo loads a level, so that the ones from the level before don't go on. `0` leaves them like in the game. It's **Restart sounds on new level** in the options. |
+| `bxt_camera_demo_everything` | `0` | `1` puts everything in the level into the demos you record, not only what is near you. It's **Demo recording range** in the options. |
 
 ## Playing demos
 
