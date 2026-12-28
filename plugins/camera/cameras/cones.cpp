@@ -131,12 +131,12 @@ namespace camera
 
 	std::vector<LevelLines> CameraCones(bool in_picture)
 	{
-		constexpr float LENGTH = 64;
 		const int wanted = static_cast<int>(Number(cvars.cones, 0, 2)); // None, the selected one or all.
 		if (wanted == 0 || Enabled(cvars.hide_hud))
 			return {};
 		std::vector<float> selected, others;
 		const auto add = [](std::vector<float>& lines, const PathPoint& camera) {
+			constexpr float LENGTH = 64;
 			AddCone(lines, camera, LENGTH);
 			if (Enabled(cvars.cones_long))
 				AddView(lines, camera);
