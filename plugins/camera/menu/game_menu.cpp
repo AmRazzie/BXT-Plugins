@@ -1144,7 +1144,7 @@ namespace camera
 			name.resize(WIDTH, ' ');
 			Print("  " + name + command.text + (key.empty() ? "" : " (" + key + ")"));
 		}
-		Print(menu_key.empty() ? "The menu needs a key: bind F8 bxt_camera_menu" : "Press " + menu_key + " for the menu. Everything else is in there.");
+		Print(menu_key.empty() ? "The menu needs a keybind: bind F8 bxt_camera_menu" : "Press " + menu_key + " for the menu. Everything else is in there.");
 	}
 
 	void DrawMenu(const bxt_screen& screen, const Area& picture)

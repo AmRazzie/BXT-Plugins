@@ -30,7 +30,7 @@ namespace camera
 		{ MenuAction::DETACH, "Pin buttons", "detach", 0 },
 		{ MenuAction::DETACH_CONTROLS, "Pin controls", "detach_controls", 0 },
 		{ MenuAction::DETACH_DEMOS, "Pin demo menu", "detach_demos", 0 },
-		{ MenuAction::POINTER, "Key to use the mouse", "pointer", K_ALT },
+		{ MenuAction::POINTER, "Keybind to use the mouse", "pointer", K_ALT },
 		{ MenuAction::CLOSE, "Close", "", K_ESCAPE },
 	};
 

@@ -2911,7 +2911,7 @@ static void TestAuto()
 	key('z'); // The last key before it would close it.
 	Command("bxt_camera_menu");
 	key('a');
-	CHECK(drawn("- Automatic switching") && IsSelected("All cameras") && IsSelected("a") && drawn("Switch by themselves") && drawn("Can switch to this"));
+	CHECK(drawn("- Automatic switching") && IsSelected("Auto switching") && IsSelected("a") && drawn("Include in auto") && drawn("On"));
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera_auto"] == "0");
 	key(K_RIGHTARROW);
@@ -2923,7 +2923,12 @@ static void TestAuto()
 	CHECK(drawn("Seconds"));
 	// The buttons for the defaults are for following, and these settings have their own rows.
 	cvars["bxt_camera_follow_distance"] = "222";
-	GoToName(key, IsSelected, "New cameras");
+	// The long name doesn't fit on this small screen.
+	GoToName(key, [](const std::string&) { return fake.selected.find("|Default for") != std::string::npos; }, "Default for new cameras");
+	const std::string before = cvars["bxt_camera_default_auto_when"];
+	key(K_ENTER);
+	// The first click only asks.
+	CHECK(cvars["bxt_camera_default_auto_when"] == before && drawn("Click again"));
 	key(K_ENTER);
 	CHECK(cvars["bxt_camera_default_auto_when"] == "1" && cvars["bxt_camera_default_distance"] == "150");
 	cvars["bxt_camera_default_auto_when"] = "0";
@@ -2935,7 +2940,7 @@ static void TestAuto()
 	CHECK(!drawn("At 1:05"));
 	// The key closes this part again, and Enter opens it.
 	key('a');
-	CHECK(drawn("+ Automatic switching") && IsSelected("+ Automatic switching") && !drawn("All cameras") && IsSelected("a"));
+	CHECK(drawn("+ Automatic switching") && IsSelected("+ Automatic switching") && !drawn("Auto switching") && IsSelected("a"));
 	key(K_ENTER);
 	CHECK(drawn("- Automatic switching"));
 	key(K_LEFTARROW);
@@ -3722,14 +3727,14 @@ static void TestSavesTab()
 	key('s');
 	type("first");
 	key(K_ENTER);
-	CHECK(drawn("first (now)") && drawn("The map t1") && drawn("2 cameras") && drawn("By itself") && drawn("today") && saves->Find({ {}, "t1" }, "first"));
+	CHECK(drawn("first (now)") && drawn("The map t1") && drawn("2 cameras") && drawn("Load automatically") && drawn("today") && saves->Find({ {}, "t1" }, "first"));
 	key('s');
 	type("other");
 	key(K_ENTER);
 	CHECK(drawn("other (now)") && !drawn("first (now)") && UsedSave() == "other");
 	// The first one again.
 	GoToName(key, IsSelected, "        first", K_PGUP, K_PGDN);
-	CHECK(drawn("Only with Load"));
+	CHECK(drawn("No"));
 	key('l');
 	CHECK(drawn("first (now)") && drawn("Loaded \"first\"."));
 	// A second click to save over another one, and to delete one.
@@ -4043,10 +4048,10 @@ static void TestLists()
 	menu.Open();
 	key('o');
 	key(K_PGDN);
-	CHECK(has("Default settings") && !has("These keys work"));
+	CHECK(has("Default settings") && !has("Keybinds work"));
 	for (int i = 0; i < 10; ++i)
 		key(K_PGDN);
-	CHECK(has("Open the last tab") == false && has("- Keys\n    General\n") && has("    Saves\n") && has("Save over it"));
+	CHECK(has("Open the last tab") == false && has("- Keybinds\n    General\n") && has("    Saves\n") && has("Save over it"));
 	const auto row = [&](const std::string& page, const std::string& name) {
 		const auto selected = [&](const std::string& text) { return canvas.selected.find("|" + text + "|") != std::string::npos; };
 		GoToName(key, selected, "    " + page, K_PGUP, K_PGDN);
@@ -4067,13 +4072,13 @@ static void TestLists()
 	actions.time += 0.4;
 	draw();
 	menu.KeyUp(K_ESCAPE);
-	CHECK(menu.IsOpen() && actions.keys == "add=NONE pointer=NONE scroll=ALT" && has("\"New camera\" has no key now.") && has("None"));
+	CHECK(menu.IsOpen() && actions.keys == "add=NONE pointer=NONE scroll=ALT" && has("\"New camera\" has no keybind now.") && has("None"));
 	key('n');
 	CHECK(!has("Add this kind"));
 	// Another button's key, which has none after that.
 	key(K_ENTER);
 	key('f');
-	CHECK(actions.keys == "add=F fly=NONE pointer=NONE scroll=ALT" && has("\"Freecam\" has no key anymore."));
+	CHECK(actions.keys == "add=F fly=NONE pointer=NONE scroll=ALT" && has("\"Freecam\" has no keybind anymore."));
 	// The same button on another tab has none either.
 	key(K_TAB);
 	key(K_TAB);
@@ -4104,15 +4109,15 @@ static void TestLists()
 		point(found->second.x + 2.0f, found->second.y + 2.0f);
 		key(K_MOUSE1);
 	};
-	click_name("- Keys");
-	CHECK(has("+ Keys\n") && !has("    General\n") && has("Play path"));
-	click_name("+ Keys");
-	CHECK(has("- Keys\n    General\n") && has("Play path"));
-	click_name("- Keys");
+	click_name("- Keybinds");
+	CHECK(has("+ Keybinds\n") && !has("    General\n") && has("Play path"));
+	click_name("+ Keybinds");
+	CHECK(has("- Keybinds\n    General\n") && has("Play path"));
+	click_name("- Keybinds");
 	click_name("Default settings");
-	CHECK(!has("Play path") && has("+ Keys\n"));
-	click_name("+ Keys");
-	CHECK(has("These keys work") && canvas.selected.find("|    General|") != std::string::npos);
+	CHECK(!has("Play path") && has("+ Keybinds\n"));
+	click_name("+ Keybinds");
+	CHECK(has("Keybinds work") && canvas.selected.find("|    General|") != std::string::npos);
 	// The key that opens the tab.
 	row("General", "Open the tab Path");
 	key(K_ENTER);
@@ -4126,13 +4131,13 @@ static void TestLists()
 	actions.time += 1;
 	draw();
 	menu.KeyUp(K_ESCAPE);
-	CHECK(actions.open_keys[1].empty() && has("No key opens this now.") && menu.IsOpen());
+	CHECK(actions.open_keys[1].empty() && has("No keybind opens this now.") && menu.IsOpen());
 	key(K_ESCAPE);
 	CHECK(!menu.IsOpen());
 	// It opens with the same page, and the button in the corner closes it.
 	menu.Open();
 	draw();
-	CHECK(menu.Tab() == MenuTab::OPTIONS && has("These keys work"));
+	CHECK(menu.Tab() == MenuTab::OPTIONS && has("Keybinds work"));
 	point(605, 20);
 	key(K_MOUSE1);
 	CHECK(!menu.IsOpen());
@@ -4154,7 +4159,7 @@ static void TestLists()
 	menu.MoveMouse(-5000, -5000);
 	menu.MoveMouse(canvas.places["Buttons"].x + 2.0f, canvas.places["Buttons"].y + 2.0f);
 	key(K_MOUSE1);
-	CHECK(menu.Detached() && actions.buttons == "0.500 1.000" && !has("Buttons\n") && !has("Controls\n") && has("To click them in the game, choose a \"Key to"));
+	CHECK(menu.Detached() && actions.buttons == "0.500 1.000" && !has("Buttons\n") && !has("Controls\n") && has("To click them in the game, choose a \"Keybind to"));
 	CHECK(menu.Buttons().x == 8 && menu.Buttons().y == 318 && menu.Buttons().height == 162);
 	key(K_TAB);
 	CHECK(menu.Tab() == MenuTab::PATH && has("New point") && !has("New camera"));
@@ -4516,7 +4521,7 @@ static void TestLists()
 	key('i');
 	CHECK(menu.Typing() && has("Type the name"));
 	type("freeca");
-	CHECK(has("freeca_\n") && has("Freecam\nEvery tab\nF\n") && before("Features\n", "Keys\n") && !has("Demos\n\n"));
+	CHECK(has("freeca_\n") && has("Freecam\nEvery tab\nF\n") && before("Features\n", "Keybinds\n") && !has("Demos\n\n"));
 	key(K_ENTER);
 	CHECK(!menu.Typing() && menu.Tab() == MenuTab::CAMERAS && has("\"Freecam\" is marked now. Press F or click it"));
 	// A button on another tab.
@@ -4532,9 +4537,9 @@ static void TestLists()
 		key(K_PGDN);
 	key('i');
 	type("g");
-	CHECK(before("Keys\n", "Play path\nOptions, Keys, Path\nG\n") && before("Play path\n", "Features\n") == has("Features\n"));
+	CHECK(before("Keybinds\n", "Play path\nOptions, Keybinds, Path\nG\n") && before("Play path\n", "Features\n") == has("Features\n"));
 	key(K_ENTER);
-	CHECK(menu.Tab() == MenuTab::OPTIONS && has("These keys work") == false && has("Play path\nG\n"));
+	CHECK(menu.Tab() == MenuTab::OPTIONS && has("Keybinds work") == false && has("Play path\nG\n"));
 	key(K_ENTER);
 	CHECK(has("Press a key"));
 	key(K_ESCAPE);
@@ -5093,7 +5098,7 @@ static void TestMenu()
 	key(K_DOWNARROW);
 	key(K_RIGHTARROW);
 	draw();
-	CHECK(drawn("Moves behind it"));
+	CHECK(drawn("Follows behind"));
 	fake.console.clear();
 	Command("bxt_camera_list");
 	CHECK(Printed("1. 1") && Printed("(selected), moves behind the player"));
@@ -5198,7 +5203,7 @@ static void TestMenu()
 	// The options.
 	key('o');
 	draw();
-	CHECK(drawn("- Cameras") && IsSelected("    Picture") && drawn("+ Default settings") && drawn("+ Keys") && drawn("Camera view size") && !drawn("Flying speed"));
+	CHECK(drawn("- Cameras") && IsSelected("    Picture") && drawn("+ Default settings") && drawn("+ Keybinds") && drawn("Camera view size") && !drawn("Flying speed"));
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera"] == "0");
 	key(K_LEFTARROW);
@@ -5214,7 +5219,7 @@ static void TestMenu()
 		GoToName(draw_key, IsSelected, "    " + page, K_PGUP, K_PGDN);
 		GoToName(draw_key, IsSelected, name);
 	};
-	row("General", "These keys work");
+	row("General", "Keybinds work");
 	CHECK(drawn("Open the tab Cameras") && drawn("Only in the menu"));
 	// Every default setting tells what it is for.
 	row("Following", "Distance");
@@ -5243,10 +5248,10 @@ static void TestMenu()
 	draw();
 	CHECK(drawn("Placed the camera"));
 	key('o');
-	row("General", "All keys of the menu");
+	row("General", "All menu keybinds");
 	key(K_ENTER);
 	draw();
-	CHECK(cvars["bxt_camera_menu_keys"].empty() && drawn("The buttons have their normal keys again."));
+	CHECK(cvars["bxt_camera_menu_keys"].empty() && drawn("The buttons have their normal keybinds again."));
 	UseWholeMenu();
 	// The key for the next tab works on all tabs, and can't be used by another button there.
 	row("Every tab", "Next tab");
@@ -6747,12 +6752,12 @@ static void TestKinds(const std::filesystem::path& file)
 	CHECK(drawn("Search") && IsSelected("Cameras"));
 	key('o');
 	GoToName(key, selected, "    General", K_PGUP, K_PGDN);
-	GoToName(key, selected, "These keys work");
+	GoToName(key, selected, "Keybinds work");
 	key(K_ENTER);
 	CHECK(cvars["bxt_camera_game_keys"] == "1" && drawn("In the menu and the game"));
 	key('o');
 	key(K_ESCAPE);
-	CHECK(!drawn("These keys work"));
+	CHECK(!drawn("Keybinds work"));
 	fake.console.clear();
 	key('f');
 	CHECK(game_key == 0 && Printed("You fly a temporary camera.") && drawn("Freecam"));
@@ -7091,7 +7096,7 @@ static void TestKinds(const std::filesystem::path& file)
 		std::this_thread::sleep_for(std::chrono::milliseconds(30));
 		CHECK(game_key == 0);
 	}
-	CHECK(drawn("has no key now.") && drawn("Search"));
+	CHECK(drawn("has no keybind now.") && drawn("Search"));
 	key(K_ESCAPE, 0);
 	key(K_ESCAPE, 1);
 	CHECK(game_key == K_ESCAPE);

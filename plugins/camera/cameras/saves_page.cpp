@@ -175,13 +175,13 @@ namespace camera
 				info("For", text, place.belongs.to == To::MAP ? "It's for this map, in the game and in demos that have no save of their own."
 					: place.belongs.to == To::DEMO ? "It's for all maps of this demo. It comes before the ones for its folder and for maps."
 					: "It's for all demos and maps in this folder. While the whole folder plays, it comes before the saves of single demos.");
-				rows.push_back(With({ "Loads", nullptr, 0, 0, 1, { "Only with Load", "By itself" }, save->loads, [save = *save](int value) {
+				rows.push_back(With({ "Load automatically", nullptr, 0, 0, 1, { "No", "Yes" }, save->loads, [save = *save](int value) {
 					const bool ok = saves->SetLoads(save, value != 0);
 					all.clear();
 					all = saves->All();
 					return std::string(ok ? "" : "The file couldn't be changed.");
-				} }, save->Automatic() ? "By itself means that you have changes that aren't in a save of yours. Then they are back the next time."
-					: "By itself, it's there as soon as its map or demo starts. Only one save for each of these does that."));
+				} }, save->Automatic() ? "Yes means that you have changes that aren't in a save of yours. Then they are back the next time."
+					: "Yes means it's there as soon as its map or demo starts. Only one save for each of these does that."));
 				info("Has", Counts(*save), "Cameras are saved with all of their settings and with their paths.");
 				info("Saved", TimeOf(*save), "When you saved it the last time.");
 				if (save->Automatic())

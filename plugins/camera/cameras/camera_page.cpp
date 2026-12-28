@@ -17,6 +17,10 @@ namespace camera
 		// Also chosen while the camera doesn't follow anything.
 		Follow::Mode follow_mode = Follow::Mode::LOOK;
 		int follow_camera = 0; // The camera that it's for.
+		// The button for new cameras waits for the second click.
+		int asked_camera = -1;
+		double asked_at = 0;
+		constexpr double ASK_SECONDS = 5;
 
 		std::string SetFollow(int target)
 		{
@@ -69,20 +73,22 @@ namespace camera
 		// The settings for following that a camera has, and that new ones start with.
 		enum Following { DISTANCE, HEIGHT, SIDE, TILT, KEEP_ANGLE, SMOOTH, STEADY, LEVEL, STARTS, OUT_OF_VIEW, OUT_SECONDS };
 
-		std::string FollowingHelp(Following setting)
+		// "you", or what the camera follows instead.
+		std::string FollowingHelp(Following setting, bool entity = false)
 		{
+			const std::string who = entity ? "the entity" : "you";
 			switch (setting) {
-			case DISTANCE: return "How far away the camera is. In the options, you can also choose a key for changing it with the mouse wheel.";
-			case HEIGHT: return "How much higher than you the camera is. It looks down more if it's higher.";
-			case SIDE: return "Moves the camera around you. With 90 it sees you from the side, and with 180 from the front.";
-			case TILT: return "Moves the camera over you, or below you with less than 0.";
-			case KEEP_ANGLE: return "After you turned the camera with your mouse, it can move back behind you or stay at that angle.";
-			case SMOOTH: return "How softly it moves after you. With 0 it moves exactly like you, and more makes it slower and calmer.";
-			case STEADY: return "With 0 the camera jumps with you, and with 1 it stays at the same height while you jump.";
-			case LEVEL: return "Stays level keeps the height that the camera has now, and it doesn't look up or down anymore.";
-			case STARTS: return "It can follow from the start, or stay still until you first come into its view.";
-			case OUT_OF_VIEW: return "What the camera does when it can't see you anymore. It can also go back to where it started.";
-			default: return "How long you have to be out of its view before the camera stops.";
+			case DISTANCE: return "How far away the camera is. In the options, you can also choose a keybind for changing it with the mouse wheel.";
+			case HEIGHT: return "How much higher than " + who + " the camera is. It looks down more if it's higher.";
+			case SIDE: return "Moves the camera around " + who + ". With 90 it sees " + who + " from the side, and with 180 from the front.";
+			case TILT: return "Moves the camera over " + who + ", or below with less than 0.";
+			case KEEP_ANGLE: return "After you turned the camera with your mouse, it can move back behind " + who + " or stay at that angle.";
+			case SMOOTH: return "How softly it moves after " + who + ". With 0 it moves exactly like " + who + ", and more makes it slower and calmer.";
+			case STEADY: return "With 0 the camera jumps with " + who + ", and with 1 it stays at the same height during jumps.";
+			case LEVEL: return "Locked keeps the height that the camera has now, and it doesn't look up or down anymore.";
+			case STARTS: return "It can follow from the start, or stay still until " + who + (entity ? " first comes into its view." : " first come into its view.");
+			case OUT_OF_VIEW: return "What the camera does when it can't see " + who + " anymore. It can also go back to where it started.";
+			default: return "How long " + who + (entity ? " has" : " have") + " to be out of its view before the camera stops.";
 			}
 		}
 
@@ -121,15 +127,15 @@ namespace camera
 						const bool simple = row.first == DISTANCE || row.first == HEIGHT || row.first == SMOOTH;
 						const bool used = only_behind ? behind : follows && (row.first != OUT_SECONDS || Number(cvars.follow_stop, FollowSettings::KEEP, FollowSettings::RETURN) != FollowSettings::KEEP);
 						const auto why = used ? "" : !follows ? " Now it does nothing, because the camera follows nothing."
-							: only_behind ? " Now it does nothing, because the camera only looks at you." : " Now it does nothing, because the camera keeps following.";
-						part.push_back(With(row.second, FollowingHelp(row.first) + why, !used ? Show::SEARCH : simple ? Show::SIMPLE : Show::ALL));
+							: only_behind ? " Now it does nothing, because the camera only looks." : " Now it does nothing, because the camera keeps following.";
+						part.push_back(With(row.second, FollowingHelp(row.first, follow.entity != 0) + why, !used ? Show::SEARCH : simple ? Show::SIMPLE : Show::ALL));
 					}
 					AddPart(rows, name, part);
 				};
 				AddPart(rows, "Following", {
 					With({ "Follow", nullptr, 0, 0, 1, targets, !follows ? 0 : follow.entity ? 2 : 1, SetFollow },
 						"Aim the camera at a monster or another moving thing, and you can choose that here too."),
-					With({ "Follow style", nullptr, 0, 0, 1, { "Looks at it", "Moves behind it" }, follow_mode == Follow::Mode::BEHIND, SetFollowMode },
+					With({ "Follow style", nullptr, 0, 0, 1, { "Stays and watches", "Follows behind" }, follow_mode == Follow::Mode::BEHIND, SetFollowMode },
 						"It can stay at its place and only turn, or move behind it like in a third person game.", follows ? Show::SIMPLE : Show::SEARCH),
 				});
 				add_part("Following", {
@@ -140,10 +146,10 @@ namespace camera
 					{ KEEP_ANGLE, Switch("After you turn it", cvars.follow_keep_angle, "Goes back", "Keeps the angle") },
 					{ SMOOTH, { "Smoothness", cvars.follow_smooth, 0, 2, 0.05f } },
 					{ STEADY, { "Steady in jumps", cvars.follow_steady, 0, 1, 0.1f } },
-					{ LEVEL, Switch("Up and down", cvars.follow_level, "Moves and turns", "Stays level") },
+					{ LEVEL, Switch("Up and down", cvars.follow_level, follow.entity ? "Follows entity" : "Follows you", "Locked") },
 				});
 				add_part("Starting and stopping", {
-					{ STARTS, Switch("Starts to follow", cvars.follow_wait, "Right away", "When it sees it") },
+					{ STARTS, Switch("Start following", cvars.follow_wait, "Immediately", follow.entity ? "Once it's in view" : "Once you're in view") },
 					{ OUT_OF_VIEW, StopRow("When out of view", cvars.follow_stop) },
 					{ OUT_SECONDS, { "Wait before that (seconds)", cvars.follow_stop_time, 0, 10, 0.25f } },
 				});
@@ -177,7 +183,7 @@ namespace camera
 					} };
 				views.help = "The main view has the camera's picture in the corner like on the screen. With both, each one has the full size and that picture isn't in it. "
 					"Cones and lines are hidden while the main view is recorded.";
-				auto record_hud = Switch("HUD in the main view", cvars.record_hud, "Left out", "Recorded");
+				auto record_hud = Switch("Record HUD", cvars.record_hud, "No", "Yes");
 				record_hud.show = Show::ALL;
 				record_hud.help = "The menus of this plugin are never in a video.";
 				const bool has_sound = camera::Enabled(cvars.record_sound);
@@ -226,10 +232,10 @@ namespace camera
 					row(KEEP_ANGLE, Switch("After you turn it", cvars.default_keep_angle, "Goes back", "Keeps the angle")),
 					row(SMOOTH, { "Smoothness", cvars.default_smooth, 0, 2, 0.05f }, Show::SIMPLE),
 					row(STEADY, { "Steady in jumps", cvars.default_steady, 0, 1, 0.1f }),
-					row(LEVEL, Switch("Up and down", cvars.default_level, "Moves and turns", "Stays level")),
+					row(LEVEL, Switch("Up and down", cvars.default_level, "Follows you", "Locked")),
 				});
 				AddPart(rows, "Starting and stopping", {
-					row(STARTS, Switch("Starts to follow", cvars.default_wait, "Right away", "When it sees it")),
+					row(STARTS, Switch("Start following", cvars.default_wait, "Immediately", "Once you're in view")),
 					row(OUT_OF_VIEW, StopRow("When out of view", cvars.default_stop)),
 					row(OUT_SECONDS, { "Wait before that (seconds)", cvars.default_stop_time, 0, 10, 0.25f },
 						Number(cvars.default_stop, FollowSettings::KEEP, FollowSettings::RETURN) != FollowSettings::KEEP ? Show::ALL : Show::SEARCH),
@@ -246,7 +252,7 @@ namespace camera
 				if (when == When::VIEW)
 					switching.push_back(With({ "Seconds out of view", cvars.default_auto_lost, 0, 10, 0.25f }, "How long you have to be out of its view."));
 				if (when != When::NEVER)
-					switching.push_back(With(Switch("The next one is", cvars.default_auto_random, "Next in the list", "Any other one"), "Which camera comes after another one.", Show::ALL));
+					switching.push_back(With(Switch("Switch order", cvars.default_auto_random, "List order", "Random"), "Which camera comes after another one.", Show::ALL));
 				switching.push_back(With({ "Glide seconds", cvars.default_select_time, 0, 10, 0.25f }, "How long the view takes to move to a camera. With 0 it's a cut.", Show::ALL));
 				AddPart(rows, SWITCHING_PART, switching);
 				for (auto& one : rows)
@@ -269,7 +275,7 @@ namespace camera
 				using namespace auto_switch;
 				std::vector<Row> rows;
 				const auto add = [&](const Row& row, const std::string& help, Show show = Show::SIMPLE) { rows.push_back(With(row, help, show)); };
-				auto on = Switch("All cameras", cvars.auto_on, "Stay until you choose", "Switch by themselves");
+				auto on = Switch("Auto switching", cvars.auto_on, "Off", "On");
 				on.value = On();
 				add(on, "Turns switching on or off for every camera, also the moments of demos.");
 				const auto when = static_cast<When>(camera.settings.auto_when);
@@ -287,10 +293,10 @@ namespace camera
 				if (when == When::VIEW)
 					add({ "Seconds out of view", cvars.auto_lost, 0, 10, 0.25f }, "How long you have to be out of its view. One that moves behind you stays at least that long.");
 				if (when != When::NEVER)
-					add(Switch("The next one is", cvars.auto_random, "Next in the list", "Any other one"),
-						when == When::VIEW ? "\"Next in the list\" is the nearest camera that sees you here, and \"Any other one\" is any camera that does."
+					add(Switch("Switch order", cvars.auto_random, "List order", "Random"),
+						when == When::VIEW ? "\"List order\" is the nearest camera that sees you here, and \"Random\" is any camera that does."
 							: "Which camera comes after this one.", Show::ALL);
-				add(Switch("Other cameras", cvars.auto_use, "Skip this one", "Can switch to this"),
+				add(Switch("Include in auto switching", cvars.auto_use, "No", "Yes"),
 					"Whether this camera can come after another one. You can always select it yourself.", Show::ALL);
 				add({ "Glide seconds", cvars.select_time, 0, 10, 0.25f }, "How long the view takes to move to this camera. With 0 it's a cut.", Show::ALL);
 				add({ "These settings", nullptr, 0, 0, 1, { "Use for all cameras" }, 0, [](int) { return RunCommand(CopyCommand); } },
@@ -299,9 +305,19 @@ namespace camera
 					const auto placed = Selected();
 					return placed ? UseDefaults(*placed, true) : std::string();
 				} }, "Gives this camera the default settings for switching. They are in the options.", Show::ALL);
-				add({ "New cameras", nullptr, 0, 0, 1, { "Switch like this one" }, 0, [this](int) {
+				// It changes what all new cameras do, so it takes two clicks.
+				const bool asked = asked_camera == camera.id && Now() - asked_at <= ASK_SECONDS;
+				add({ "Default for new cameras", nullptr, 0, 0, 1, { asked ? "Click again" : "Use these settings" }, 0, [this](int) {
 					const auto placed = Selected();
-					return placed ? MakeDefaults(*placed, true) : std::string();
+					if (!placed)
+						return std::string();
+					if (asked_camera != placed->id || Now() - asked_at > ASK_SECONDS) {
+						asked_camera = placed->id;
+						asked_at = Now();
+						return std::string("Click again to use these settings for switching on all new cameras.");
+					}
+					asked_camera = -1;
+					return MakeDefaults(*placed, true);
 				} }, "The settings for switching of this camera become the default settings.", Show::ALL);
 				if (game->PlayingDemo())
 					add({ "At this moment", nullptr, 0, 0, 1, { "Switch to this camera" }, 0, [](int) { return RunCommand(MomentCommand); } },

@@ -25,7 +25,7 @@ namespace camera
 	namespace
 	{
 		// The tab for options, in the same order as the pages.
-		const char* const OPTION_PAGES[] = { "Cameras", "Default settings", "Path", "Demos", "Menu", "Keys" };
+		const char* const OPTION_PAGES[] = { "Default settings", "Cameras", "Path", "Demos", "Menu", "Keybinds" };
 		constexpr int OPTION_PAGE_COUNT = static_cast<int>(std::size(OPTION_PAGES));
 
 		const char* TabName(MenuTab tab)
@@ -258,7 +258,7 @@ namespace camera
 		tree.clear();
 		leaves.clear();
 		for (int i = 0; i < OPTION_PAGE_COUNT; ++i) {
-			const auto shown = static_cast<MenuPage>(static_cast<int>(MenuPage::CAMERA_OPTIONS) + i);
+			const auto shown = static_cast<MenuPage>(static_cast<int>(MenuPage::NEW_CAMERA_OPTIONS) + i);
 			std::vector<Setting> all;
 			std::vector<KeyRow> what;
 			if (shown == MenuPage::KEYS)
@@ -578,7 +578,7 @@ namespace camera
 		ReadKeys();
 		const auto key = KeyName(PointerKey());
 		return "The buttons stay on the screen now. " + (key.empty()
-			? "To click them in the game, choose a \"Key to use the mouse\" in the options."
+			? "To click them in the game, choose a \"Keybind to use the mouse\" in the options."
 			: "Hold " + key + " to use them.");
 	}
 
@@ -915,7 +915,7 @@ namespace camera
 		const auto& changed = ACTIONS[static_cast<int>(row.tab)][row.action];
 		const auto without = SetKey(changed.name, keys[static_cast<int>(row.tab)][row.action], key);
 		message = changed.action == MenuAction::POINTER ? "Hold " + name + " to use the menu now. The game has your mouse and keys before that."
-			: "\"" + std::string(changed.text) + "\" is on " + name + " now." + (without.empty() ? "" : " \"" + without + "\" has no key anymore.");
+			: "\"" + std::string(changed.text) + "\" is on " + name + " now." + (without.empty() ? "" : " \"" + without + "\" has no keybind anymore.");
 		Refresh();
 	}
 
@@ -925,11 +925,11 @@ namespace camera
 		escape_since = -1;
 		if (row.what == KeyRow::OPEN) {
 			actions.SetOpenKey(row.tab, "");
-			message = "No key opens this now. You can still open it with a command, or choose a key here.";
+			message = "No keybind opens this now. You can still open it with a command, or choose a keybind here.";
 		} else {
 			const auto& changed = ACTIONS[static_cast<int>(row.tab)][row.action];
 			SetKey(changed.name, keys[static_cast<int>(row.tab)][row.action], 0);
-			message = "\"" + std::string(changed.text) + "\" has no key now.";
+			message = "\"" + std::string(changed.text) + "\" has no keybind now.";
 			if (changed.action == MenuAction::POINTER)
 				message += " The open menu always has your mouse and keys.";
 		}
@@ -999,7 +999,7 @@ namespace camera
 			settings.push_back(row);
 			key_rows.push_back(what);
 		};
-		add("These keys work", actions.KeysInGame() ? "In the menu and the game" : "Only in the menu", { KeyRow::IN_GAME, tab, 0 });
+		add("Keybinds work", actions.KeysInGame() ? "In the menu and the game" : "Only in the menu", { KeyRow::IN_GAME, tab, 0 });
 		for (const auto opened : { MenuTab::CAMERAS, MenuTab::PATH, MenuTab::DEMOS, MenuTab::SAVES, MenuTab::OPTIONS })
 			add(std::string("Open the tab ") + TabName(opened), OpenKeyName(opened), { KeyRow::OPEN, opened, 0 });
 		add("Open the last tab", OpenKeyName(LAST_TAB), { KeyRow::OPEN, LAST_TAB, 0 });
@@ -1024,7 +1024,7 @@ namespace camera
 		for (const auto where : { MenuTab::CAMERAS, MenuTab::PATH, MenuTab::DEMOS, MenuTab::SAVES })
 			add_actions(TabName(where), where, TAB_ACTIONS[static_cast<int>(where)]);
 		part = "General";
-		add("All keys of the menu", "Back to normal", { KeyRow::RESET, tab, 0 });
+		add("All menu keybinds", "Back to normal", { KeyRow::RESET, tab, 0 });
 	}
 
 	// Commands can also change everything while the menu is open.
@@ -1328,20 +1328,20 @@ namespace camera
 		const auto key_row = page == MenuPage::KEYS ? key_rows[place].what : KeyRow::ACTION;
 		if (key_row == KeyRow::IN_GAME) {
 			actions.SetKeysInGame(!actions.KeysInGame());
-			message = actions.KeysInGame() ? "The keys also work while the menu is closed now. Keys for moving and shooting stay as they are."
-				: "The keys only work in the menu now, and do what they did before in the game.";
+			message = actions.KeysInGame() ? "The keybinds also work while the menu is closed now. Keys for moving and shooting stay as they are."
+				: "The keybinds only work in the menu now, and do what they did before in the game.";
 			Refresh();
 			return;
 		}
 		if (key_row == KeyRow::RESET) {
 			actions.SetKeys("");
-			message = "The buttons have their normal keys again.";
+			message = "The buttons have their normal keybinds again.";
 			Refresh();
 			return;
 		}
 		if (page == MenuPage::KEYS) {
 			changed_key = place;
-			message = "Press the new key. Hold Esc to have no key, or tap it to keep the old one.";
+			message = "Press the new key. Hold Esc to have no keybind, or tap it to keep the old one.";
 			Refresh();
 			return;
 		}
@@ -1901,7 +1901,7 @@ namespace camera
 	void Menu::FindOptions(std::vector<Result>& all)
 	{
 		for (int i = 0; i < OPTION_PAGE_COUNT; ++i) {
-			const auto from = static_cast<MenuPage>(static_cast<int>(MenuPage::CAMERA_OPTIONS) + i);
+			const auto from = static_cast<MenuPage>(static_cast<int>(MenuPage::NEW_CAMERA_OPTIONS) + i);
 			if (from != MenuPage::KEYS)
 				AddSettings(all, MenuTab::OPTIONS, from, std::string("Options, ") + OPTION_PAGES[i]);
 		}
@@ -1914,7 +1914,7 @@ namespace camera
 		AddKeyRows(names, what);
 		for (size_t i = 0; i < names.size(); ++i) {
 			const bool has_key = what[i].what == KeyRow::ACTION || what[i].what == KeyRow::OPEN;
-			Result result{ Result::SETTING, names[i].name, "Options, Keys, " + names[i].part, has_key ? names[i].text : "" };
+			Result result{ Result::SETTING, names[i].name, "Options, Keybinds, " + names[i].part, has_key ? names[i].text : "" };
 			result.tab = MenuTab::OPTIONS;
 			result.page = MenuPage::KEYS;
 			result.setting = static_cast<int>(i);
@@ -2037,7 +2037,7 @@ namespace camera
 		FindKeys(all_keys);
 		// What fits to the open page comes first.
 		if (page == MenuPage::KEYS)
-			AddResults("Keys", all_keys);
+			AddResults("Keybinds", all_keys);
 		if (tab == MenuTab::OPTIONS)
 			AddResults("Options", options);
 		AddResults("Features", features);
@@ -2052,7 +2052,7 @@ namespace camera
 		if (tab != MenuTab::OPTIONS)
 			AddResults("Options", options);
 		if (page != MenuPage::KEYS)
-			AddResults("Keys", all_keys);
+			AddResults("Keybinds", all_keys);
 		found = results.empty() ? 0 : 1;
 		// Enter should go to a demo, and not close its folder.
 		while (found > 0 && results[found].what == Result::FOLDER && found + 1 < static_cast<int>(results.size()) && results[found + 1].what != Result::HEADING)
@@ -3131,7 +3131,7 @@ namespace camera
 			const bool on_folder = shows_results && !results.empty() && results[found].what == Result::FOLDER;
 			const auto text = ordering ? message : on_folder ? "Enter or a click opens or closes this folder, and Esc ends the search."
 				: shows_results ? "Enter or a click shows where it is, and Esc ends the search."
-				: searching ? "Type the name of a feature, an option or a key" + std::string(ShowsDemos() ? ", or of a demo." : ".")
+				: searching ? "Type the name of a feature, an option or a keybind" + std::string(ShowsDemos() ? ", or of a demo." : ".")
 				: !Active() && message.empty() ? "Hold " + KeyName(PointerKey()) + " to use the menu. A right click on a free place then keeps the pointer."
 				: lock >= 0 ? actions.LockOf(lock) == MenuActions::Lock::LOCKED ? "This camera can't be moved or removed by accident. A click unlocks it."
 					: "A click locks this camera, so that it can't be moved or removed by accident."

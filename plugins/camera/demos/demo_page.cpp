@@ -144,7 +144,7 @@ namespace camera
 
 			std::vector<Row> Options() override
 			{
-				auto recorded = Switch("Recorded demos have", cvars.demo_everything, "What's near you", "The whole level");
+				auto recorded = Switch("Demo recording range", cvars.demo_everything, "Near you", "Whole map");
 				recorded.help = "\"The whole level\" also records what is outside your PVS, the parts of the level that the game doesn't send you because you can't see "
 					"them from where you are. Then a camera can be anywhere in the demo. The files get bigger.";
 				const std::vector<std::string> places = { "map", "demo", "folder" };
@@ -159,7 +159,7 @@ namespace camera
 				speed.help = "1 is normal. Sounds keep their normal speed. Videos that you record have the speed that you see.";
 				return {
 					SortRow(),
-					With(Switch("Sounds in new levels", cvars.demo_reset_sounds, "Continue", "Start again"),
+					With(Switch("Restart sounds on new level", cvars.demo_reset_sounds, "No", "Yes"),
 						"Sounds from the level before can get stuck when a demo goes on in a new level. Start again stops them.", Show::ALL),
 					recorded,
 					With({ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 }, "How far the buttons for back and forward go in a demo."),

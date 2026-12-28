@@ -94,7 +94,7 @@ namespace camera
 	enum class MenuPage { MAIN,
 		KINDS, // What kind of camera to add.
 		// The tab for options only has these, with a list of them at the side.
-		CAMERA_OPTIONS, NEW_CAMERA_OPTIONS, PATH_OPTIONS, DEMO_OPTIONS, MENU_OPTIONS, KEYS };
+		NEW_CAMERA_OPTIONS, CAMERA_OPTIONS, PATH_OPTIONS, DEMO_OPTIONS, MENU_OPTIONS, KEYS };
 	enum class MenuAction { NONE, TAB, OPTIONS, CLOSE,
 		DETACH, // Moves the buttons out of the menu, or back.
 		DETACH_CONTROLS, // The same for the ones that every tab has.
