@@ -42,6 +42,7 @@ struct FakeDrawing
 		std::vector<camera::Line> lines;
 	};
 	int rectangles = 0;
+	int last_width = 0; // Of the last rectangle.
 	std::vector<Lines> lines;
 	std::vector<camera::Line> boxes;
 	std::vector<camera::LevelLines> level; // Into the camera's view.

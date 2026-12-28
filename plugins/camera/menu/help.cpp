@@ -14,8 +14,8 @@ namespace camera
 		case MenuAction::PICTURE: return "Hides or shows the view of the camera.";
 		case MenuAction::HIDE_HUD: return "Hides or shows your HUD, such as health and ammo.";
 		case MenuAction::ADD:
-			return kinds ? "Adds a camera of the selected kind where you are." : "Lets you choose a kind of camera, and adds it where you are.";
-		case MenuAction::PLACE: return "Puts a new camera where you are, or where the freecam is while you fly it.";
+			return kinds ? "Adds a camera with the selected preset where you are." : "Lets you choose a preset for the camera, and adds it where you are.";
+		case MenuAction::PLACE: return "Adds a camera with the preset that you chose last, without asking. While you fly, it stays there and you fly on.";
 		case MenuAction::CONTROL: return "Fly the selected camera to another place. One that follows you comes back after that.";
 		case MenuAction::TURN: return "Your mouse turns the camera around what it follows, and you can still move.";
 		case MenuAction::AUTO: return "Settings for when the next camera gets selected by itself.";
@@ -23,7 +23,7 @@ namespace camera
 		case MenuAction::SETTINGS: return "Goes back to the settings of the camera.";
 		case MenuAction::RENAME: return "Gives the selected camera another name.";
 		case MenuAction::REMOVE:
-			return kinds ? "Removes the selected kind, if it's one of yours." : "Removes the selected camera from this map.";
+			return kinds ? "Removes the selected preset, if it's one of yours." : "Removes the selected camera from this map.";
 		case MenuAction::LOCK: return "A locked camera can't be moved or removed until you unlock it.";
 		case MenuAction::SAVE_NEW: return "Saves all cameras with their settings and paths under a new name.";
 		case MenuAction::LOAD_SAVE: return "Replaces the cameras with the ones of a save. The tab for saves has the list.";

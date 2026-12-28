@@ -417,7 +417,7 @@ namespace camera
 			{
 				const auto placed = Selected();
 				switch (action) {
-				case MenuAction::PLACE: return RunCommand(PlaceCommand);
+				case MenuAction::PLACE: return RunCommand(PlaceLastCommand);
 				case MenuAction::FREECAM:
 				case MenuAction::CONTROL: {
 					const bool free = action == MenuAction::FREECAM;

@@ -1052,8 +1052,8 @@ namespace camera
 			all = PageSettings(tab, page);
 			if (page == MenuPage::KINDS && !cameras.empty()) {
 				Setting row;
-				row.name = "Another kind";
-				row.text = "Save this camera's settings";
+				row.name = "Save as a preset";
+				row.text = "Use this camera's settings";
 				row.slider = false;
 				all.push_back(row);
 			}
@@ -2221,11 +2221,16 @@ namespace camera
 				canvas.Fill({ row.x + GAP, row.y + row.height - 3, row.width - 4 * GAP, 1 }, BUTTON);
 				continue;
 			}
+			const auto& text = shown.text.empty() ? shown.name : shown.text;
+			const bool folder = shown.what == Result::FOLDER, inside = shown.what != Result::FOLDER && shown.what != Result::DEMO ? false : text.rfind("    ", 0) == 0;
+			const bool header = folder && !inside;
+			DrawBox(canvas, row, text, folder, inside, header);
+			const auto marked_area = inside || header ? InBox(row, header) : row;
 			if (i == found)
-				canvas.Fill(row, SELECTED);
+				canvas.Fill(marked_area, SELECTED_IN_BOX);
 			else if (row.Has(mouse_x, mouse_y) && !scrolled && !list.Track().Has(mouse_x, mouse_y))
-				canvas.Fill(row, BUTTON);
-			canvas.Text(row.x + 2 * GAP, row.y + 4, Fit(canvas, shown.text.empty() ? shown.name : shown.text, where - 3 * GAP), i == found ? ACCENT : WHITE);
+				canvas.Fill(marked_area, BUTTON);
+			canvas.Text(row.x + 2 * GAP, row.y + (header ? 5 : 4), Fit(canvas, text, where - 3 * GAP), i == found || header ? ACCENT : WHITE);
 			canvas.Text(row.x + where, row.y + 4, Fit(canvas, shown.where, row.width - where - key_width), GRAY);
 			canvas.Text(row.x + row.width - 2 * GAP - canvas.TextWidth(shown.key), row.y + 4, shown.key, WHITE);
 		}
@@ -2273,10 +2278,18 @@ namespace camera
 		list.Scroll(list.first);
 		for (int i = list.first; i < list.count && i < list.first + list.rows; ++i) {
 			const Area row{ list.area.x, list.area.y + (i - list.first) * row_height, list.area.width, row_height };
+			const bool boxes = tab == MenuTab::OPTIONS || tab == MenuTab::SAVES;
+			const bool inside = names[i].rfind("    ", 0) == 0, header = boxes && !inside;
+			if (boxes) {
+				const auto start = names[i].find_first_not_of(' ');
+				const bool folder = start != std::string::npos && start <= 4 && (names[i].compare(start, 2, "- ") == 0 || names[i].compare(start, 2, "+ ") == 0);
+				DrawBox(canvas, row, names[i], folder, inside, header);
+			}
+			const auto marked_area = boxes ? InBox(row, header) : row;
 			if (i == selected)
-				canvas.Fill(row, SELECTED);
+				canvas.Fill(marked_area, boxes ? SELECTED_IN_BOX : SELECTED);
 			else if (row.Has(mouse_x, mouse_y))
-				canvas.Fill(row, BUTTON);
+				canvas.Fill(marked_area, BUTTON);
 			int width = row.width - 3 * GAP;
 			if (tab == MenuTab::CAMERAS || tab == MenuTab::PATH) {
 				const auto place = LockArea(i - list.first);
@@ -2290,7 +2303,7 @@ namespace camera
 					DrawSymbol(canvas, locked ? Symbol::LOCKED : Symbol::UNLOCKED, place, canvas.line * 3 / 4, locked ? ACCENT : hover ? WHITE : GRAY);
 				}
 			}
-			canvas.Text(row.x + GAP, row.y + 4, Fit(canvas, names[i], width), i == selected ? ACCENT : WHITE);
+			canvas.Text(row.x + GAP, row.y + (header ? 5 : 4), Fit(canvas, names[i], width), i == selected || header ? ACCENT : WHITE);
 		}
 		DrawBar(canvas, list);
 	}
@@ -2373,23 +2386,24 @@ namespace camera
 			// gap above the name is inside its row, so that all rows stay the same size.
 			const bool boxed = !ShowsDemos() && tab != MenuTab::OPTIONS && !shown.part.empty();
 			const bool heading = shown.folder != Setting::Folder::NO;
-			if (boxed) {
-				constexpr int PART_GAP = 4, STRIP = 3;
-				const int top = heading ? PART_GAP : 0;
-				const Area box{ area.x, area.y + top, area.width - GAP / 2, area.height - top };
-				canvas.Fill(box, heading ? Color{ ACCENT.r, ACCENT.g, ACCENT.b, 0.22f } : Color{ 1, 1, 1, 0.06f });
-				canvas.Fill({ box.x, box.y, STRIP, box.height }, ACCENT);
-			}
-			if (i == setting)
-				canvas.Fill(area, ShowsDemos() ? SELECTED : BUTTON);
-			else if (hover && ShowsDemos())
-				canvas.Fill(area, BUTTON);
+			if (boxed)
+				DrawBox(canvas, { area.x, area.y, area.width - GAP / 2, area.height }, "", false, !heading, heading);
 			if (ShowsDemos()) {
-				DrawDemo(canvas, shown, area, i == setting ? ACCENT : WHITE, WHITE);
+				// Folders are the headers here, and demos without one have no box.
+				const bool inside = shown.name.rfind("    ", 0) == 0, header = heading && !inside;
+				DrawBox(canvas, area, shown.name, heading, inside, header);
+				const auto marked_area = inside || header ? InBox(area, header) : area;
+				if (i == setting)
+					canvas.Fill(marked_area, SELECTED_IN_BOX);
+				else if (hover)
+					canvas.Fill(marked_area, BUTTON);
+				DrawDemo(canvas, shown, header ? Area{ area.x, area.y + 1, area.width, area.height } : area, i == setting || header ? ACCENT : WHITE, WHITE);
 				rows.push_back({ i, area, {} });
 				continue;
 			}
-			if (shown.folder != Setting::Folder::NO) {
+			if (i == setting)
+				canvas.Fill(area, BUTTON);
+			if (heading) {
 				if (hover && i != setting)
 					canvas.Fill(area, BUTTON);
 				canvas.Text(area.x + GAP, area.y + 5, (shown.folder == Setting::Folder::OPEN ? "- " : "+ ") + shown.name, boxed || i == setting ? ACCENT : WHITE);
@@ -2421,9 +2435,9 @@ namespace camera
 	std::string Menu::ButtonText(MenuAction action)
 	{
 		if (page == MenuPage::KINDS && action == MenuAction::ADD)
-			return "Add this kind";
+			return "Add this preset";
 		if (page == MenuPage::KINDS && action == MenuAction::REMOVE)
-			return "Remove kind";
+			return "Remove preset";
 		const auto demo = SelectedDemo();
 		if (action == MenuAction::PLAY && demo && demo->folder != Setting::Folder::NO)
 			return demo->folder == Setting::Folder::OPEN ? "Close folder" : "Open folder";
@@ -2797,11 +2811,14 @@ namespace camera
 		for (int i = list.first; i < list.count && i < list.first + list.rows; ++i) {
 			const auto& demo = demo_rows[i];
 			const Area row{ inside.x, inside.y + (i - list.first) * row_height, inside.width, row_height };
+			const bool folder = demo.folder != Setting::Folder::NO, inside = demo.name.rfind("    ", 0) == 0, header = folder && !inside;
+			DrawBox(canvas, row, demo.name, folder, inside, header);
+			const auto marked_area = inside || header ? InBox(row, header) : row;
 			if (i == demo_setting)
-				canvas.Fill(row, SELECTED);
+				canvas.Fill(marked_area, SELECTED_IN_BOX);
 			else if (Active() && !moving_buttons && !scrolled && row.Has(mouse_x, mouse_y) && !list.Track().Has(mouse_x, mouse_y))
-				canvas.Fill(row, BUTTON);
-			canvas.Text(row.x + GAP, row.y + 4, Fit(canvas, demo.name, row.width - 3 * GAP), i == demo_setting || demo.plays ? ACCENT : WHITE);
+				canvas.Fill(marked_area, BUTTON);
+			canvas.Text(row.x + GAP, row.y + (header ? 5 : 4), Fit(canvas, demo.name, row.width - 3 * GAP), i == demo_setting || demo.plays || header ? ACCENT : WHITE);
 		}
 		DrawBar(canvas, list);
 		inside.y += list.area.height + GAP;
@@ -3163,7 +3180,7 @@ namespace camera
 			canvas.Text(left, bottom, label, WHITE);
 			canvas.Text(left + canvas.TextWidth(label), bottom, typed + "_", ACCENT);
 			canvas.Text(left, bottom + line, !message.empty() ? message
-				: naming == Naming::KIND ? "Enter saves it as a kind, and Esc cancels." : naming == Naming::PRESET ? "Enter saves the preset, and Esc cancels."
+				: naming == Naming::KIND ? "Enter saves the camera's settings as a preset, and Esc cancels." : naming == Naming::PRESET ? "Enter saves the preset, and Esc cancels."
 				: naming == Naming::NEW_SAVE ? "Enter saves the cameras, and Esc cancels." : naming == Naming::NEW_MENU ? "Enter makes the menu, and Esc cancels." : "Enter renames it, and Esc cancels.", GRAY);
 		} else {
 			// The setting under the pointer, or otherwise the selected one.

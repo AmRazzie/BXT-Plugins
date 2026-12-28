@@ -42,7 +42,8 @@ namespace camera
 	// What the file doesn't have stays as it is.
 	void ApplySettings(const SavedCamera& from, PlacedCamera& camera);
 
-	// A kind of camera to add. Some are always there, and the others are in a file.
+	// A preset for new cameras, which has nothing to do with the presets of pinned menus. Some are always there, and the
+	// others are in a file.
 	struct Kind
 	{
 		std::string name, text; // The text tells what it does.
@@ -53,6 +54,7 @@ namespace camera
 	std::vector<Kind> Kinds();
 	std::vector<Command> KindCommands();
 	void BXT_CALL AddKindCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	void BXT_CALL PlaceLastCommand(bxt_plugin*, int, const char* const*, void*); // The preset that was chosen last.
 	void BXT_CALL SaveKindCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL RemoveKindCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 

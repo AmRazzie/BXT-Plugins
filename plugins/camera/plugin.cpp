@@ -286,6 +286,7 @@ namespace camera
 				&& cvar(cvars.controls_columns, "bxt_camera_controls_columns", "1")
 				&& cvar(cvars.demos_position, "bxt_camera_demos_position", "")
 				&& cvar(cvars.menu_sizes, "bxt_camera_menu_sizes", "")
+				&& cvar(cvars.last_preset, "bxt_camera_last_preset", "Free camera")
 				&& cvar(cvars.own_menus, "bxt_camera_own_menus", "")
 				&& cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 				&& cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")

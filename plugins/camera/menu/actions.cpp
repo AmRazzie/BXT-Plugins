@@ -38,7 +38,7 @@ namespace camera
 	const std::vector<ActionInfo> TAB_ACTIONS[TAB_COUNT] = {
 		{
 			{ MenuAction::ADD, "New camera", "add", 'n' },
-			{ MenuAction::PLACE, "Place camera", "place", 'p' },
+			{ MenuAction::PLACE, "Place last preset", "place", 'p' },
 			{ MenuAction::CONTROL, "Control camera", "control", 0 },
 			{ MenuAction::TURN, "Turn with mouse", "turn", 't' },
 			{ MenuAction::AUTO, "Auto switching", "switching", 'a' },

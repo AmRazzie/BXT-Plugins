@@ -619,7 +619,9 @@ static bxt_api MakeApi()
 	api.cvar_set = [](bxt_plugin*, bxt_cvar* cvar, const char* value) { *reinterpret_cast<std::string*>(cvar) = value; };
 	api.draw_text = [](bxt_plugin*, int x, int, const char* text, const float* color) {
 		fake.drawn += text;
-		if (color && color[1] > 0.68f && color[1] < 0.7f)
+		// Headers in lists have this color too, right after the line along their side. If they're selected, there's a wide
+		// rectangle in between.
+		if (color && color[1] > 0.68f && color[1] < 0.7f && fake_drawing.last_width != 3)
 			fake.selected += "|" + std::string(text) + "|";
 		return x;
 	};
@@ -4132,7 +4134,7 @@ static void TestLists()
 	menu.KeyUp(K_ESCAPE);
 	CHECK(menu.IsOpen() && actions.keys == "add=NONE pointer=NONE scroll=ALT" && has("\"New camera\" has no keybind now.") && has("None"));
 	key('n');
-	CHECK(!has("Add this kind"));
+	CHECK(!has("Add this preset"));
 	// Another button's key, which has none after that.
 	key(K_ENTER);
 	key('f');
@@ -4228,11 +4230,11 @@ static void TestLists()
 	key('o');
 	CHECK(menu.Tab() == MenuTab::OPTIONS && has("New camera") && has("Freecam"));
 	key('n');
-	CHECK(menu.Tab() == MenuTab::CAMERAS && has("Add this kind"));
+	CHECK(menu.Tab() == MenuTab::CAMERAS && has("Add this preset"));
 	menu.Close();
 	// Without the menu, only the buttons are there, and a click tells the game what to do.
 	draw();
-	CHECK(has("New camera") && has("Freecam") && !has("Search") && !has("Options") && !has("Add this kind"));
+	CHECK(has("New camera") && has("Freecam") && !has("Search") && !has("Options") && !has("Add this preset"));
 	menu.KeyDown(K_MOUSE1, false);
 	CHECK(actions.run == MenuAction::NONE);
 	menu.Point(true);
@@ -4490,10 +4492,10 @@ static void TestLists()
 	const auto message = menu.EditOrder();
 	draw();
 	CHECK(message.rfind("Drag the buttons", 0) == 0 && has("Done\n") && !has("Buttons\n"));
-	const auto second = find_text("Place camera"), first = find_text("New camera"), third = find_text("Control camera");
+	const auto second = find_text("Place last preset"), first = find_text("New camera"), third = find_text("Control camera");
 	actions.ran = MenuAction::NONE;
 	drag("New camera", 5, static_cast<float>(third.x - first.x), 0);
-	CHECK(actions.button_order.rfind("cameras=place,control,add,remove,", 0) == 0 && find_text("New camera").x == third.x && find_text("Place camera").x == first.x);
+	CHECK(actions.button_order.rfind("cameras=place,control,add,remove,", 0) == 0 && find_text("New camera").x == third.x && find_text("Place last preset").x == first.x);
 	drag("New camera", 5, static_cast<float>(second.x - third.x), 0);
 	CHECK(find_text("New camera").x == second.x && find_text("Control camera").x == third.x && actions.ran == MenuAction::NONE);
 	// The groups stay apart, and the keys do nothing now.
@@ -4503,7 +4505,7 @@ static void TestLists()
 	CHECK(actions.button_order.find("fly") == std::string::npos);
 	actions.button_order = order_before;
 	key('n');
-	CHECK(!has("Add this kind") && has("Done\n"));
+	CHECK(!has("Add this preset") && has("Done\n"));
 	key(K_TAB);
 	CHECK(menu.Tab() == MenuTab::PATH && has("Done\n") && has("New point"));
 	drag("Hide HUD", 5, 0, static_cast<float>(find_text("Freecam").y - find_text("Hide HUD").y));
@@ -4516,7 +4518,7 @@ static void TestLists()
 	CHECK(ReadOrders(OrdersText(ReadOrders(actions.button_order))) == ReadOrders(actions.button_order) && ReadOrders("x path= cameras=a,b").at("cameras").size() == 2);
 	menu.ShowTab(MenuTab::CAMERAS);
 	draw();
-	CHECK(find_text("Place camera").x == first.x);
+	CHECK(find_text("Place last preset").x == first.x);
 	// Buttons that the order doesn't have are at the end.
 	actions.button_order = "cameras=lock,nothing";
 	draw();
@@ -4882,7 +4884,7 @@ static void TestLists()
 	CHECK(has("Add to \"my demos\"") && has("Demo: Pause") && has("Freecam") && !has("Key to use the mouse"));
 	click_on("Demo: Pause");
 	CHECK(actions.own.find(",1,demo_pause") != std::string::npos && has("Add to \"my demos\""));
-	click_on("Place camera");
+	click_on("Place last preset");
 	click_on("Save as new");
 	key(K_ESCAPE);
 	CHECK(menu.IsOpen() && actions.own.find(",1,demo_pause,place,save") != std::string::npos && !has("Add to"));
@@ -4891,8 +4893,8 @@ static void TestLists()
 	menu.Close();
 	menu.Point(true);
 	draw();
-	CHECK(has("my demos") && has("Place camera") && menu.DetachedAction('p', false) == MenuAction::PLACE && menu.DetachedAction('n', false) == MenuAction::NONE);
-	click_on("Place camera");
+	CHECK(has("my demos") && has("Place last preset") && menu.DetachedAction('p', false) == MenuAction::PLACE && menu.DetachedAction('n', false) == MenuAction::NONE);
+	click_on("Place last preset");
 	CHECK(actions.run == MenuAction::PLACE);
 	// Wider, by the right edge.
 	const auto piece = menu.Buttons();
@@ -4927,7 +4929,7 @@ static void TestLists()
 	CHECK(actions.own.find("save") == std::string::npos && !has("Save as new"));
 	click_on("my demos", RIGHT);
 	click_on("Hide this menu");
-	CHECK(actions.own.find("my_demos=0,") == 0 && !menu.Detached() && !has("Place camera"));
+	CHECK(actions.own.find("my_demos=0,") == 0 && !menu.Detached() && !has("Place last preset"));
 	menu.Point(false);
 
 	// Its options, the order, and presets.
@@ -4942,7 +4944,7 @@ static void TestLists()
 	click_on("Hidden");
 	menu.EditOrder();
 	draw();
-	point(canvas.places["Place camera"].x + 2.0f, canvas.places["Place camera"].y + 2.0f);
+	point(canvas.places["Place last preset"].x + 2.0f, canvas.places["Place last preset"].y + 2.0f);
 	menu.KeyDown(K_MOUSE1, false);
 	menu.MoveMouse(0, -28);
 	menu.KeyUp(K_MOUSE1);
@@ -5160,7 +5162,7 @@ static void TestMenu()
 	CHECK(IsSelected("Cameras") && IsSelected("2"));
 	key('p');
 	draw();
-	CHECK(drawn("Placed the camera \"3\".") && !drawn("To put it here again") && IsSelected("3"));
+	CHECK(drawn("Added the camera \"Free camera\".") && !drawn("To put it here again") && IsSelected("Free camera"));
 	key(K_DEL);
 	key(K_PGUP);
 	draw();
@@ -5327,7 +5329,7 @@ static void TestMenu()
 	key('o');
 	key(K_F1);
 	draw();
-	CHECK(drawn("Placed the camera"));
+	CHECK(drawn("Added the camera"));
 	key('o');
 	row("General", "All menu keybinds");
 	key(K_ENTER);
@@ -5355,13 +5357,13 @@ static void TestMenu()
 	cvars["bxt_camera_menu_keys"] = "place=ESCAPE nothing add= what=G add=NOTHING pointer=NONE scroll=ALT";
 	key('p');
 	draw();
-	CHECK(drawn("Placed the camera"));
+	CHECK(drawn("Added the camera"));
 	// A button that the player didn't change has no key if they gave it to another one.
 	cvars["bxt_camera_menu_keys"] = "place=J pointer=NONE scroll=ALT";
 	draw();
 	key('j');
 	draw();
-	CHECK(drawn("Placed the camera"));
+	CHECK(drawn("Added the camera"));
 	cvars["bxt_camera_menu_keys"] = "pointer=NONE scroll=ALT";
 	// The key that opens it.
 	key('o');
@@ -5903,7 +5905,7 @@ static void TestFirstMenus()
 		cvars[name] = first_cvars.at(name);
 
 	// Both groups are pinned, with only what works without a camera.
-	CHECK(drawn("Controls") && drawn("Freecam") && drawn("Hide picture") && drawn("Hide HUD") && drawn("New camera") && drawn("Place camera"));
+	CHECK(drawn("Controls") && drawn("Freecam") && drawn("Hide picture") && drawn("Hide HUD") && drawn("New camera") && drawn("Place last preset"));
 	CHECK(!drawn("Switch view") && !drawn("Next camera") && !drawn("Record video") && !drawn("Lock camera") && !drawn("Demos"));
 	Command("bxt_camera_add", { "one" });
 	CHECK(drawn("Switch view") && drawn("Record video") && drawn("Lock camera") && !drawn("Next camera") && !drawn("Previous camera") && !drawn("Turn with mouse"));
@@ -6771,7 +6773,7 @@ static void TestKinds(const std::filesystem::path& file)
 	cvars["bxt_camera_default_distance"] = "150";
 
 	command("bxt_camera_add_kind");
-	CHECK(Printed("Usage: bxt_camera_add_kind <kind>") && Printed("Third person: Follows behind you") && Printed("Free camera that follows: Stands and looks at you"));
+	CHECK(Printed("Usage: bxt_camera_add_preset <preset>") && Printed("Third person: Follows behind you") && Printed("Free camera that follows: Stands and looks at you"));
 	command("bxt_camera_add_kind", { "third", "PERSON" });
 	CHECK(Printed("Added the camera \"Third person\". Your mouse turns it while the menu is closed."));
 	CHECK(has("1. Third person") && has("moves behind the player"));
@@ -6788,24 +6790,24 @@ static void TestKinds(const std::filesystem::path& file)
 	command("bxt_camera_menu");
 	CHECK(has("2. Third person 2") && has("3. Free camera that follows") && has("(selected), looks at the player"));
 	command("bxt_camera_add_kind", { "nothing" });
-	CHECK(Printed("There's no kind of camera with the name \"nothing\"."));
+	CHECK(Printed("There's no camera preset with the name \"nothing\"."));
 
 	// Your own ones.
 	command("bxt_camera_select", { "1" });
 	cvars["bxt_camera_follow_distance"] = "80";
 	cvars["bxt_camera_follow_side"] = "45";
 	cvars["bxt_camera_fov"] = "70";
-	command("bxt_camera_save_kind", { "Third person" });
+	command("bxt_camera_save_preset", { "Third person" });
 	CHECK(Printed("is always the same"));
-	command("bxt_camera_save_kind", { "from the side" });
-	CHECK(Printed("Saved the kind of camera \"from the side\".") && std::filesystem::exists(file));
+	command("bxt_camera_save_preset", { "from the side" });
+	CHECK(Printed("Saved the camera preset \"from the side\".") && std::filesystem::exists(file));
 	RemoveCameras();
 	cvars["bxt_camera_fov"] = "90";
 	command("bxt_camera_add_kind", { "from the side" });
 	CHECK(cvars["bxt_camera_follow_distance"] == "80" && cvars["bxt_camera_follow_side"] == "45" && cvars["bxt_camera_fov"] == "70");
 	CHECK(has("moves behind the player"));
-	command("bxt_camera_remove_kind", { "free camera" });
-	CHECK(Printed("This kind is always there."));
+	command("bxt_camera_remove_preset", { "free camera" });
+	CHECK(Printed("This preset is always there."));
 
 	// The wheel, while the key for it is held. Up is closer.
 	key(K_MWHEELUP);
@@ -6845,7 +6847,7 @@ static void TestKinds(const std::filesystem::path& file)
 	key('f');
 	CHECK(game_key == 0 && Printed("You control the player again.") && !drawn("Freecam"));
 	key('p');
-	CHECK(drawn("Placed the camera"));
+	CHECK(drawn("Added the camera"));
 	// The player still walks, and other keys do the same as before.
 	key('d');
 	CHECK(game_key == 'd');
@@ -6869,14 +6871,14 @@ static void TestKinds(const std::filesystem::path& file)
 	key('k');
 	CHECK(drawn("There's no camera on this map."));
 	key('n');
-	CHECK(drawn("Add this kind") && drawn("Third person") && drawn("Yours: Follows behind you") && !drawn("Another kind"));
+	CHECK(drawn("Add this preset") && drawn("Third person") && drawn("Yours: Follows behind you") && !drawn("Save as a preset"));
 	key('2');
-	CHECK(!drawn("Add this kind") && has("1. Free camera at") && !has("follows"));
+	CHECK(!drawn("Add this preset") && has("1. Free camera at") && !has("follows"));
 	key('n');
-	CHECK(drawn("Another kind"));
+	CHECK(drawn("Save as a preset"));
 	key(K_MWHEELDOWN);
 	key(K_ENTER);
-	CHECK(has("2. Third person") && !drawn("Add this kind"));
+	CHECK(has("2. Third person") && !drawn("Add this preset"));
 	command("bxt_camera_orbit");
 
 	// In the menu it goes on with the settings of the new one.
@@ -6887,27 +6889,45 @@ static void TestKinds(const std::filesystem::path& file)
 	CHECK(drawn("Search") && IsSelected("Cameras") && IsSelected("Third person 2") && drawn("Your mouse turns it while the"));
 	key('n');
 	key('5');
-	CHECK(drawn("New name: ") && drawn("Enter saves it as a kind"));
+	CHECK(drawn("New name: ") && drawn("Enter saves the camera's settings as a preset"));
 	for (const char letter : std::string("mine"))
 		key(letter);
 	key(K_ENTER);
-	CHECK(drawn("mine") && drawn("Add this kind") && !drawn("New name"));
+	CHECK(drawn("mine") && drawn("Add this preset") && !drawn("New name"));
 	// Removing one of the player's own.
 	for (int i = 0; i < 4; ++i)
 		key(K_UPARROW);
 	key(K_DEL);
-	CHECK(drawn("This kind is always there."));
+	CHECK(drawn("This preset is always there."));
 	for (int i = 0; i < 4; ++i)
 		key(K_DOWNARROW);
 	key(K_DEL);
-	CHECK(drawn("Removed the kind of camera \"mine\".") && !drawn("mine\n"));
+	CHECK(drawn("Removed the camera preset \"mine\".") && !drawn("mine\n"));
 	key(K_ESCAPE);
-	CHECK(!drawn("Add this kind"));
+	CHECK(!drawn("Add this preset"));
 	// The mouse turned it, which is saved too.
-	command("bxt_camera_save_kind", { "turns" });
+	command("bxt_camera_save_preset", { "turns" });
 	RemoveCameras();
 	command("bxt_camera_add_kind", { "turns" });
 	CHECK(Printed("Your mouse turns it"));
+
+	// The last preset again. While the player flies a camera, the new one only stays there.
+	RemoveCameras();
+	command("bxt_camera_add_preset", { "Third person" });
+	command("bxt_camera_place_last");
+	CHECK(Printed("Added the camera \"Third person 2\". Your mouse turns it") && cvars["bxt_camera_last_preset"] == "Third person");
+	command("bxt_camera_orbit");
+	command("bxt_camera_control");
+	CHECK(Printed("You control the camera."));
+	command("bxt_camera_place_last");
+	CHECK(Printed("Added the camera \"Third person 3\".") && !Printed("Your mouse turns it"));
+	CHECK(CameraCount() == 3 && ListText().find("(selected)") > ListText().find("2. ") && ListText().find("(selected)") < ListText().find("3. "));
+	command("bxt_camera_control");
+	CHECK(!Printed("You control the camera."));
+	// The preset can be gone.
+	cvars["bxt_camera_last_preset"] = "removed";
+	command("bxt_camera_place_last");
+	CHECK(Printed("Added the camera \"Free camera\".") && cvars["bxt_camera_last_preset"] == "Free camera");
 
 	cvars["bxt_camera_game_keys"] = "0";
 	RemoveCameras();
@@ -6937,9 +6957,9 @@ static void TestKinds(const std::filesystem::path& file)
 	CHECK(game_key == 'y');
 	// This needs the menu.
 	key('n');
-	CHECK(drawn("Add this kind") && drawn("Freecam"));
+	CHECK(drawn("Add this preset") && drawn("Freecam"));
 	key(K_ESCAPE);
-	CHECK(!drawn("Add this kind") && drawn("Freecam"));
+	CHECK(!drawn("Add this preset") && drawn("Freecam"));
 
 	// With a key for the pointer, the game has the mouse and the keys until the player holds it.
 	const int POINTER = K_MOUSE1 + 2;
