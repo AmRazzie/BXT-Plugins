@@ -40,12 +40,14 @@ bind KP_MINUS "bxt_camera_zoom_out"
 - **On the left** are the cameras of the map. Click one to select it, or use Page Up and Page Down. Right click one for a list of what you can do with it, or the free place below them for what is for all cameras.
 - **On the right** are the settings of the selected camera, in four parts that you can close. The camera's picture shows a change right away.
 
+At first, the menu only shows the settings that most people need. **Settings in the menu** in the options, under **Menu** and **Look**, changes that to all of them. Settings that would do nothing now are never there, for example the distance of a camera that follows nothing. The [search](MENU.md#search) finds all of them.
+
 | Part | What's there |
 | --- | --- |
-| **View** | The field of view, whether the position is [locked](#locking-a-camera), and what the camera [belongs to](#cameras-for-demos-and-folders). |
+| **View** | The field of view, whether the position is [locked](#locking-a-camera), and whether it's there [in the map, or only in a demo or a folder](#cameras-for-demos-and-folders). |
 | **Following** | What the camera follows and how, see [Following](#following). **Follows** goes from nothing to you, and then to the monster or object in the middle of your screen, if there is one. So look at it before you open the menu. |
-| **Stopping** | When the camera starts to follow, and what it does when its target is out of view: it keeps following, stays where it is, or goes back to where it started. |
-| **Switching** | When the [next camera](#switching-by-itself) comes. |
+| **Starting and stopping** | When the camera starts to follow, and what it does when its target is out of view: it keeps following, stays where it is, or goes back to where it started. |
+| **Automatic switching** | When the [next camera](#switching-by-itself) comes. |
 
 The buttons for the selected camera:
 
@@ -56,10 +58,16 @@ The buttons for the selected camera:
 | **Control camera** | Lets you [fly the selected camera](#controlling-a-camera) to another place. |
 | **Turn with mouse** | Lets you [turn the camera](#turning-it-with-the-mouse) with your mouse while you play. Only cameras that move behind something have it. |
 | **Lock camera** | [Locks](#locking-a-camera) it, so that it can't be moved by accident. |
-| **Save all** and **Load all** | [Saves](#saved-cameras) all cameras of the map, or brings them back. |
-| **Use defaults** and **Make default** | Gives the camera the default settings for following, or uses the ones of this camera for all new cameras. The part **Switching** has its own rows for this. |
+| **Remove** | Removes it from the map. |
 
-**Rename** and **Remove** are there too. The buttons below the line are [the same on every tab](MENU.md#using-it). What is for all cameras is in [the options](MENU.md#the-options).
+The others are in the lists that you get with a right click, and their keys work too:
+
+| Where you right click | What's there |
+| --- | --- |
+| A camera | **Rename**, and **Use defaults** and **Make default**, which give the camera the default settings for following, or use the ones of this camera for all new cameras. The part **Automatic switching** has its own rows for this. |
+| The free place below the cameras | [Saves](#saved-cameras) all cameras of the map with **Save all**, or brings them back with **Load all**. |
+
+**Freecam** and some more buttons are [the same on every tab](MENU.md#using-it). What is for all cameras is in [the options](MENU.md#the-options).
 
 While you fly a camera, opening the menu stops it until you close the menu. With a key for [playing while it's open](MENU.md#playing-while-the-menu-is-open), you can go on flying.
 
@@ -271,7 +279,7 @@ You can click a kind, or press its number in the list. To make your own, set up 
 
 ## Switching by itself
 
-The plugin can select the next camera for you, while you play, while a demo plays, and while you record a video. A video goes on without a cut. Every camera has its own settings for it, in the part **Switching** of its settings in the menu. The most important one is **The next one comes**, or `bxt_camera_auto_when`:
+The plugin can select the next camera for you, while you play, while a demo plays, and while you record a video. A video goes on without a cut. Every camera has its own settings for it, in the part **Automatic switching** of its settings in the menu. The most important one is **Next camera comes**, or `bxt_camera_auto_when`:
 
 | Value | When the next camera comes |
 | --- | --- |
@@ -300,7 +308,7 @@ In a demo, you can also choose the exact [moments](#at-moments-of-a-demo).
 This is for videos where you want to decide the cuts. It also works together with the settings above: a camera with **Never** stays until the next moment.
 
 1. Play the demo and add your cameras. Pause where a camera should start, for example with the timeline.
-2. Select the camera, and click **Switch to this camera** in the part **Switching** or run `bxt_camera_auto_moment`. One camera can have many moments.
+2. Select the camera, and click **Switch to this camera** in the part **Automatic switching** or run `bxt_camera_auto_moment`. One camera can have many moments.
 3. Close the menu and play the demo. If you go to another place in it, the right camera gets selected there too.
 
 That part of the menu also shows the moments of the selected camera, and a click on one removes it. They are saved with the camera. If it [belongs to the demo](#cameras-for-demos-and-folders), they are only used in that demo. Otherwise, they are used in every demo on that map.
@@ -374,7 +382,7 @@ You shoot from your own eyes and not from the camera, so the middle of the scree
 
 ### Distance with the mouse wheel
 
-Hold Alt and turn the mouse wheel to bring a camera behind you closer or further away. For other cameras, the same zooms. Without Alt, the wheel does what it normally does in the game. You can choose another key in the options, under **Keys** and **Hold it and scroll**.
+Choose a key for **Hold and scroll to zoom** in the options, under **Keys** and **Cameras**. Hold it and turn the mouse wheel to bring a camera behind you closer or further away. For other cameras, the same zooms. Without the key, the wheel does what it normally does in the game.
 
 ## Freecam
 
@@ -422,7 +430,7 @@ A camera normally belongs to the map, and is there whenever you play that map. W
 - A camera of a **demo** is only there while that demo plays.
 - A camera of a **folder** is there for every demo in that folder, and in the folders inside it. For demos that aren't in a folder, it's there for all demos.
 
-Choose it with **Belongs to** in the menu or with `bxt_camera_belongs_to`, and then save it with **Save all** or `bxt_camera_save_all`. After that, the camera appears when the demo starts, and goes away when it ends. The cameras of the map stay in the list next to it. When the demo starts, a camera of the demo is selected, or one of the folder if there's none.
+Choose it with **Show this camera in** in the menu or with `bxt_camera_belongs_to`, and then save it with **Save all** in the list of a right click below the cameras, or with `bxt_camera_save_all`. After that, the camera appears when the demo starts, and goes away when it ends. The cameras of the map stay in the list next to it. When the demo starts, a camera of the demo is selected, or one of the folder if there's none.
 
 - A camera that stands somewhere only appears on the map where you placed it. One that moves behind you is there on every map of the demo.
 - Demos are remembered by their folder and name. If you [rename a demo in the menu](DEMOS.md#renaming-and-deleting-demos), its cameras stay with it. If you rename or move it in another way, they don't appear anymore, until you change the name in `cameras.txt`.
@@ -444,7 +452,7 @@ You can choose this in the options, under **Cameras** and **Recording**, before 
 | **Videos show** | **The camera** is only its view, however small the picture in the corner is. **The main view** is what you see, with the camera's picture in the corner. **Both, in two videos** makes one of each at the same time, both in the full size and with the same length, and without the picture in the corner. |
 | **HUD in the main view** | Whether the main view has the HUD. The camera's view never has one. |
 | **Sounds in videos** | **None**, **From the camera**, **From the player**, or **Each view its own**, where the video of the camera has its sounds and the main view has yours. |
-| **Sound is** | **In the video**, or **A WAV file next to it**. Then the videos have no sound. If each view has its own sounds, there's always a file from the camera and one from the player, also with only one video. |
+| **Save sound as** | **Part of the video**, or **A WAV file next to it**. Then the videos have no sound. If each view has its own sounds, there's always a file from the camera and one from the player, also with only one video. |
 
 - The menus of the plugin, the lines of paths and the [cones of cameras](#seeing-the-cameras-in-the-level) are never in a video.
 - Two videos at once are more work for the computer. If the game gets too slow, use a smaller `bxt_camera_record_height`, a lower `bxt_camera_record_fps`, or a [graphics card](ENCODER.md#choosing-the-encoder) for making them.

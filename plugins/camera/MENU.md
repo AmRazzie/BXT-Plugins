@@ -23,6 +23,7 @@ This page is about the menu of the [camera plugin](README.md). What you can do w
 | `bxt_camera_demo_menu` | The same for the tab for [demos](DEMOS.md#the-tab-for-demos). |
 | `bxt_camera_options_menu` | The same for [the options](#the-options). |
 | `bxt_camera_last_menu` | Opens the menu the way it was the last time, and closes it from every tab. |
+| `bxt_camera_help` | Lists the most important commands in the console, and the keys that you gave them. |
 
 If another tab is open, the first four change the tab. They need a key, because the menu doesn't work while the console is open. You can choose the keys in the menu, or with `bind`:
 
@@ -30,7 +31,9 @@ If another tab is open, the first four change the tab. They need a key, because 
 bind F8 "bxt_camera_menu"
 ```
 
-The same key or Esc closes the menu. The game goes on behind it, and you can also [play while it's open](#playing-while-the-menu-is-open).
+The same key or Esc closes the menu. The game goes on behind it, and you can [play while it's open](#playing-while-the-menu-is-open).
+
+**Hold Alt to use the mouse and the keys of the menu.** The same goes for the buttons that are on your screen from the start, see [Pinned menus](#pinned-menus).
 
 ## Using it
 
@@ -38,7 +41,7 @@ The same key or Esc closes the menu. The game goes on behind it, and you can als
 - **Left click** a setting for its next value, and **right click** it for the one before. Drag the sliders, or use the arrow keys.
 - The mouse wheel only scrolls lists. You can also drag the bar at their side.
 - **Right click a camera or a demo** for a list of what you can do with it. A right click on the free place below the cameras is for all of them.
-- **Hold the pointer over a button**, and a box tells what it does. For settings, the text is at the bottom of the menu.
+- **Hold the pointer over a button**, and a box tells what it does. For settings, the text is at the bottom of the menu, and every setting has one.
 - **Drag the top** of the menu to move it, and **an edge or a corner** to change its size. **Position** and **Size** in the options, under **Menu** and **Look**, bring back the normal ones.
 - **Hold MOUSE3** and move the mouse to [turn the selected camera](CAMERAS.md#turning-it-in-the-menu).
 
@@ -48,14 +51,14 @@ These buttons are on every tab:
 | --- | --- |
 | **Freecam** | Lets you [fly around](CAMERAS.md#freecam) with a temporary camera. |
 | **Switch view** | Shows the camera on the whole screen, and your own view again after that. |
-| **Next camera** | Selects the next camera of the map. |
+| **Previous camera** and **Next camera** | Selects another camera of the map. |
 | **Record video** | [Records](CAMERAS.md#recording-videos) to a video. |
 | **Hide picture** | Hides the camera's picture. |
 | **Hide HUD** | Hides [the HUD](README.md#hiding-the-hud). |
 
 ## Search
 
-Click the field next to the tabs or press I, and type a part of a name. It finds buttons, settings, options and keys, and shows where they are. Enter or a click goes there, and Esc ends the search.
+Click the field next to the tabs or press I, and type a part of a name. It finds buttons, settings, options and keys, and shows where they are. It also finds the ones that the menu doesn't show with **Simple**. Enter or a click goes there, and Esc ends the search.
 
 - On the tab **Demos** it also finds your demos, in their folders. Click a folder in the results to close or open it.
 - You can also type a key, such as `F8`, to see what it does.
@@ -70,7 +73,7 @@ The tab **Options** has everything that isn't only for one camera. O opens it fr
 | **Default settings** | What new cameras start with. The cameras that you already have stay as they are. |
 | **Path** | The line of a path. |
 | **Demos** | The order of the list, the speed, and [what recorded demos have](DEMOS.md#the-whole-level-in-a-demo). |
-| **Menu** | **Look** is for the size, place and transparency of the menu. The others are for [pinned menus](#pinned-menus), [your own menus](#your-own-menus) and [presets](#presets). |
+| **Menu** | **Look** is for the size, place and transparency of the menu, and **Settings in the menu** there changes between **Simple** and **All**. **Simple** has the settings that most people need, on every tab and in the options. The others are for [pinned menus](#pinned-menus), [your own menus](#your-own-menus) and [presets](#presets). |
 | **Keys** | [The keys](#keys) of all buttons. |
 
 ## Keys
@@ -83,7 +86,7 @@ The keys are written on the buttons. To change them, go to **Keys** in the optio
 
 ## Playing while the menu is open
 
-Normally the open menu has your mouse and all keys. To play while it's open, choose a key for **Hold for pointer** in the options, under **Keys** and **Every tab**.
+The game goes on while the menu is open, and you can move and shoot like always. To use the menu, hold Alt. You can choose another key for **Key to use the mouse** in the options, under **Keys** and **Every tab**. If you [remove the key](#keys), the open menu always has your mouse and all keys.
 
 - Until you hold that key, the game has your mouse and your keys, and your binds work as always. The keys on the buttons are darker then.
 - While you hold it, the mouse moves the pointer, and the keys on the buttons, the arrows, Enter, Esc and the mouse wheel are for the menu.
@@ -97,7 +100,7 @@ Normally the open menu has your mouse and all keys. To play while it's open, cho
 
 With **These keys work** in the options, or `bxt_camera_game_keys 1`, the keys of the menu also work while it's closed. For example, F starts the freecam and T turns the camera with your mouse. A text at the bottom of the screen tells what a key did.
 
-- If you chose a key for **Hold for pointer**, they only work while you hold it, and only your keys for moving stay as they are.
+- With a [**Key to use the mouse**](#playing-while-the-menu-is-open), which is Alt at first, they only work while you hold it, and only your keys for moving stay as they are.
 - Your binds aren't changed. While this is on, a key of the menu does what the button does, and your bind for that key works again when you turn it off.
 - Keys for moving, shooting and other commands that start with `+` stay as they are. If a button has such a key, for example S for saving, choose another key for it.
 - The keys for the points of a [path](CAMERAS.md#moving-along-a-path) work too, unless a button on the tab **Cameras** has the same key.
@@ -106,7 +109,7 @@ With **These keys work** in the options, or `bxt_camera_game_keys 1`, the keys o
 
 ## Pinned menus
 
-The pins in the lower right corner of the menu put a part of it on your screen, where it stays while the menu is closed. The pin on it puts it back.
+**Controls** and **Buttons** are on your screen from the start, in the top right corner. The pin on each of them puts it into the menu, and it stays there. The pins in the lower right corner of the menu put its parts on your screen again.
 
 | Pin | What stays on the screen |
 | --- | --- |
@@ -114,10 +117,11 @@ The pins in the lower right corner of the menu put a part of it on your screen, 
 | **Buttons** | The buttons of the tab for cameras or paths, with small tabs to change between them. |
 | **Demo menu** | A small menu with the list of demos, the timeline and the buttons for playing. This pin is on the tab **Demos**. |
 
-- To click them in the game, choose a key for [**Hold for pointer**](#playing-while-the-menu-is-open). While you hold that key, your mouse moves the pointer and doesn't turn you, and the keys on the buttons work.
+- To click them in the game, hold Alt, or the key that you chose for [**Key to use the mouse**](#playing-while-the-menu-is-open). While you hold it, your mouse moves the pointer and doesn't turn you, and the keys on the buttons work.
 - Without such a key, the keys on the buttons always work in the game, also if **These keys work** is only on for the menu. Keys for moving, shooting and other commands that start with `+` stay as they are then, so buttons with such a key don't show it.
+- They only have the buttons that can do something now. For example, there's no **Next camera** with only one camera.
 - Drag them by a free place to move them, and by an edge to change their size.
-- With buttons pinned and a key for the pointer, the keys for the tabs **Cameras** and **Path** only change the tab of the pinned buttons. Hold the pointer's key too, and they open the whole menu.
+- With buttons pinned and a key for the pointer, the keys for the tabs **Cameras** and **Path** change the tab of the pinned buttons. If that tab is already there, or if you hold the pointer's key too, they open the whole menu.
 - Buttons that need a list or a name open the menu, for example **New camera**.
 - **Hide HUD** also hides everything that is pinned, and its key brings it back. It's never in a video of the plugin.
 
@@ -125,7 +129,7 @@ The options have more for this, under **Menu** and **Pinned buttons**:
 
 | Option | What it does |
 | --- | --- |
-| **Layout** | With **One block**, **Controls** and **Buttons** are pinned together. With **Groups that snap**, you can drag each one, and it snaps to the edges of the screen and to the other ones. Pinning **Controls** changes to this. |
+| **Layout** | With **Groups that snap**, you can drag each one, and it snaps to the edges of the screen and to the other ones. Until you drag **Controls**, it stays next to **Buttons**. With **One block**, both are pinned together. Pinning **Controls** changes to this. |
 | **Tab, in a row** and **Controls, in a row** | How many buttons are next to each other, for groups. |
 | **Order of buttons** | Lets you drag the buttons into another order, in the menu and on the screen. **Done** or Esc ends it. |
 | **Places of buttons** | Brings back the first order and places. |
@@ -153,6 +157,7 @@ The menu changes most of these for you.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
+| `bxt_camera_menu_simple` | `1` | `1` shows the settings that most people need, and `0` shows all of them. |
 | `bxt_camera_menu_speed` | `1` | Speed of the mouse pointer in the menu. |
 | `bxt_camera_menu_transparency` | `10` | How much you see through the menu, in percent. |
 | `bxt_camera_menu_position` | | Where you moved the menu, as a part of the screen, such as `0.5 1`. Nothing puts it next to the camera's picture. |
@@ -160,11 +165,11 @@ The menu changes most of these for you.
 | `bxt_camera_menu_keys` | | The buttons whose keys were changed in the menu, such as `add=A place=F3`. `NONE` is for a button without a key. |
 | `bxt_camera_game_keys` | `0` | `1` makes the keys of the menu also work while it's closed. |
 | `bxt_camera_buttons_transparency` | `40` | How much you see through what is pinned, in percent. |
-| `bxt_camera_buttons_layout` | `0` | `0` pins the buttons in one block, and `1` in groups that snap. |
-| `bxt_camera_buttons_position` | | Where the pinned buttons are, as a part of the screen. With nothing, they're in the menu. |
-| `bxt_camera_controls_position` | | The same for the controls that every tab has. |
+| `bxt_camera_buttons_layout` | `1` | `0` pins the buttons in one block, and `1` in groups that snap. |
+| `bxt_camera_buttons_position` | `1 0` | Where the pinned buttons are, as a part of the screen. With nothing, they're in the menu. |
+| `bxt_camera_controls_position` | `beside` | The same for the controls that every tab has. `beside` is next to the other buttons. |
 | `bxt_camera_demos_position` | | The same for the small demo menu. |
-| `bxt_camera_buttons_columns` | `4` | With groups, how many buttons of the tab are in a row. |
-| `bxt_camera_controls_columns` | `4` | The same for the controls. |
+| `bxt_camera_buttons_columns` | `1` | With groups, how many buttons of the tab are in a row. |
+| `bxt_camera_controls_columns` | `1` | The same for the controls. |
 | `bxt_camera_buttons_order` | | The order of the buttons, if you changed it. |
 | `bxt_camera_own_menus` | | Your own menus. |
