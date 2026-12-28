@@ -10,34 +10,37 @@ namespace camera
 	{
 		std::filesystem::path FileOf(const RecordSettings& settings, bool player, const char* type)
 		{
-			auto file = settings.path;
-			file += std::string(player ? "_player" : "") + type;
-			return file;
+			return settings.folder / std::filesystem::u8path(settings.name + (player ? "_player" : "_camera")
+				+ (settings.date.empty() ? "" : "_" + settings.date) + type);
 		}
+	}
 
-		// The main view only needs another name if the camera has a video too.
-		bool OtherName(const RecordSettings& settings)
-		{
-			return settings.view == RecordSettings::View::BOTH;
-		}
+	std::filesystem::path RecordSettings::VideoFile(bool player) const
+	{
+		return FileOf(*this, player, ".mp4");
+	}
 
-		// Two files for the sound are only necessary if they aren't the same.
-		bool TwoSounds(const RecordSettings& settings)
-		{
-			return OtherName(settings) && settings.sound == RecordSettings::Sound::OWN;
-		}
+	std::filesystem::path RecordSettings::SoundFile(bool player) const
+	{
+		return FileOf(*this, player, ".wav");
+	}
+
+	bool RecordSettings::Hears(bool player) const
+	{
+		if (!mixer)
+			return false;
+		return sound == Sound::OWN ? sound_file || HasView(player) : player == (sound == Sound::PLAYER);
 	}
 
 	std::vector<std::filesystem::path> RecordSettings::Files() const
 	{
-		std::vector<std::filesystem::path> files = { FileOf(*this, false, ".mp4") };
-		if (OtherName(*this))
-			files.push_back(FileOf(*this, true, ".mp4"));
-		if (mixer && sound_file) {
-			files.push_back(FileOf(*this, false, ".wav"));
-			if (TwoSounds(*this))
-				files.push_back(FileOf(*this, true, ".wav"));
-		}
+		std::vector<std::filesystem::path> files;
+		for (const bool player : { false, true })
+			if (HasView(player))
+				files.push_back(VideoFile(player));
+		for (const bool player : { false, true })
+			if (sound_file && Hears(player))
+				files.push_back(SoundFile(player));
 		return files;
 	}
 
@@ -68,9 +71,10 @@ namespace camera
 		if (!settings.mixer)
 			return;
 		settings.mixer->Begin();
-		if (settings.sound_file && (!(HasCamera() ? camera : main).sound_file.Open(FileOf(settings, false, ".wav"), SOUND_RATE)
-			|| (TwoSounds(settings) && !main.sound_file.Open(FileOf(settings, true, ".wav"), SOUND_RATE))))
-			error = "the file for the sound couldn't be written";
+		for (const bool player : { false, true })
+			if (settings.sound_file && settings.Hears(player)
+				&& !(player ? player_sound_file : camera_sound_file).Open(settings.SoundFile(player), SOUND_RATE))
+				error = "the file for the sound couldn't be written";
 	}
 
 	bool Recording::Stop()
@@ -86,10 +90,11 @@ namespace camera
 			Send(*stream, true);
 			if (stream->writer && !stream->writer->Finish() && error.empty())
 				error = stream->writer->Error();
-			if (!stream->sound_file.Close() && error.empty())
-				error = "the file for the sound couldn't be written";
 			complete = complete && stream->pictures;
 		}
+		for (const auto file : { &camera_sound_file, &player_sound_file })
+			if (!file->Close() && error.empty())
+				error = "the file for the sound couldn't be written";
 		Description();
 		active = false;
 		for (const auto stream : { &camera, &main }) {
@@ -169,7 +174,7 @@ namespace camera
 		stream.height = window[3];
 		format.width = stream.size[0] & ~1;
 		format.height = stream.size[1] & ~1;
-		stream.writer = std::make_unique<VideoWriter>(make_encoder, FileOf(settings, &stream == &main && OtherName(settings), ".mp4"),
+		stream.writer = std::make_unique<VideoWriter>(make_encoder, settings.VideoFile(&stream == &main),
 			stream.size[0], format);
 	}
 
@@ -190,13 +195,11 @@ namespace camera
 	{
 		if (!settings.mixer)
 			return;
-		using Sound = RecordSettings::Sound;
-		// In the order camera, main.
 		std::vector<Ears> ears;
-		if (HasCamera())
-			ears.push_back(settings.sound == Sound::PLAYER ? settings.ears(true) : camera_ears);
-		if (!HasCamera() || TwoSounds(settings))
-			ears.push_back(settings.sound == Sound::CAMERA ? camera_ears : settings.ears(true));
+		if (settings.Hears(false))
+			ears.push_back(camera_ears);
+		if (settings.Hears(true))
+			ears.push_back(settings.ears(true));
 
 		std::vector<std::vector<int16_t>> samples;
 		const auto wanted = clock.Frames() * SOUND_RATE / format.fps;
@@ -205,10 +208,11 @@ namespace camera
 		sound_samples = wanted;
 
 		if (settings.sound_file) {
-			if (!(HasCamera() ? camera : main).sound_file.Write(samples.front()) || (samples.size() > 1 && !main.sound_file.Write(samples.back())))
+			if ((settings.Hears(false) && !camera_sound_file.Write(samples.front())) || (settings.Hears(true) && !player_sound_file.Write(samples.back())))
 				error = "the file for the sound couldn't be written";
 			return;
 		}
+		// If there's only one, every video has it.
 		if (HasMain())
 			main_sound.insert(main_sound.end(), samples.back().begin(), samples.back().end());
 		if (camera.writer)

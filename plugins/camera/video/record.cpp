@@ -1,8 +1,10 @@
 #include "record.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <ctime>
 
+#include "demo.hpp"
 #include "scene.hpp"
 #include "times.hpp"
 
@@ -20,6 +22,20 @@ namespace camera
 				return;
 			told_description = true;
 			Print((recording->Settings().view == RecordSettings::View::BOTH ? "The videos are " : "The video is ") + description + ".");
+		}
+
+		// The demo or the folder of demos that plays, or the map.
+		std::string StartOfName()
+		{
+			if (!game->PlayingDemo())
+				return Map();
+			const auto folder = demo::PlayingFolder();
+			auto name = folder.count > 0 && !folder.folder.empty() ? folder.folder : demo::name;
+			std::replace(name.begin(), name.end(), '\\', '/');
+			while (!name.empty() && name.back() == '/')
+				name.pop_back();
+			name = name.substr(name.rfind('/') + 1);
+			return name.empty() ? Map() : name;
 		}
 
 		// Prints what's wrong and returns false if a setting isn't possible.
@@ -85,10 +101,10 @@ namespace camera
 			return;
 
 		auto name = JoinName(argc, argv);
-		if (name.empty()) {
-			name = Map() + "_" + DateText();
-		}
-		if (!SavedCameras::ValidName(name) || name.find_first_of("/:*?<>|") != std::string::npos) {
+		const auto date = name.empty() ? DateText() : "";
+		if (!date.empty())
+			name = StartOfName();
+		else if (!SavedCameras::ValidName(name) || name.find_first_of("/:*?<>|") != std::string::npos) {
 			Print("Usage: bxt_camera_record [name], where the name can be used for a file");
 			return;
 		}
@@ -97,7 +113,9 @@ namespace camera
 		const auto videos = plugin_folder / "videos";
 		std::filesystem::create_directories(videos, error);
 		RecordSettings settings;
-		settings.path = videos / std::filesystem::u8path(name);
+		settings.folder = videos;
+		settings.name = name;
+		settings.date = date;
 		using View = RecordSettings::View;
 		settings.view = static_cast<View>(static_cast<int>(Number(cvars.record_view, 0, 2)));
 		settings.hud = Enabled(cvars.record_hud);
@@ -110,7 +128,7 @@ namespace camera
 		};
 		for (const auto& file : settings.Files())
 			if (std::filesystem::exists(file, error)) {
-				Print("There's already a video with this name: " + file.u8string());
+				Print("There's already a file with this name: " + file.u8string());
 				return;
 			}
 		auto& format = settings.format;

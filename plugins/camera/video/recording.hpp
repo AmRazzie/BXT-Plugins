@@ -18,10 +18,11 @@ namespace camera
 			MAIN, // What's on the screen, with the camera's picture in the corner.
 			BOTH }; // The camera, and the player's view without that picture in a second video.
 		enum class Sound { CAMERA, PLAYER,
-			OWN }; // The video of each view has what is heard there.
+			OWN }; // The video of each view has what is heard there. Files for the sound are always from both.
 
-		// The folder and the name, without the end that tells what kind of file it is.
-		std::filesystem::path path;
+		// The names of files are like "c1a0_camera_2026-12-28_03-23-26.mp4", and the date can be empty.
+		std::filesystem::path folder;
+		std::string name, date;
 		// The width, height and sound rate aren't used. The video has the size of the window, but it's made smaller if it's
 		// higher than max_height, unless that's 0.
 		VideoFormat format;
@@ -35,6 +36,11 @@ namespace camera
 
 		// All files that this makes.
 		std::vector<std::filesystem::path> Files() const;
+		std::filesystem::path VideoFile(bool player) const;
+		std::filesystem::path SoundFile(bool player) const;
+		bool HasView(bool player) const { return view == View::BOTH || player == (view == View::MAIN); }
+		// Whether something needs what the player or the camera hears.
+		bool Hears(bool player) const;
 	};
 
 	// Records the camera's view, the main view or both to videos.
@@ -73,7 +79,6 @@ namespace camera
 		{
 			Capture capture;
 			std::unique_ptr<VideoWriter> writer;
-			WaveFile sound_file;
 			int width = 0, height = 0; // Of the window.
 			int size[2] = {}; // Of the pictures.
 			bool pictures = false;
@@ -97,6 +102,7 @@ namespace camera
 		int count = 0; // For the next picture of the camera.
 		int main_count = 0; // For the next one of the main view.
 		long long sound_samples = 0;
+		WaveFile camera_sound_file, player_sound_file;
 		std::vector<int16_t> main_sound; // For its next picture.
 		std::string description;
 		Stream camera, main;

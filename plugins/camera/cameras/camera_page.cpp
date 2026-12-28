@@ -163,6 +163,8 @@ namespace camera
 				sounds.help = "What is heard where the camera is, or where the player is. Only the player hears the voice of the suit. "
 					"With their own, a video of the camera has its sounds, and one of the main view has yours.";
 				auto sound_file = Switch("Sound is", cvars.record_sound_file, "In the video", "A WAV file next to it");
+				sound_file.help = "Files are called like the map or the demo, and then camera or player. If each view has its own sounds, there's always a WAV file from "
+					"the camera and one from the player, also with only one video.";
 				AddPart(rows, "Recording", { views, record_hud, sounds, sound_file });
 				auto cones_long = Switch("Cones end", cvars.cones_long, "After a short way", "At the walls");
 				cones_long.help = "At the walls, the lines go around the whole area that a camera sees. Doors and other moving things don't stop them.";
