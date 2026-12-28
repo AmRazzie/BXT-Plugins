@@ -2337,6 +2337,17 @@ namespace camera
 			const Area area{ list.area.x, list.area.y + (i - list.first) * row_height, list.area.width, row_height };
 			const bool free = dragged < 0 && !scrolled && !list.Track().Has(mouse_x, mouse_y);
 			const bool hover = free ? area.Has(mouse_x, mouse_y) : i == dragged;
+			// A part of a camera's settings is a box, with an orange bar for its name and along its side. The
+			// gap above the name is inside its row, so that all rows stay the same size.
+			const bool boxed = !ShowsDemos() && tab != MenuTab::OPTIONS && !shown.part.empty();
+			const bool heading = shown.folder != Setting::Folder::NO;
+			if (boxed) {
+				constexpr int PART_GAP = 4, STRIP = 3;
+				const int top = heading ? PART_GAP : 0;
+				const Area box{ area.x, area.y + top, area.width - GAP / 2, area.height - top };
+				canvas.Fill(box, heading ? Color{ ACCENT.r, ACCENT.g, ACCENT.b, 0.22f } : Color{ 1, 1, 1, 0.06f });
+				canvas.Fill({ box.x, box.y, STRIP, box.height }, ACCENT);
+			}
 			if (i == setting)
 				canvas.Fill(area, ShowsDemos() ? SELECTED : BUTTON);
 			else if (hover && ShowsDemos())
@@ -2349,7 +2360,7 @@ namespace camera
 			if (shown.folder != Setting::Folder::NO) {
 				if (hover && i != setting)
 					canvas.Fill(area, BUTTON);
-				canvas.Text(area.x + GAP, area.y + 4, (shown.folder == Setting::Folder::OPEN ? "- " : "+ ") + shown.name, i == setting ? ACCENT : WHITE);
+				canvas.Text(area.x + GAP, area.y + 5, (shown.folder == Setting::Folder::OPEN ? "- " : "+ ") + shown.name, boxed || i == setting ? ACCENT : WHITE);
 				rows.push_back({ i, area, {} });
 				continue;
 			}
