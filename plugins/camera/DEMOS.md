@@ -1,6 +1,6 @@
 # Demos
 
-This page is about playing and recording demos with the [camera plugin](README.md). You don't need a camera for this. If you placed [some](CAMERAS.md), they work while a demo plays, and you can place, control and record them. A camera can also [belong to a demo or a folder](CAMERAS.md#cameras-for-demos-and-folders), and then appears when you play it.
+This page is about playing and recording demos with the [camera plugin](README.md). You don't need a camera for this. If you placed [some](CAMERAS.md), they work while a demo plays, and you can place, control and record them. A camera can also [belong to a demo or a folder](CAMERAS.md#saves), and then appears when you play it.
 
 - [The tab for demos](#the-tab-for-demos)
 - [Commands](#commands)
@@ -108,7 +108,7 @@ Select a folder in the menu and click **Play folder** two times, or use `bxt_cam
 
 Right click a demo in the menu and choose **Rename** or **Delete**. Deleting needs a second click, and moves the demo to the recycle bin of Windows, where you can get it back.
 
-- [Cameras that belong to the demo](CAMERAS.md#cameras-for-demos-and-folders) stay with it when you rename it here.
+- The [saves](CAMERAS.md#saves) for the demo stay with it when you rename it here.
 - A demo that plays now, or one in a folder that plays, can't be renamed or deleted.
 
 ## Recording demos

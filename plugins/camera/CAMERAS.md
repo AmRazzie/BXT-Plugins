@@ -15,8 +15,7 @@ This page is about the cameras of the [camera plugin](README.md). They work whil
 - [Freecam](#freecam)
 - [Controlling a camera](#controlling-a-camera)
 - [Seeing the cameras in the level](#seeing-the-cameras-in-the-level)
-- [Cameras for demos and folders](#cameras-for-demos-and-folders)
-- [Saved cameras](#saved-cameras)
+- [Saves](#saves)
 - [Recording videos](#recording-videos)
 
 Every map has its own cameras. They stay when you load a save or come back to the map, until you close the game or reload the plugin. Save them to keep them for longer.
@@ -37,15 +36,15 @@ bind KP_MINUS "bxt_camera_zoom_out"
 
 `bxt_camera_menu` opens [the menu](MENU.md). On the tab **Cameras**:
 
-- **On the left** are the cameras of the map. Click one to select it, or use Page Up and Page Down. Right click one for a list of what you can do with it, or the free place below them for what is for all cameras.
+- **On the left** are the cameras of the map. Click one to select it, or use Page Up and Page Down. The lock next to a camera [locks it](#locking-a-camera) with a click. It's orange for a locked one. Right click one for a list of what you can do with it, or the free place below them for what is for all cameras.
 - **On the right** are the settings of the selected camera, in four parts that you can close. The camera's picture shows a change right away.
 
 At first, the menu only shows the settings that most people need. **All settings** below the list of cameras changes that, and **Simple settings** there changes it back. Settings that would do nothing now are never there, for example the distance of a camera that follows nothing. The [search](MENU.md#search) finds all of them.
 
 | Part | What's there |
 | --- | --- |
-| **View** | The field of view, whether the position is [locked](#locking-a-camera), and whether it's there [in the map, or only in a demo or a folder](#cameras-for-demos-and-folders). |
-| **Following** | What the camera follows and how, see [Following](#following). **Follows** goes from nothing to you, and then to the monster or object in the middle of your screen, if there is one. So look at it before you open the menu. |
+| **View** | The field of view. |
+| **Following** | What the camera follows and how, see [Following](#following). **Follow** goes from nothing to you, and then to the monster or object in the middle of your screen, if there is one. So look at it before you open the menu. |
 | **Starting and stopping** | When the camera starts to follow, and what it does when its target is out of view: it keeps following, stays where it is, or goes back to where it started. |
 | **Automatic switching** | When the [next camera](#switching-by-itself) comes. |
 
@@ -65,7 +64,7 @@ The others are in the lists that you get with a right click, and their keys work
 | Where you right click | What's there |
 | --- | --- |
 | A camera | **Rename**, and **Use defaults** and **Make default**, which give the camera the default settings for following, or use the ones of this camera for all new cameras. The part **Automatic switching** has its own rows for this. |
-| The free place below the cameras | [Saves](#saved-cameras) all cameras of the map with **Save all**, or brings them back with **Load all**. |
+| The free place below the cameras | **Save as new** and **Load** for [saves](#saves). |
 
 **Freecam** and some more buttons are [the same on every tab](MENU.md#using-it). What is for all cameras is in [the options](MENU.md#the-options).
 
@@ -95,10 +94,12 @@ The tab **Path** is for [moving a camera along a path](#moving-along-a-path). `b
 | `bxt_camera_speed_up`, `bxt_camera_speed_down` | Makes flying the camera faster or slower by one step. |
 | `bxt_camera_switch` | Shows the camera's view on the whole screen instead of the player's view. Use it again to switch back. |
 | `bxt_camera_zoom_in`, `bxt_camera_zoom_out` | Zooms in and out by one step. |
-| `bxt_camera_save <name>` | Saves the selected camera's position, angles, zoom, and how it follows. Saving with the same name again replaces it. |
-| `bxt_camera_load <name>` | Gives the selected camera everything that was saved with this name. Without a name, it lists the saved cameras of the map. |
-| `bxt_camera_save_all` | Saves all cameras of the map, with the names they have in the list, and the cameras of demos and folders. |
-| `bxt_camera_load_all` | Brings back all saved cameras of the map. Cameras with the same name are changed, and the others are added. |
+| `bxt_camera_save <name>` | Saves all cameras as a [save](#saves) with this name, for what is used now: the map, or the demo or folder if these have a save. The same name again replaces it. |
+| `bxt_camera_save_for <map \| demo \| folder> <name>` | The same, and you choose what it's for. |
+| `bxt_camera_load <name>` | Loads this save. Without a name, it lists your saves. |
+| `bxt_camera_save_all` | Saves over the save that is used now. Without one, it makes one with the name `Cameras`. |
+| `bxt_camera_load_all` | Loads the save that is used now again, without your changes. |
+| `bxt_camera_saves` | Lists your saves. |
 | `bxt_camera_record [name]` | [Records a video](#recording-videos). Use it again to stop. |
 | `bxt_camera_status` | Prints what the camera did in the last frame. It helps to find out why something doesn't work. |
 
@@ -115,10 +116,9 @@ The tab **Path** is for [moving a camera along a path](#moving-along-a-path). `b
 | `bxt_camera_auto_copy` | All cameras of the map [switch like the selected one](#settings-for-switching). |
 | `bxt_camera_auto_moment [time]` | The selected camera [gets selected at this time of a demo](#at-moments-of-a-demo), such as `65` or `1:05`. Without a time, it's the one of the demo now. |
 | `bxt_camera_auto_moment_remove <time \| all>` | Removes the moment that is the nearest to this time, or all moments of the selected camera. |
-| `bxt_camera_lock` | Locks the selected camera in its place. Use it again to unlock it. |
+| `bxt_camera_lock [name]` | Locks the selected camera in its place, or the one with this name. Use it again to unlock it. |
 | `bxt_camera_rename <name>` | Gives the selected camera another name. |
 | `bxt_camera_list` | Lists the cameras of the map. |
-| `bxt_camera_belongs_to <map \| demo \| folder>` | Chooses what the selected camera [belongs to](#cameras-for-demos-and-folders). |
 
 ### Following something
 
@@ -167,7 +167,7 @@ These are for [moving along a path](#moving-along-a-path). The points have numbe
 | `bxt_camera_cones` | `2` | Shows [the cameras in the level](#seeing-the-cameras-in-the-level): `0` none, `1` the selected one, `2` all. |
 | `bxt_camera_cones_long` | `0` | `1` draws everything that they see, until the walls. |
 | `bxt_camera_ray` | `0` | `1` draws a line from the middle of each shown camera to the wall. |
-| `bxt_camera_default_belongs_to` | `map` | What new cameras belong to: `map`, `demo` or `folder`. Without a demo it's always the map. |
+| `bxt_camera_default_belongs_to` | `map` | What new cameras are for while a demo without a [save](#saves) plays: `map`, `demo` or `folder`. |
 
 ### Settings for switching
 
@@ -311,7 +311,7 @@ This is for videos where you want to decide the cuts. It also works together wit
 2. Select the camera, and click **Switch to this camera** in the part **Automatic switching** or run `bxt_camera_auto_moment`. One camera can have many moments.
 3. Close the menu and play the demo. If you go to another place in it, the right camera gets selected there too.
 
-That part of the menu also shows the moments of the selected camera, and a click on one removes it. They are saved with the camera. If it [belongs to the demo](#cameras-for-demos-and-folders), they are only used in that demo. Otherwise, they are used in every demo on that map.
+That part of the menu also shows the moments of the selected camera, and a click on one removes it. They are saved with the camera. If the [save is for the demo](#saves), they are only used in that demo. Otherwise, they are used in every demo on that map.
 
 ## Moving along a path
 
@@ -333,12 +333,12 @@ To change a point, click it on the tab **Path**. The demo goes to its time and t
 - **At the end** chooses what happens after the last point: the camera stays there, the next camera comes, or the path starts again. If the last point is where the first one is, it goes around and around without stopping.
 - If the camera also [looks at something](#following), it moves along the path and turns to it. A camera that moves behind something can't have a path.
 - The line in the level is the path of the selected camera. The camera's picture only has it if you turn that on in the options. The green point is the one that you added or clicked last, and the short line at a point shows where the camera looks there.
-- A path is saved with its camera. A path from a demo is used in every demo on that map, so let the camera [belong to the demo](#cameras-for-demos-and-folders).
+- A path is saved with its camera. A path from a demo is used in every demo on that map, so [save it for the demo](#saves).
 - A path with the times of a demo can also be played in the game, with the same seconds between its points.
 
 ## Locking a camera
 
-A locked camera can't be placed somewhere else, flown, moved behind something, replaced by a saved one, or removed, until you unlock it with `bxt_camera_lock` or in the menu. It can still turn to look at something, and when that stops, it looks where it did when you locked it. You can still change its settings. Locked cameras are saved as locked.
+A locked camera can't be placed somewhere else, flown, moved behind something, or removed, until you unlock it with the lock next to its name, or with `bxt_camera_lock`. Loading a save still replaces it. A camera that moves behind something can't be locked, so it has no lock. It can still turn to look at something, and when that stops, it looks where it did when you locked it. You can still change its settings. Locked cameras are saved as locked.
 
 ## Following
 
@@ -417,27 +417,51 @@ Your cameras are drawn in the level with a cone that shows what they see. The se
 
 | Option | What it does |
 | --- | --- |
-| **Cameras in the level** | Shows none, only the selected one, or all of them. |
+| **Show cameras in the map** | Shows none, only the selected one, or all of them. |
 | **Cones end** | **At the walls** draws the whole area that a camera sees, with a line around it on the walls and the floor. Doors and other moving things don't stop the lines. |
 | **Line from the middle** | A line to the point that the camera looks at, with a small cross at its end. |
 
 A camera on a path is drawn where it is now. One that moves behind something is only there while it's selected. Videos never have the cones and lines, and while you record the main view, they aren't on your screen either.
 
-## Cameras for demos and folders
+## Saves
 
-A camera normally belongs to the map, and is there whenever you play that map. While a demo plays, you can also give it to the demo, or to the folder that the demo is in:
+A save has all cameras that are there now, with their settings and paths, under a name that you choose. The tab **Saves** has all of them. `bxt_camera_saves_menu` opens it.
 
-- A camera of a **demo** is only there while that demo plays.
-- A camera of a **folder** is there for every demo in that folder, and in the folders inside it. For demos that aren't in a folder, it's there for all demos.
+**Save as new** first asks what the save is for, if a demo plays:
 
-Choose it with **Show this camera in** in the menu or with `bxt_camera_belongs_to`, and then save it with **Save all** in the list of a right click below the cameras, or with `bxt_camera_save_all`. After that, the camera appears when the demo starts, and goes away when it ends. The cameras of the map stay in the list next to it. When the demo starts, a camera of the demo is selected, or one of the folder if there's none.
+| For | What it means |
+| --- | --- |
+| **This demo** | The cameras on all maps of this demo. If the demo is in a folder with others, it's copied next to the save once. The original stays where it is. |
+| **The whole folder** | The cameras for all demos of the folder, and of the folders inside it. No demos are copied. |
+| **The map** | The cameras of this map, in the game and in demos that have no save of their own. |
 
-- A camera that stands somewhere only appears on the map where you placed it. One that moves behind you is there on every map of the demo.
-- Demos are remembered by their folder and name. If you [rename a demo in the menu](DEMOS.md#renaming-and-deleting-demos), its cameras stay with it. If you rename or move it in another way, they don't appear anymore, until you change the name in `cameras.txt`.
+The save then loads by itself when that demo, folder or map starts. When a demo starts, its own save comes first, then the one of its folder, and then the one of the map. While you play [a whole folder](DEMOS.md#playing-a-whole-folder), the folder's save comes before those of its demos. Only one save is used at a time.
 
-## Saved cameras
+| Button | What it does |
+| --- | --- |
+| **Save as new** | Saves the cameras under a new name. |
+| **Load** | Replaces the cameras with the ones of the selected save. For another demo or map, start that first. |
+| **Save over it** | Replaces the selected save with the cameras that are there now. |
+| **Rename**, **Delete** | Deleted saves go to the recycle bin of Windows. |
+| **Open folder** | Opens the folder with the selected save in Windows. |
 
-The saved cameras are in `cameras.txt` in the plugin's folder, one on each line, so you can also edit, delete and share them. Lines from older versions still work. The plugin makes the file when you save the first one. `bxt_camera_save_all` and `bxt_camera_load_all` are for all cameras of a map at once. Every map has its own names, so you can use the same name on many maps. Demos and folders have their own names too, and their cameras end with `demo "folder/name"` or `folder "folder"` in the file.
+- **Loads** changes whether a save loads **By itself** or **Only with Load**. Only one for each map, demo or folder can load by itself, and a new save takes that over.
+- **Your saves only change with Save over it.** What you change after saving goes to **Autosave**, and is back the next time. The list then says "(changed)" behind the save. **Load** brings back the save without the changes.
+- Without a save for the demo or its folder, new cameras belong to the map. **New cameras are for** in the options under **Demos** changes that.
+- A camera that stands somewhere only appears on its map. One that moves behind you is there on every map of the demo.
+- If the original of a copied demo is gone, the save has the row **The demo is gone**, and **Put it back** copies it to where it was.
+- If you [rename a demo in the menu](DEMOS.md#renaming-and-deleting-demos), its saves stay with it.
+
+The files are in the plugin's folder, so you can also copy and share them:
+
+```
+saves\
+  maps\c1a0\Long jump.txt
+  demos\run_05\Showcase.txt, run_05.dem
+  folders\Razzies runs\Whole run.txt
+```
+
+A second demo with the same name from another folder gets the name of that folder too, such as `run_05 (Other runs)`. Older versions had all cameras in `cameras.txt`. They are copied to the saves once, and that file stays as it was.
 
 ## Recording videos
 

@@ -1636,10 +1636,18 @@ namespace camera
 				ClickDrop();
 			if (key == K_MOUSE1 || key == K_MWHEELUP || key == K_MWHEELDOWN)
 				return;
+			const int number = key - '1';
+			if (drop.numbers && number >= 0 && number < static_cast<int>(drop.choices.size())) {
+				Choose(number);
+				return;
+			}
+			const bool only_for_this = key == K_ESCAPE && opened_for_naming;
 			if (key != K_MOUSE1 + 1) {
 				drop = {};
 				opened_for_naming = false;
 			}
+			if (only_for_this)
+				Close();
 			if (key == K_ESCAPE)
 				return;
 		}

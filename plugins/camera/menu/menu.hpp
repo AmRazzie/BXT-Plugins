@@ -400,6 +400,7 @@ namespace camera
 		// Asks what a new save is for, if there's more than one answer.
 		void DropForNewSave();
 		void ClickDrop();
+		void Choose(int choice);
 		void DrawDrop(Canvas& canvas);
 		bool RightClickPiece(const Piece& piece);
 		bool RightClickRow();
@@ -584,6 +585,7 @@ namespace camera
 			std::vector<Choice> choices;
 			int asked = -1; // This one needs another click.
 			float x = 0, y = 0;
+			bool numbers = false; // The keys 1 to 9 choose one. It's in the middle of the menu if the pointer isn't there.
 			std::string camera; // The selected one. If that's another one, the choices aren't right anymore.
 		} drop;
 		std::vector<Area> drop_places; // In the last frame.

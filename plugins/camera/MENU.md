@@ -21,11 +21,12 @@ This page is about the menu of the [camera plugin](README.md). What you can do w
 | `bxt_camera_menu` | Opens and closes the menu on the tab for [cameras](CAMERAS.md#the-tab-for-cameras). |
 | `bxt_camera_path_menu` | The same for the tab for [paths](CAMERAS.md#the-tab-for-paths). |
 | `bxt_camera_demo_menu` | The same for the tab for [demos](DEMOS.md#the-tab-for-demos). |
+| `bxt_camera_saves_menu` | The same for the tab for [saves](CAMERAS.md#saves). |
 | `bxt_camera_options_menu` | The same for [the options](#the-options). |
 | `bxt_camera_last_menu` | Opens the menu the way it was the last time, and closes it from every tab. |
 | `bxt_camera_help` | Lists the most important commands in the console, and the keys that you gave them. |
 
-If another tab is open, the first four change the tab. They need a key, because the menu doesn't work while the console is open. You can choose the keys in the menu, or with `bind`:
+If another tab is open, the first five change the tab. They need a key, because the menu doesn't work while the console is open. You can choose the keys in the menu, or with `bind`:
 
 ```
 bind F8 "bxt_camera_menu"
@@ -42,6 +43,7 @@ The same key or Esc closes the menu. The game goes on behind it, and you can [pl
 - The mouse wheel only scrolls lists. You can also drag the bar at their side.
 - **Right click a camera or a demo** for a list of what you can do with it. A right click on the free place below the cameras is for all of them.
 - **Hold the pointer over a button**, and a box tells what it does. For settings, the text is at the bottom of the menu, and every setting has one.
+- A setting in gray is off, such as a camera that follows nothing.
 - **Drag the top** of the menu to move it, and **an edge or a corner** to change its size. **Position** and **Size** in the options, under **Menu** and **Look**, bring back the normal ones.
 - **Hold MOUSE3** and move the mouse to [turn the selected camera](CAMERAS.md#turning-it-in-the-menu).
 

@@ -4694,6 +4694,16 @@ static void TestLists()
 	type("whole");
 	key(K_ENTER);
 	CHECK(actions.saved_as == "1>whole");
+	// With a key, and Esc.
+	key('s');
+	key('3');
+	CHECK(menu.Typing());
+	type("three");
+	key(K_ENTER);
+	CHECK(actions.saved_as == "2>three");
+	key('s');
+	key(K_ESCAPE);
+	CHECK(menu.IsOpen() && !menu.Busy() && !menu.Typing());
 	// The right mouse button, for a save and for a free place.
 	point(100, 48 + 24 * 2 + 5);
 	key(RIGHT);
@@ -4714,6 +4724,10 @@ static void TestLists()
 	type("quick");
 	key(K_ENTER);
 	CHECK(actions.saved_as == "0>quick" && !menu.IsOpen() && actions.told.find("quick") != std::string::npos);
+	menu.Open();
+	menu.OpenFor(MenuAction::SAVE_NEW);
+	key(K_ESCAPE);
+	CHECK(!menu.IsOpen());
 	menu.Open();
 	menu.OpenFor(MenuAction::LOAD_SAVE);
 	draw();

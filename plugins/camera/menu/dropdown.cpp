@@ -107,6 +107,7 @@ namespace camera
 			return;
 		}
 		OpenDrop("What is it for?", std::move(choices));
+		drop.numbers = true;
 	}
 
 	void Menu::DropForSpeed()
@@ -236,6 +237,11 @@ namespace camera
 			}
 			return;
 		}
+		Choose(clicked);
+	}
+
+	void Menu::Choose(int clicked)
+	{
 		if (!drop.choices[clicked].enabled)
 			return;
 		// This can open another one.
@@ -270,12 +276,19 @@ namespace camera
 		int column = canvas.TextWidth("Click again");
 		std::vector<std::string> keys;
 		for (const auto& choice : drop.choices) {
-			keys.push_back(choice.action == MenuAction::NONE || ActionName(choice.action).empty() ? "" : ButtonKey(choice.action));
+			if (drop.numbers)
+				keys.push_back(std::to_string(keys.size() + 1));
+			else
+				keys.push_back(choice.action == MenuAction::NONE || ActionName(choice.action).empty() ? "" : ButtonKey(choice.action));
 			column = std::max(column, canvas.TextWidth(choice.text) + (keys.back().empty() ? 0 : 2 * GAP + canvas.TextWidth(keys.back())));
 		}
 		column = std::max(column + 2 * GAP, std::min(canvas.TextWidth(drop.title), canvas.TextWidth("The name of a longer demo")) / columns + 2 * GAP);
 		column = std::min(column, (canvas.width - 2 * GAP) / columns);
 		const int width = columns * column, height = (lines + 1) * row_height + 4;
+		if (drop.numbers && !panel.Has(mouse_x, mouse_y) && drop_places.empty()) {
+			drop.x = panel.x + (panel.width - width) / 2.0f;
+			drop.y = panel.y + (panel.height - height) / 2.0f;
+		}
 		drop_area = { Clamp(static_cast<int>(drop.x), 0, std::max(canvas.width - width, 0)), Clamp(static_cast<int>(drop.y), 0, std::max(canvas.height - height, 0)), width, height };
 		const auto& area = drop_area;
 		canvas.Fill({ area.x - 1, area.y - 1, area.width + 2, area.height + 2 }, ACCENT);

@@ -91,8 +91,8 @@ namespace camera
 		case Symbol::LOCKED:
 		case Symbol::UNLOCKED: {
 			// The body, and a handle that is open at one side.
-			const int body = height * 3 / 4, thick = std::max(height / 6, 1), top = height / 2, left = area.x + (area.width - body) / 2;
-			const int inner = left + thick / 2 + 1, right = left + body - thick / 2 - 1 - thick;
+			const int body = height, thick = std::max(height / 6, 2), top = height * 9 / 20, left = area.x + (area.width - body) / 2;
+			const int inner = left + body / 6, right = left + body - body / 6 - thick;
 			canvas.Fill({ left, y + top, body, height - top }, color);
 			canvas.Fill({ inner, y, right + thick - inner, thick }, color);
 			canvas.Fill({ inner, y + thick, thick, symbol == Symbol::LOCKED ? top - thick : thick }, color);
