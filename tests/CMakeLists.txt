@@ -63,10 +63,13 @@ add_test(NAME raw-input COMMAND raw-input-tests)
 
 set(console "${CMAKE_SOURCE_DIR}/plugins/console-qol")
 find_package(Threads REQUIRED)
-add_executable(console-qol-tests console_qol.cpp ${console}/filters.cpp ${console}/lines.cpp
-	${console}/output.cpp ${console}/plugin.cpp ${console}/record.cpp ${console}/typed.cpp)
+add_executable(console-qol-tests console_qol.cpp ${console}/earlier.cpp ${console}/filters.cpp ${console}/lines.cpp
+	${console}/output.cpp ${console}/plugin.cpp ${console}/record.cpp ${console}/screen.cpp ${console}/typed.cpp ${console}/window.cpp)
 target_include_directories(console-qol-tests PRIVATE ${console})
 target_link_libraries(console-qol-tests PRIVATE sdk Threads::Threads ${CMAKE_DL_LIBS})
+if (WIN32)
+	target_link_libraries(console-qol-tests PRIVATE opengl32 gdi32 user32)
+endif()
 add_test(NAME console-qol-old-console COMMAND console-qol-tests)
 add_test(NAME console-qol-new-console COMMAND console-qol-tests new)
 # Both write the plugin's files to the same place.

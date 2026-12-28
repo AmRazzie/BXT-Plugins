@@ -17,7 +17,7 @@ namespace console
 
 		std::string Format(const RecordedLine& line)
 		{
-			return '[' + line.moment.time + "] " + line.text + '\n';
+			return (line.moment.time.empty() ? "" : '[' + line.moment.time + "] ") + line.text + '\n';
 		}
 	}
 
@@ -68,6 +68,30 @@ namespace console
 			lines.pop_front();
 		if (logging)
 			Log(lines.back());
+	}
+
+	void Record::AddEarlier(std::vector<std::string> earlier)
+	{
+		// Find where the lines that are already here start. If not all of them are the same, for example because some were
+		// hidden, use the last place with the first one.
+		const auto same = [&](size_t start) {
+			size_t i = 0;
+			while (start + i < earlier.size() && i < lines.size() && earlier[start + i] == lines[i].text)
+				++i;
+			return start + i == earlier.size() || i == lines.size();
+		};
+		size_t end = earlier.size();
+		if (!lines.empty()) {
+			for (size_t i = 0; i < earlier.size(); ++i) {
+				if (earlier[i] != lines[0].text)
+					continue;
+				end = i;
+				if (same(i))
+					break;
+			}
+		}
+		while (end > 0 && lines.size() < MAX_LINES)
+			lines.push_front({ {}, earlier[--end] });
 	}
 
 	std::vector<const RecordedLine*> Record::Find(const std::string& text) const

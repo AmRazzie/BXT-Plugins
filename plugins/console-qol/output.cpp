@@ -20,6 +20,7 @@
 #define RETURN_ADDRESS() __builtin_return_address(0)
 #endif
 
+#include "earlier.hpp"
 #include "lines.hpp"
 #include "shared.hpp"
 
@@ -98,19 +99,31 @@ namespace console
 				next_Con_DPrintf(const_cast<char*>("%s"), text.c_str());
 		}
 
+		void ShowNormal(const std::string& text)
+		{
+			shown->Print(text);
+			SendNormal(text);
+		}
+
+		void ShowDeveloper(const std::string& text)
+		{
+			shown->Print(text);
+			SendDeveloper(text);
+		}
+
 		void PrintNormal(const std::string& text, bool highlight)
 		{
 			// The newer console has a second color, which the game uses for the messages of "developer 1".
 			if (highlight && newer_console)
-				SendDeveloper(text);
+				ShowDeveloper(text);
 			else
-				SendNormal(highlight ? ">> " + text : text);
+				ShowNormal(highlight ? ">> " + text : text);
 		}
 
 		void PrintDeveloper(const std::string& text, bool highlight)
 		{
 			// These already have the other color.
-			SendDeveloper(highlight ? ">> " + text : text);
+			ShowDeveloper(highlight ? ">> " + text : text);
 		}
 
 		Verdict Decide(const std::string& line, bool complete)
@@ -145,13 +158,15 @@ namespace console
 
 		void Print(void (*send)(const std::string&), Lines& lines, Lines& others, const char* text)
 		{
+			if (waiting_for_earlier && Matches(text, EarlierLines::COMMAND))
+				return;
 			record->Print(text);
 			others.Flush();
 			if (ChangesLines()) {
 				lines.Print(text);
 			} else {
 				lines.Flush();
-				SendNormal(repeats.Finish());
+				ShowNormal(repeats.Finish());
 				send(text);
 			}
 		}
@@ -159,7 +174,7 @@ namespace console
 		void __cdecl VGuiWrap2_ConPrintf(const char* text)
 		{
 			if (newer_console && text && IsForPlugin())
-				Print(SendNormal, *normal, *developer, text);
+				Print(ShowNormal, *normal, *developer, text);
 			else
 				next_VGuiWrap2_ConPrintf(text);
 		}
@@ -167,7 +182,7 @@ namespace console
 		void __cdecl VGuiWrap2_ConDPrintf(const char* text)
 		{
 			if (newer_console && text && IsForPlugin())
-				Print(SendDeveloper, *developer, *normal, text);
+				Print(ShowDeveloper, *developer, *normal, text);
 			else
 				next_VGuiWrap2_ConDPrintf(text);
 		}
@@ -184,7 +199,7 @@ namespace console
 		{
 			FORMAT(text, format);
 			if (IsForPlugin())
-				Print(SendNormal, *normal, *developer, text);
+				Print(ShowNormal, *normal, *developer, text);
 			else
 				next_Con_Printf(const_cast<char*>("%s"), text);
 		}
@@ -194,7 +209,7 @@ namespace console
 			FORMAT(text, format);
 			// The game doesn't show these without "developer 1", so there's nothing to change.
 			if (IsForPlugin() && GetCvarFloat(const_cast<char*>("developer")) != 0)
-				Print(SendDeveloper, *developer, *normal, text);
+				Print(ShowDeveloper, *developer, *normal, text);
 			else if (OnMainThread())
 				SendDeveloper(text);
 			else
@@ -251,8 +266,11 @@ namespace console
 				typed->Add(command);
 				// This console shows the command without the game's functions for printing.
 				const std::string text = command;
-				if (text.find_first_not_of(" \r\n") != std::string::npos && !IsPrivate(text))
-					record->AddLine("] " + text.substr(0, text.find_last_not_of(" \r\n") + 1));
+				if (text.find_first_not_of(" \r\n") != std::string::npos && !IsPrivate(text)) {
+					const auto line = "] " + text.substr(0, text.find_last_not_of(" \r\n") + 1);
+					record->AddLine(line);
+					shown->AddLine(line);
+				}
 			}
 			return next_ClientCmd(command);
 		}
@@ -348,7 +366,7 @@ namespace console
 		if (!Works())
 			return;
 		Flush();
-		SendNormal(repeats.Check(Seconds()));
+		ShowNormal(repeats.Check(Seconds()));
 		#ifdef _WIN32
 		if (GetAsyncKeyState(VK_RETURN) & 0x8000)
 			enter_time = Seconds();
@@ -359,7 +377,7 @@ namespace console
 	{
 		if (Works()) {
 			Flush();
-			SendNormal(repeats.Finish());
+			ShowNormal(repeats.Finish());
 		}
 		// The hooks are removed after this.
 		pass = true;
@@ -369,9 +387,10 @@ namespace console
 	{
 		if (Works()) {
 			Flush();
-			SendNormal(repeats.Finish());
+			ShowNormal(repeats.Finish());
 			seen = false;
 		}
+		shown->Print(text);
 		Set passing(pass, true);
 		api->print(plugin, text.c_str());
 	}

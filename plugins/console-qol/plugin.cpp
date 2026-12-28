@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <iterator>
@@ -15,6 +16,8 @@
 #include <dlfcn.h>
 #endif
 
+#include "earlier.hpp"
+#include "screen.hpp"
 #include "shared.hpp"
 
 namespace console
@@ -23,9 +26,20 @@ namespace console
 	bxt_plugin* plugin;
 	Settings settings;
 	std::unique_ptr<Filters> filters, highlights;
-	std::unique_ptr<Record> record;
+	std::unique_ptr<Record> record, shown;
+	std::unique_ptr<Window> window;
 	std::unique_ptr<TypedCommands> typed;
 	std::string only;
+	bool waiting_for_earlier;
+
+	void RunTyped(const std::string& command)
+	{
+		typed->Add(command);
+		if (!IsPrivate(command))
+			record->AddLine("] " + command);
+		Say("] " + command + '\n');
+		api->run(plugin, command.c_str());
+	}
 }
 
 using namespace console;
@@ -158,7 +172,7 @@ namespace
 		std::string text = Count(found.size(), "line has ", "lines have ") + Quoted(argv[0]);
 		text += found.size() > MAX_SHOWN ? ". These are the last " + std::to_string(MAX_SHOWN) + ":\n" : found.empty() ? ".\n" : ":\n";
 		for (size_t i = found.size() > MAX_SHOWN ? found.size() - MAX_SHOWN : 0; i < found.size(); ++i)
-			text += '[' + found[i]->moment.time.substr(0, 8) + "] " + found[i]->text + '\n';
+			text += (found[i]->moment.time.empty() ? "" : '[' + found[i]->moment.time.substr(0, 8) + "] ") + found[i]->text + '\n';
 		Say(text);
 	}
 
@@ -240,16 +254,94 @@ namespace
 		api->run(plugin, command.c_str());
 	}
 
+	void BXT_CALL OpenOrClose(bxt_plugin*, int, const char* const*, void*)
+	{
+		if (!ToggleWindow())
+			Say("The plugin's own console only works in the main menu for now, and after bxt_console_window 1.\n");
+	}
+
+	void BXT_CALL Status(bxt_plugin*, int, const char* const*, void*)
+	{
+		PrintScreenStatus();
+	}
+
+	double Seconds()
+	{
+		return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	}
+
+	EarlierLines earlier;
+	bool earlier_tried;
+	double earlier_began, earlier_checked;
+	double hud_time = -1;
+
+	bool HasCommand(const cl_enginefunc_t& engine, const std::string& wanted)
+	{
+		for (auto command = engine.pfnGetFirstCmdFunctionHandle(); command; command = engine.pfnGetNextCmdFunctionHandle(command)) {
+			const auto name = engine.pfnGetCmdFunctionName(command);
+			if (name && wanted == name)
+				return true;
+		}
+		return false;
+	}
+
+	void UpdateEarlierLines()
+	{
+		constexpr double LONGEST = 3, INTERVAL = 0.2;
+		const auto now = Seconds();
+		if (!earlier_tried) {
+			const auto engine = static_cast<cl_enginefunc_t*>(api->get_interface(plugin, "cl_enginefuncs"));
+			if (!engine)
+				return;
+			earlier_tried = true;
+			// Not every version may have it.
+			if (!HasCommand(*engine, EarlierLines::COMMAND))
+				return;
+			const auto game = engine->pfnGetGameDirectory ? engine->pfnGetGameDirectory() : nullptr;
+			std::vector<std::filesystem::path> folders{ "." };
+			if (game && *game)
+				folders.push_back(game);
+			earlier.Start(folders);
+			waiting_for_earlier = true;
+			earlier_began = earlier_checked = now;
+			api->run(plugin, EarlierLines::COMMAND);
+			return;
+		}
+		if (!waiting_for_earlier || now - earlier_checked < INTERVAL)
+			return;
+		earlier_checked = now;
+		std::vector<std::string> lines;
+		if (earlier.Read(lines)) {
+			record->AddEarlier(lines);
+			shown->AddEarlier(lines);
+			waiting_for_earlier = false;
+		} else if (now - earlier_began > LONGEST) {
+			waiting_for_earlier = false;
+		}
+	}
+
+	void BXT_CALL Hud(bxt_plugin*, const char*, void*)
+	{
+		hud_time = Seconds();
+	}
+
 	void BXT_CALL Frame(bxt_plugin*, const char*, void*)
 	{
 		record->SetLogging(IsOn(settings.log));
 		UpdateOutput();
+		const bool own_console = IsOn(settings.window);
+		// The HUD is only drawn while there's a map.
+		constexpr double HUD_PAUSE = 0.5;
+		UpdateScreen(own_console, hud_time >= 0 && Seconds() - hud_time < HUD_PAUSE);
+		if (own_console)
+			UpdateEarlierLines();
 		if (!record->Update())
 			Say("The log couldn't be written to the logs folder of the plugin.\n");
 	}
 
 	void BXT_CALL Unload(bxt_plugin*, const char*, void*)
 	{
+		StopScreen();
 		StopOutput();
 		record->SetLogging(false);
 	}
@@ -281,7 +373,8 @@ namespace
 				return false;
 		return add("bxt_console_only", Only) && add("bxt_console_find", Find) && add("bxt_console_commands", FindCommands)
 			&& add("bxt_console_save", Save) && add("bxt_console_history", History)
-			&& add("bxt_console_history_run", RunFromHistory);
+			&& add("bxt_console_history_run", RunFromHistory) && add("bxt_console_window_toggle", OpenOrClose)
+			&& add("bxt_console_window_status", Status);
 	}
 }
 
@@ -296,15 +389,19 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	filters = std::make_unique<Filters>(folder / lists[0].file);
 	highlights = std::make_unique<Filters>(folder / lists[1].file);
 	record = std::make_unique<Record>(folder / "logs");
+	shown = std::make_unique<Record>(folder / "logs");
+	window = std::make_unique<Window>(*shown);
 	typed = std::make_unique<TypedCommands>(folder / "history.txt");
 
 	settings.filter = api->cvar(plugin, "bxt_console_filter", "1");
 	settings.combine = api->cvar(plugin, "bxt_console_combine", "1");
 	settings.log = api->cvar(plugin, "bxt_console_log", "0");
-	if (!settings.filter || !settings.combine || !settings.log || !AddCommands())
+	settings.window = api->cvar(plugin, "bxt_console_window", "0");
+	if (!settings.window || !settings.filter || !settings.combine || !settings.log || !AddCommands())
 		return 0;
 
 	api->on(plugin, BXT_EVENT_FRAME, Frame, nullptr);
+	api->on(plugin, BXT_EVENT_HUD, Hud, nullptr);
 	api->on(plugin, BXT_EVENT_UNLOAD, Unload, nullptr);
 	StartOutput();
 	return 1;
