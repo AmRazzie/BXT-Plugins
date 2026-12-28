@@ -81,17 +81,19 @@ namespace debugger
 		plugin.slowest = std::max(plugin.slowest, plugin.last.All());
 	}
 
-	void FrameTimes::AddFrame(double seconds, size_t plugin_count)
+	void FrameTimes::AddFrame(double seconds, size_t plugin_count, bool loaded_map)
 	{
 		plugins.resize(std::min(plugins.size(), plugin_count));
 		if (measured++ > 0)
 			Follow(usual, last, measured - 2);
 		last = seconds;
 		sum += seconds;
-		slowest = std::max(slowest, seconds);
+		auto& most = loaded_map ? slowest_load : slowest;
+		most = std::max(most, seconds);
+		loads += loaded_map;
 		++frames;
 
-		slow = measured >= FIRST_FRAMES && seconds > SLOW_FRAME && seconds > usual * TIMES_SLOWER;
+		slow = !loaded_map && measured >= FIRST_FRAMES && seconds > SLOW_FRAME && seconds > usual * TIMES_SLOWER;
 		for (const auto& plugin : plugins)
 			slow |= !SlowPlugin(plugin).empty();
 		slow = slow && ++slow_frames <= MOST_SLOW_FRAMES;
@@ -133,6 +135,8 @@ namespace debugger
 		std::string result = text;
 		if (!plugins.empty())
 			result += " All plugins together took " + Milliseconds(all / static_cast<double>(frames)) + " of it.";
+		if (loads)
+			result += " Maps were loaded " + std::to_string(loads) + (loads == 1 ? " time, in " : " times, in at most ") + Milliseconds(slowest_load) + '.';
 		if (slow_frames > MOST_SLOW_FRAMES)
 			result += " There were " + std::to_string(slow_frames) + " slow frames, and only the first " + std::to_string(MOST_SLOW_FRAMES) + " are listed.";
 		return result;
@@ -164,8 +168,8 @@ namespace debugger
 
 	void FrameTimes::Reset()
 	{
-		sum = slowest = 0;
-		frames = slow_frames = 0;
+		sum = slowest = slowest_load = 0;
+		frames = slow_frames = loads = 0;
 		slow = false;
 		for (auto& plugin : plugins) {
 			plugin.sum = {};

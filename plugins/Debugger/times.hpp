@@ -34,7 +34,8 @@ namespace debugger
 		void Start();
 		// Call these every frame. The index is the one of the plugin in the plugin system.
 		void AddPlugin(size_t index, const char* name, const bxt_plugin_times& times);
-		void AddFrame(double seconds, size_t plugin_count);
+		// Loading a map always takes long, so it's only counted for the summary.
+		void AddFrame(double seconds, size_t plugin_count, bool loaded_map = false);
 
 		// Whether the newest frame was slow enough to be noticed. Only the first ones between two summaries count.
 		bool IsSlow() const { return slow; }
@@ -54,10 +55,10 @@ namespace debugger
 
 	private:
 		std::vector<Plugin> plugins;
-		double last = 0, sum = 0, slowest = 0, usual = 0;
+		double last = 0, sum = 0, slowest = 0, slowest_load = 0, usual = 0;
 		size_t frames = 0;
 		size_t measured = 0; // Since Start().
-		size_t slow_frames = 0;
+		size_t slow_frames = 0, loads = 0;
 		bool slow = false;
 	};
 }

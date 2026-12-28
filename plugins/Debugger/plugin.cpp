@@ -567,7 +567,7 @@ namespace
 		}
 
 		if (want_log) {
-			log_times.AddFrame(seconds, count);
+			log_times.AddFrame(seconds, count, map_loaded);
 			if (log_times.IsSlow()) {
 				const auto where = "[" + Where() + "] ";
 				Log(GENERAL, where + log_times.SlowFrame() + (map_loaded ? " A map was loaded." : ""));
@@ -580,10 +580,9 @@ namespace
 			if (log_times.Seconds() >= SUMMARY_SECONDS)
 				WriteSummaries();
 		}
-		map_loaded = false;
 
 		if (want_screen) {
-			screen_times.AddFrame(seconds, count);
+			screen_times.AddFrame(seconds, count, map_loaded);
 			if (screen_times.Seconds() >= SCREEN_SECONDS) {
 				screen_lines = screen_times.ScreenLines();
 				screen_times.Reset();
@@ -591,6 +590,7 @@ namespace
 		} else {
 			screen_lines.clear();
 		}
+		map_loaded = false;
 	}
 
 	void BXT_CALL Draw(bxt_plugin*, const char*, void*)

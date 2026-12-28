@@ -32,7 +32,7 @@ The same explanation is only shown once until the game is restarted.
 
 ## Crashes
 
-When the game crashes, the plugin writes a report. The next time you start the game, the console says what happened and which DLL plugin most likely did it. The reports are in the `crashes` folder in the plugin's folder.
+When the game crashes, the plugin writes a report. The next time you start the game, the console says what happened and which DLL plugin most likely did it, if there is one. The reports are in the `crashes` folder in the plugin's folder.
 
 It also knows a crash that no plugin causes: picking up a weapon that you don't have yet while it's still falling. The game can delete that weapon from your hands afterwards, and crashes when it uses it.
 
@@ -48,8 +48,8 @@ Set `bxt_debug_log 1` to write everything that goes wrong to files, and how long
 The files have:
 
 - **Errors**, with the time, the map or the demo, and the explanation if there is one. If the same error happens many times, it's written once, and then how many times it came again.
-- **A summary every 10 seconds**: how long an average frame and the slowest one took, and how much of that each plugin used.
-- **Slow frames**, right away. That's a frame that took over 20 ms and three times as long as usual, or a plugin that took over 5 ms and three times as long as usual.
+- **A summary every 10 seconds**: how long an average frame and the slowest one took, and how much of that each plugin used. If maps were loaded, it says how many times and how long that took.
+- **Slow frames**, right away, except for loading a map. That's a frame that took over 20 ms and three times as long as usual, or a plugin that took over 5 ms and three times as long as usual.
 
 `bxt_debug_times 1` shows the times on the screen instead. The two work together or alone.
 
@@ -78,7 +78,7 @@ The report has the last 300 lines of your console. Lines with `password` or `rco
 
 - It also works with an older `BunnymodXT-Plugin.dll`, where the commands are still called `bxt_plugin_load` and so on. The explanations use the names that yours has.
 - An error that Debugger doesn't know is still in `bxt_debug` and in the report, but without a reason.
-- "Most likely" in a crash report is a guess. The game can crash later, and in another place, than where the mistake was made.
+- "Most likely" in a crash report is a guess. A plugin is only named as the cause if it was close to the crash. If it was further away, the report just mentions it. The game can crash later, and in another place, than where the mistake was made.
 - Crashes are only found while the plugin is loaded, and only on Windows. A few kinds, such as a program closing itself after an internal error, leave no report.
 - Luau plugins can't crash the game by themselves, so crash reports only name DLL plugins.
 - If another plugin hides lines in the console, those lines aren't explained as they happen. `bxt_debug` still finds the problem.

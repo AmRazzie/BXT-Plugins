@@ -515,6 +515,21 @@ static void TestCrashText()
 	auto text = write();
 	CHECK(Has(text, "the plugin \"camera\" was probably running") && Has(text, "null pointer") && Has(text, "bxt_plugins_unload camera"));
 	CHECK(CrashedAtStart(text) == "camera");
+
+	// Many functions of the game between the crash and the plugin. This was a crash where the plugin did nothing wrong.
+	crash.count = 0;
+	add(Place::SERVER, "");
+	add(Place::SERVER, "");
+	add(Place::OTHER_FILE, "msvcrt.dll");
+	add(Place::PLUGIN, "camera");
+	CHECK(Has(write(), "the plugin \"camera\" was probably running"));
+	crash.count = 0;
+	for (int i = 0; i < 3; ++i)
+		add(Place::SERVER, "");
+	add(Place::PLUGIN, "camera");
+	text = write();
+	CHECK(Has(text, "In the game's server. The plugin \"camera\" ran some time before, but nothing shows that it's the cause.\n"));
+	CHECK(!Has(text, "most likely") && Has(text, "bxt_plugins_enable 0") && CrashedAtStart(text).empty());
 	CHECK(Has(CrashSummary(text), "What to do") && !Has(CrashSummary(text), "For the author"));
 
 	char small[50];
@@ -810,6 +825,21 @@ static void TestTimes()
 	CHECK(times.Plugins().size() == 2 && times.Plugins()[0].name == "c" && times.Plugins()[1].name == "b");
 	times.AddFrame(0.01, 0);
 	CHECK(times.Plugins().empty());
+
+	// Loading a map isn't a slow frame.
+	times.Start();
+	for (int i = 0; i < 100; ++i)
+		times.AddFrame(0.01, 0);
+	times.AddFrame(0.04, 0, true);
+	CHECK(!times.IsSlow());
+	CHECK(Has(times.Summary(), "the slowest 10.00 ms. Maps were loaded 1 time, in 40.00 ms."));
+	times.AddFrame(0.05, 0, true);
+	CHECK(!times.IsSlow() && Has(times.Summary(), "Maps were loaded 2 times, in at most 50.00 ms."));
+	times.AddFrame(0.05, 0);
+	CHECK(times.IsSlow());
+	times.Reset();
+	times.AddFrame(0.01, 0);
+	CHECK(!Has(times.Summary(), "Maps"));
 }
 
 // The logs in the whole plugin.

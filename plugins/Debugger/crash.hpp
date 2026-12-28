@@ -37,7 +37,7 @@ namespace debugger
 		const char* commands = "bxt_plugins_"; // How the commands of the plugin system start.
 	};
 
-	// The place that most likely has the mistake, or null.
+	// The place that most likely has the mistake, or null. It's only a plugin if that was close to the crash.
 	const CrashInfo::Place* FindCulprit(const CrashInfo& crash);
 	// Reads memory that may not be there.
 	using ReadMemory = bool (*)(uintptr_t address, void* out, size_t size);

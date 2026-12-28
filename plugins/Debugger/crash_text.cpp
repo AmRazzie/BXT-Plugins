@@ -39,6 +39,19 @@ namespace debugger
 			return (place.owner == Place::PLUGIN || place.owner == Place::UNLOADED_PLUGIN) && std::strcmp(place.name, SELF) != 0;
 		}
 
+		bool IsGame(const Place& place)
+		{
+			return place.owner == Place::BXT || place.owner == Place::ENGINE || place.owner == Place::CLIENT || place.owner == Place::SERVER;
+		}
+
+		// The plugin that's the closest to the crash, or null.
+		const Place* FindPlugin(const CrashInfo& crash)
+		{
+			const auto end = crash.places + crash.count;
+			const auto it = std::find_if(crash.places, end, IsPlugin);
+			return it == end ? nullptr : it;
+		}
+
 		const char* Name(const Place& place)
 		{
 			switch (place.owner) {
@@ -88,16 +101,16 @@ namespace debugger
 
 	const Place* FindCulprit(const CrashInfo& crash)
 	{
-		if (!crash.count)
-			return nullptr;
-		if (IsPlugin(crash.places[0]))
-			return &crash.places[0];
-		// The game often crashes in its own code because of what a plugin gave it.
-		for (size_t i = 1; i < crash.count; ++i)
-			if (IsPlugin(crash.places[i]))
-				return &crash.places[i];
+		// The game often crashes in its own code because of what a plugin gave it. But when more of the game's functions
+		// are in between, the plugin may only be there because it's in the calls of every frame.
+		const auto plugin = FindPlugin(crash);
+		if (plugin) {
+			constexpr auto MOST_BETWEEN = 2;
+			if (std::count_if(&crash.places[0], plugin, IsGame) <= MOST_BETWEEN)
+				return plugin;
+		}
 		for (size_t i = 0; i < crash.count; ++i)
-			if (crash.places[i].owner != Place::UNKNOWN)
+			if (crash.places[i].owner != Place::UNKNOWN && !IsPlugin(crash.places[i]))
 				return &crash.places[i];
 		return nullptr;
 	}
@@ -107,6 +120,7 @@ namespace debugger
 		Writer w{ out, size };
 		const auto culprit = crash.deleted_weapon ? nullptr : FindCulprit(crash);
 		const bool sure = culprit == &crash.places[0];
+		const auto plugin = FindPlugin(crash);
 		const auto owner = culprit ? culprit->owner : Place::UNKNOWN;
 
 		w.Add("The game crashed on %s.\n", crash.time);
@@ -122,18 +136,24 @@ namespace debugger
 			w.Add("In the plugin \"%s\", after it was unloaded.\n", culprit->name);
 			break;
 		case Place::BXT:
-			w.Add("In Bunnymod XT itself. No DLL plugin was found in the crash.\n");
+			w.Add("In Bunnymod XT itself.");
 			break;
 		case Place::ENGINE:
 		case Place::CLIENT:
 		case Place::SERVER:
-			w.Add("In the game's %s. No DLL plugin was found in the crash.\n", Name(*culprit));
+			w.Add("In the game's %s.", Name(*culprit));
 			break;
 		case Place::OTHER_FILE:
-			w.Add("In %s, which belongs to Windows, a driver or another program. No DLL plugin was found in the crash.\n", culprit->name);
+			w.Add("In %s, which belongs to Windows, a driver or another program.", culprit->name);
 			break;
 		default:
-			w.Add("It couldn't be found out.\n");
+			w.Add("It couldn't be found out.");
+		}
+		if (!crash.deleted_weapon && owner != Place::PLUGIN && owner != Place::UNLOADED_PLUGIN) {
+			if (plugin)
+				w.Add(" The plugin \"%s\" ran some time before, but nothing shows that it's the cause.\n", plugin->name);
+			else
+				w.Add(" No DLL plugin was found in the crash.\n");
 		}
 
 		w.Add("  Why: ");
