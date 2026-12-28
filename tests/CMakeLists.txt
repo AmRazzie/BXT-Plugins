@@ -18,7 +18,7 @@ add_test(NAME camera COMMAND camera-tests)
 # On Windows it starts itself again to crash in many ways, some of them in debugger-tests-crash.
 set(debugger "${CMAKE_SOURCE_DIR}/plugins/Debugger")
 add_executable(debugger-tests debugger.cpp ${debugger}/crash.cpp ${debugger}/crash_text.cpp ${debugger}/explain.cpp
-	${debugger}/plugin.cpp ${debugger}/plugins.cpp)
+	${debugger}/log.cpp ${debugger}/plugin.cpp ${debugger}/plugins.cpp ${debugger}/times.cpp)
 target_include_directories(debugger-tests PRIVATE ${debugger})
 target_link_libraries(debugger-tests PRIVATE sdk)
 set_target_properties(debugger-tests PROPERTIES

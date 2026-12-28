@@ -4,6 +4,7 @@
 // and crashes. What was printed before it was loaded is still found in the list of plugins.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -11,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -25,7 +27,9 @@
 
 #include "crash.hpp"
 #include "explain.hpp"
+#include "log.hpp"
 #include "plugins.hpp"
+#include "times.hpp"
 
 using namespace debugger;
 
@@ -40,6 +44,9 @@ namespace
 	const bxt_api* api;
 	bxt_plugin* plugin;
 	bxt_cvar* explain;
+	bxt_cvar* log_on;
+	bxt_cvar* log_size;
+	bxt_cvar* show_times;
 	fs::path own_folder;
 	std::unique_ptr<PluginFolder> plugins;
 	std::thread::id main_thread;
@@ -72,6 +79,22 @@ namespace
 	std::string last_crash; // The whole report.
 	bool crash_is_new;
 	bool first_frame = true;
+
+	// The log files. They are deleted when the plugin is unloaded. If the game closes without that, Windows has already
+	// ended their thread, and waiting for it could hang the game, so this isn't a smart pointer.
+	LogFiles* logs;
+	Repeats repeats;
+	std::set<std::string> logged_problems; // The ones that are still in the list of plugins later.
+	std::string demo; // The last one that was played.
+
+	using Clock = std::chrono::steady_clock;
+	constexpr char GENERAL[] = "general";
+	constexpr double SUMMARY_SECONDS = 10, SCREEN_SECONDS = 0.5;
+	bool measuring;
+	bool map_loaded;
+	Clock::time_point last_frame;
+	FrameTimes log_times, screen_times;
+	std::vector<std::string> screen_lines;
 
 	void Print(const std::string& text)
 	{
@@ -112,6 +135,49 @@ namespace
 		return line;
 	}
 
+	// The map or the demo that the game is running.
+	std::string Where()
+	{
+		const auto playing = static_cast<int*>(api->get_interface(plugin, "engine:demoplayback"));
+		const auto client = static_cast<cl_enginefunc_t*>(api->get_interface(plugin, "cl_enginefuncs"));
+		if (playing ? *playing != 0 : client && client->pDemoAPI && client->pDemoAPI->IsPlayingback())
+			return demo.empty() ? "a demo" : "demo " + demo;
+		const auto level = client && client->pfnGetLevelName ? client->pfnGetLevelName() : nullptr;
+		return level && *level ? fs::path(level).stem().u8string() : "no map";
+	}
+
+	void Log(const std::string& name, const std::string& text)
+	{
+		if (!logs || text.empty())
+			return;
+		constexpr float SMALLEST = 0.01f, LARGEST = 1000;
+		const auto megabytes = std::min(std::max(api->cvar_float(plugin, log_size), SMALLEST), LARGEST);
+
+		std::string entry;
+		std::istringstream in(text);
+		for (std::string line; std::getline(in, line);)
+			entry += (entry.empty() ? Now() + "  " : "    ") + WithoutPrivate(line) + '\n';
+		logs->Write(name, entry, static_cast<size_t>(megabytes * 1024 * 1024));
+	}
+
+	// Without the text that is different for the same problem in the list of plugins.
+	std::string ProblemKey(const Explanation& explanation)
+	{
+		return explanation.plugin + '\n' + explanation.why;
+	}
+
+	void LogError(const std::string& line, const Explanation* explanation)
+	{
+		// The plugin that the error is about can be another one than the one that printed it.
+		const auto printing = api->version >= 6 ? api->printing_plugin(plugin) : nullptr;
+		const std::string name = explanation && !explanation->plugin.empty() && plugins->Exists(explanation->plugin) ? explanation->plugin
+			: printing ? printing : GENERAL;
+		if (explanation)
+			logged_problems.insert(ProblemKey(*explanation));
+		if (repeats.IsNew(name, line))
+			Log(name, "[" + Where() + "] " + line + (explanation ? '\n' + explanation->Text() : ""));
+	}
+
 	void ReadLine(const std::string& line)
 	{
 		if (reading_list) {
@@ -128,12 +194,25 @@ namespace
 			lines.pop_front();
 		AddConsoleLine(kept);
 
+		constexpr char PLAYING[] = "Playing demo from ";
+		if (line.compare(0, sizeof(PLAYING) - 1, PLAYING) == 0) {
+			demo = line.substr(sizeof(PLAYING) - 1);
+			if (!demo.empty() && demo.back() == '.')
+				demo.pop_back();
+		}
+
 		const auto feature = MissingFeature(line);
 		if (!feature.empty()) {
 			if (all_missing_features.insert(feature).second)
 				missing_features.push_back(feature);
+			if (logs)
+				LogError(line, nullptr);
 		} else if (auto explanation = Explain(line, *plugins)) {
+			if (logs)
+				LogError(line, &*explanation);
 			Explained(std::move(*explanation), true);
+		} else if (logs && LooksLikeError(line)) {
+			LogError(line, nullptr);
 		}
 	}
 
@@ -343,8 +422,11 @@ namespace
 	{
 		SetAbout(About());
 		if (list_for == For::START) {
+			Log(GENERAL, About());
 			// Everything that went wrong before this plugin was loaded.
 			for (auto& problem : Problems(false)) {
+				if (logs && logged_problems.insert(ProblemKey(problem)).second)
+					Log(problem.plugin.empty() ? GENERAL : problem.plugin, problem.Text());
 				const bool known = std::any_of(history.begin(), history.end(), [&](const auto& old) { return SameProblem(old, problem); });
 				if (!known)
 					Explained(std::move(problem), true);
@@ -406,9 +488,128 @@ namespace
 			Print("[Debugger] " + CrashSummary(last_crash) + "The whole report is in bxt_plugins/Debugger/crashes.\n");
 	}
 
+	void WriteSummaries()
+	{
+		for (const auto& line : repeats.Finish())
+			Log(line.first, line.second);
+		if (log_times.Seconds() > 0) {
+			const auto where = "[" + Where() + "] ";
+			Log(GENERAL, where + log_times.Summary());
+			for (const auto& entry : log_times.Plugins())
+				Log(entry.name, where + log_times.Summary(entry));
+			log_times.Reset();
+		}
+		if (logs->Failed())
+			Print("[Debugger] Couldn't write to bxt_plugins/Debugger/logs. Check that the folder isn't read-only and that the disk isn't full.\n");
+	}
+
+	void StopLogs()
+	{
+		if (!logs)
+			return;
+		WriteSummaries();
+		Log(GENERAL, "The log was turned off.");
+		delete logs;
+		logs = nullptr;
+	}
+
+	// Does nothing except for two checks while the log and the times are off.
+	void Measure()
+	{
+		const bool want_log = api->cvar_float(plugin, log_on) != 0;
+		const bool want_screen = api->cvar_float(plugin, show_times) != 0;
+		if (want_log != (logs != nullptr)) {
+			if (want_log) {
+				logs = new LogFiles(own_folder / "logs");
+				repeats = {};
+				logged_problems.clear();
+				log_times.Start();
+				Log(GENERAL, "The log was turned on.");
+				if (crash_is_new)
+					Log(GENERAL, CrashSummary(last_crash));
+				plugins_changed = true; // Writes the list of plugins and their problems.
+				Print("[Debugger] The logs are in bxt_plugins/Debugger/logs. Turn them off with bxt_debug_log 0.\n");
+				if (api->version < 6)
+					Print("[Debugger] The time of each plugin needs a newer BunnymodXT-Plugin.dll. The logs still have the errors and the frames.\n");
+			} else {
+				StopLogs();
+				Print("[Debugger] The logs are off.\n");
+			}
+		}
+
+		const auto now = Clock::now();
+		const bool measure = want_log || want_screen;
+		if (measure != measuring) {
+			measuring = measure;
+			if (api->version >= 6)
+				api->measure(plugin, measuring);
+			log_times.Start();
+			screen_times.Start();
+			screen_lines.clear();
+			map_loaded = false;
+			last_frame = now;
+			return;
+		}
+		if (!measuring)
+			return;
+
+		const double seconds = std::chrono::duration<double>(now - last_frame).count();
+		last_frame = now;
+		int count = 0;
+		if (api->version >= 6) {
+			bxt_plugin_times times;
+			for (; const auto name = api->plugin_times(plugin, count, &times); ++count) {
+				if (want_log)
+					log_times.AddPlugin(count, name, times);
+				if (want_screen)
+					screen_times.AddPlugin(count, name, times);
+			}
+		}
+
+		if (want_log) {
+			log_times.AddFrame(seconds, count);
+			if (log_times.IsSlow()) {
+				const auto where = "[" + Where() + "] ";
+				Log(GENERAL, where + log_times.SlowFrame() + (map_loaded ? " A map was loaded." : ""));
+				for (const auto& entry : log_times.Plugins()) {
+					const auto text = log_times.SlowPlugin(entry);
+					if (!text.empty())
+						Log(entry.name, where + text);
+				}
+			}
+			if (log_times.Seconds() >= SUMMARY_SECONDS)
+				WriteSummaries();
+		}
+		map_loaded = false;
+
+		if (want_screen) {
+			screen_times.AddFrame(seconds, count);
+			if (screen_times.Seconds() >= SCREEN_SECONDS) {
+				screen_lines = screen_times.ScreenLines();
+				screen_times.Reset();
+			}
+		} else {
+			screen_lines.clear();
+		}
+	}
+
+	void BXT_CALL Draw(bxt_plugin*, const char*, void*)
+	{
+		if (screen_lines.empty())
+			return;
+		bxt_screen screen;
+		api->screen(plugin, &screen);
+		int y = screen.height / 3;
+		for (const auto& line : screen_lines) {
+			api->draw_text(plugin, 10, y, line.c_str(), nullptr);
+			y += screen.line_height;
+		}
+	}
+
 	void BXT_CALL Frame(bxt_plugin*, const char*, void*)
 	{
 		Alive();
+		Measure();
 		// If the game didn't get to the end of the list, don't hide more than that.
 		reading_list = false;
 
@@ -447,6 +648,7 @@ namespace
 	{
 		// The game loads the server library with the first map.
 		FindLibraries();
+		map_loaded = true;
 	}
 
 	void BXT_CALL PluginLoads(bxt_plugin*, const char*, void*)
@@ -462,6 +664,7 @@ namespace
 
 	void BXT_CALL Unload(bxt_plugin*, const char*, void*)
 	{
+		StopLogs();
 		StopWatching();
 	}
 
@@ -558,15 +761,20 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	SetCommands(commands);
 	plugins = std::make_unique<PluginFolder>(own_folder.parent_path());
 	first_frame = plugins_changed = true;
-	crash_is_new = false;
+	crash_is_new = measuring = map_loaded = false;
+	screen_lines.clear();
 
 	explain = api->cvar(plugin, "bxt_debug_explain", "1");
-	if (!explain || !api->command(plugin, "bxt_debug", Check, nullptr) || !api->command(plugin, "bxt_debug_report", WriteReport, nullptr)
+	log_on = api->cvar(plugin, "bxt_debug_log", "0");
+	log_size = api->cvar(plugin, "bxt_debug_log_size", "2");
+	show_times = api->cvar(plugin, "bxt_debug_times", "0");
+	if (!explain || !log_on || !log_size || !show_times || !api->command(plugin, "bxt_debug", Check, nullptr) || !api->command(plugin, "bxt_debug_report", WriteReport, nullptr)
 		|| !api->command(plugin, "bxt_debug_what", What, nullptr) || !api->command(plugin, "bxt_debug_crash", ShowCrash, nullptr)
 		|| !api->command(plugin, "_bxt_debug_list", List, nullptr))
 		return 0;
 
 	api->on(plugin, BXT_EVENT_FRAME, Frame, nullptr);
+	api->on(plugin, BXT_EVENT_HUD, Draw, nullptr);
 	api->on(plugin, BXT_EVENT_MAP, Map, nullptr);
 	api->on(plugin, BXT_EVENT_UNLOAD, Unload, nullptr);
 	if (api->version >= 5) {

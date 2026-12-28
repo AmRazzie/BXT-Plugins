@@ -36,6 +36,27 @@ When the game crashes, the plugin writes a report. The next time you start the g
 
 If a plugin crashes the game while it's starting, a window tells you how to turn that plugin off.
 
+## Logs
+
+Set `bxt_debug_log 1` to write everything that goes wrong to files, and how long your plugins take. It's off by default, and your choice is remembered. The files are in the `logs` folder in the plugin's folder:
+
+- `camera.txt`, `presets.txt` and so on: one file for each plugin.
+- `general.txt`: the frames of the game, and errors that aren't from one plugin.
+
+The files have:
+
+- **Errors**, with the time, the map or the demo, and the explanation if there is one. If the same error happens many times, it's written once, and then how many times it came again.
+- **A summary every 10 seconds**: how long an average frame and the slowest one took, and how much of that each plugin used.
+- **Slow frames**, right away. That's a frame that took over 20 ms and three times as long as usual, or a plugin that took over 5 ms and three times as long as usual.
+
+`bxt_debug_times 1` shows the times on the screen instead. The two work together or alone.
+
+The times of the plugins need plugin API 6. With an older `BunnymodXT-Plugin.dll` you only get the errors and the times of whole frames.
+
+The time of a plugin is what it uses in its events and commands. DLL plugins can also change functions of the game, and the time they use there is part of "everything else".
+
+When a file is full, it gets the name `camera-old.txt`, and a new one is started. The old file from before that is deleted, so each plugin uses at most twice the size you set.
+
 ## Commands
 
 | Name | What it does |
@@ -44,9 +65,12 @@ If a plugin crashes the game while it's starting, a window tells you how to turn
 | `bxt_debug_what "message"` | Explains a message that you copied from the console or got from someone else. |
 | `bxt_debug_crash` | Shows the last crash again. |
 | `bxt_debug_report` | Writes everything to `report.txt` in the plugin's folder, to send to the author of a plugin. |
+| `bxt_debug_log` | `1` writes the logs. `0` is the default. |
+| `bxt_debug_log_size` | How large a log file can get, in MB. The default is `2`. |
+| `bxt_debug_times` | `1` shows on the screen how long the frames and the plugins take. `0` is the default. |
 | `bxt_debug_explain` | `1` (default) explains errors as they happen. `0` only does it when you use the commands. |
 
-The report has the last 300 lines of your console. Lines with `password` or `rcon` are left out, and so is the name of your Windows user in paths. Read it before you give it to others.
+The report has the last 300 lines of your console. Lines with `password` or `rcon` are left out of it and of the logs, and so is the name of your Windows user in paths. Read it before you give it to others.
 
 ## Good to know
 

@@ -29,7 +29,7 @@ If a script has an error, it's unloaded, and the console shows the file and the 
 
 The [Debugger](../plugins/Debugger) plugin explains these errors in plain words, and `bxt_debug_what "message"` explains one that somebody sent you.
 
-The optional `plugin.json` has text for `bxt_plugins_list`. `api` is the lowest plugin API version the plugin needs, currently `5`:
+The optional `plugin.json` has text for `bxt_plugins_list`. `api` is the lowest plugin API version the plugin needs, currently `6`:
 
 ```json
 { "version": "1.0", "author": "You", "description": "What it does.", "api": 1 }
