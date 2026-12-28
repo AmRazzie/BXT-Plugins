@@ -5722,13 +5722,13 @@ static void TestRecording(const std::filesystem::path& folder)
 	CHECK(files.size() == 1 && files["views_player.mp4"].frames >= 20 && files["views_player.mp4"].sound == files["views_player.mp4"].frames * 735u * 2);
 	CHECK((record_views("1", "0", "0", 5) == Steps{ "screen" }));
 	CHECK((record_views("2", "0", "0", 20) == Steps{ "save", "take", "lines", "screen", both_corner }));
-	CHECK(Printed("The videos are 640x480") && Printed("views_camera.mp4, ") && Printed("views_player.mp4"));
+	CHECK(Printed("The videos are 640x480") && Printed("Saved the folder, ") && Printed("views_camera.mp4, ") && Printed("views_player.mp4"));
 	CHECK(files.size() == 2 && files["views_camera.mp4"].frames >= 20 && files["views_camera.mp4"].frames == files["views_player.mp4"].frames
 		&& files["views_camera.mp4"].sound == files["views_player.mp4"].sound && files["views_camera.mp4"].sound > 0);
 	CHECK((record_views("2", "1", "1", 20) == Steps{ "save", "take", "lines", "screen", both_corner }));
 	CHECK(files["views_camera.mp4"].sound == 0 && fake_video.sound_rate == 0 && Printed("views_camera.wav") && !Printed("views_player.wav"));
 	const auto wave_seconds = [&](const char* name) {
-		std::ifstream file(videos / name, std::ios::binary);
+		std::ifstream file(videos / "views" / name, std::ios::binary);
 		const std::string data{ std::istreambuf_iterator<char>(file), {} };
 		uint32_t size = 0;
 		if (data.size() < 44 || data.compare(0, 4, "RIFF") || data.compare(36, 4, "data"))
@@ -5740,19 +5740,31 @@ static void TestRecording(const std::filesystem::path& folder)
 	fake.console.clear();
 	Command("bxt_camera_record", { "views" });
 	CHECK(Printed("There's already a file with this name") && Printed("views_camera.wav"));
-	std::filesystem::remove(videos / "views_camera.wav");
+	std::filesystem::remove(videos / "views" / "views_camera.wav");
 	fake.cvars["bxt_camera_record_sound_from"] = "1";
 	record_views("0", "1", "1", 5);
 	CHECK(wave_seconds("views_camera.wav") < 0 && wave_seconds("views_player.wav") > 0);
-	std::filesystem::remove(videos / "views_player.wav");
+	std::filesystem::remove(videos / "views" / "views_player.wav");
 	// Files for the sound are from both, also with only one video.
 	fake.cvars["bxt_camera_record_sound_from"] = "2";
 	for (const char* views : { "0", "1", "2" }) {
 		record_views(views, "1", "1", 5);
 		CHECK(files.size() == (*views == '2' ? 2 : 1) && wave_seconds("views_camera.wav") > 0 && wave_seconds("views_player.wav") == wave_seconds("views_camera.wav"));
-		std::filesystem::remove(videos / "views_camera.wav");
-		std::filesystem::remove(videos / "views_player.wav");
+		std::filesystem::remove(videos / "views" / "views_camera.wav");
+		std::filesystem::remove(videos / "views" / "views_player.wav");
 	}
+	std::filesystem::remove(videos / "views");
+	// Nothing stays there if nothing was recorded.
+	Command("bxt_camera_record", { "views" });
+	CHECK(std::filesystem::exists(videos / "views"));
+	Command("bxt_camera_record");
+	std::filesystem::remove(videos / "views" / "views_camera.wav");
+	std::filesystem::remove(videos / "views" / "views_player.wav");
+	std::filesystem::remove(videos / "views");
+	fake.cvars["bxt_camera_record_sound_file"] = "0";
+	Command("bxt_camera_record", { "views" });
+	Command("bxt_camera_record");
+	CHECK(!std::filesystem::exists(videos / "views"));
 	// Without a name, it starts with the map, the demo or the folder of demos.
 	const auto start_of_name = [&] {
 		files.clear();
@@ -5769,6 +5781,14 @@ static void TestRecording(const std::filesystem::path& folder)
 	CHECK(start_of_name() == "c1a0_camera_");
 	fake.cvars["bxt_camera_record_view"] = "1";
 	CHECK(start_of_name() == "c1a0_player_");
+	fake.cvars["bxt_camera_record_view"] = "2";
+	fake.console.clear();
+	start_of_name();
+	const auto folder_at = fake.console.find("c1a0_20");
+	CHECK(folder_at != std::string::npos && fake.console.compare(folder_at + 24, 7, ", with ") == 0);
+	for (const auto& entry : std::filesystem::directory_iterator(videos))
+		if (entry.path().filename().u8string().find("c1a0_20") == 0)
+			std::filesystem::remove(entry.path());
 	for (const char* setting : { "bxt_camera_record_sound_from", "bxt_camera_record_view", "bxt_camera_record_sound_file", "bxt_camera_path_show_in_picture" })
 		fake.cvars[setting] = "0";
 	Command("bxt_camera_remove");
@@ -5815,6 +5835,8 @@ static void TestRecording(const std::filesystem::path& folder)
 	Detour<void __cdecl()>("client:HUD_Shutdown")();
 	CHECK(Printed("The recording stopped") || Printed("Saved the video"));
 	CHECK(Printed("The recording stopped because the camera's view was never drawn."));
+	// From TestGameSounds().
+	std::filesystem::remove(videos / "sound");
 	std::filesystem::remove(videos);
 }
 

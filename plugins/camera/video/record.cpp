@@ -75,16 +75,23 @@ namespace camera
 	{
 		if (!recording->Active())
 			return;
+		const auto settings = recording->Settings();
+		const auto all = settings.Files();
 		std::string files;
-		const auto all = recording->Settings().Files();
 		for (const auto& file : all)
-			files += (files.empty() ? "" : ", ") + file.u8string();
+			files += (files.empty() ? "" : ", ") + (all.size() > 1 ? file.filename() : file).u8string();
+		if (all.size() > 1)
+			files = settings.folder.u8string() + ", with " + files;
 		const bool saved_video = recording->Stop();
 		TellDescription();
 		if (saved_video) {
-			Print((all.size() > 1 ? "Saved the videos and sounds, " : "Saved the video, ") + TimeText(recording->Seconds()) + ": " + files);
+			Print((all.size() > 1 ? "Saved the folder, " : "Saved the video, ") + TimeText(recording->Seconds()) + ": " + files);
 			return;
 		}
+		// This only removes it if nothing is in there.
+		std::error_code ignored;
+		if (all.size() > 1)
+			std::filesystem::remove(settings.folder, ignored);
 		const auto error = recording->Error();
 		Print("The recording stopped because " + (error.empty() ? "the camera's view was never drawn" : error) + ".");
 		if (!error.empty() && recording->Seconds() > 0)
@@ -111,7 +118,6 @@ namespace camera
 
 		std::error_code error;
 		const auto videos = plugin_folder / "videos";
-		std::filesystem::create_directories(videos, error);
 		RecordSettings settings;
 		settings.folder = videos;
 		settings.name = name;
@@ -126,6 +132,9 @@ namespace camera
 			const auto& place = player || !shown ? player_view : shown->place;
 			return Ears{ place.origin, place.angles, player };
 		};
+		// More than one file goes into a folder.
+		if (settings.Files().size() > 1)
+			settings.folder /= std::filesystem::u8path(name + (date.empty() ? "" : "_" + date));
 		for (const auto& file : settings.Files())
 			if (std::filesystem::exists(file, error)) {
 				Print("There's already a file with this name: " + file.u8string());
@@ -136,6 +145,11 @@ namespace camera
 			return;
 		if (format.ffmpeg && !std::filesystem::exists(plugin_folder / "ffmpeg.exe", error))
 			Print("There's no ffmpeg.exe in the plugin's folder, so the encoder of Windows makes the video. It can fail for big videos. ENCODER.md tells how to get ffmpeg.");
+		std::filesystem::create_directories(settings.folder, error);
+		if (!std::filesystem::is_directory(settings.folder, error)) {
+			Print("The folder for the files couldn't be made: " + settings.folder.u8string());
+			return;
+		}
 		told_description = false;
 		settings.max_height = static_cast<int>(Number(cvars.record_height, 0, 16384));
 		recording->Start(settings);
