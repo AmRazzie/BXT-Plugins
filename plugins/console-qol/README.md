@@ -11,7 +11,7 @@ Makes the console easier to read and to search:
 - [Saving the console to a file](#saving-the-console-to-a-file)
 - [Commands you typed](#commands-you-typed)
 
-Copy this folder to `bxt_plugins` next to `BunnymodXT-Plugin.dll` and run `bxt_plugins_enable 1`. It works with `sv_cheats 0`, needs a Bunnymod XT library with plugin API 3, and is only for Windows. It's made for versions 3248, 4554 and 6153 of the game.
+Copy this folder to `bxt_plugins` next to `BunnymodXT-Plugin.dll`, run `bxt_plugins_enable 1` and then `bxt_plugins_load console-qol`. It works with `sv_cheats 0`, needs a Bunnymod XT library with plugin API 3, and is only for Windows. It's made for versions 3248, 4554 and 6153 of the game.
 
 Where a command takes a text:
 
@@ -42,7 +42,7 @@ bxt_console_filter_add "Unknown command"
 | `bxt_console_only "text"` | Shows only the lines that have the text. Without a text it shows everything again. It's forgotten when the game closes. |
 | `bxt_console_filter` | `1` (default) hides lines. `0` shows everything without removing the filters, also with `bxt_console_only`. |
 
-The filters are remembered in `filters.txt` in the plugin's folder, with one filter on each line. You can edit it or give it to others. Run `bxt_plugin_load console-qol` after changing it.
+The filters are remembered in `filters.txt` in the plugin's folder, with one filter on each line. You can edit it or give it to others. Run `bxt_plugins_reload console-qol` after changing it.
 
 ## Repeated lines
 

@@ -1,0 +1,6 @@
+{
+	"version": "1.0",
+	"author": "BunnymodXT-Plugin",
+	"description": "Raw mouse input that keeps the cursor working in menus. Replaces RInput.",
+	"api": 3
+}

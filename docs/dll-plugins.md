@@ -18,9 +18,11 @@ The guide uses C++, but any language that can make a 32-bit DLL with C functions
 
    On Linux, install `g++-multilib` and `libgl-dev:i386`, and run `cmake -B build -DCMAKE_BUILD_TYPE=Release` and `cmake --build build`.
 5. Copy the plugin's folder from `build/bxt_plugins` to `bxt_plugins` next to `BunnymodXT-Plugin.dll`.
-6. Run `bxt_plugins_enable 1` in the console.
+6. Run `bxt_plugins_enable 1` in the console, and then `bxt_plugins_load <name>`.
 
-Windows doesn't let you replace a DLL that's in use, so run `bxt_plugin_unload <name>` before you copy a new one, and then `bxt_plugin_load <name>`.
+Windows doesn't let you replace a DLL that's in use, so run `bxt_plugins_reload <name>`, copy the new one, and then type `y` in the console.
+
+If the plugin doesn't load, or crashes the game, the [Debugger](../plugins/Debugger) plugin says why. Its crash reports have the calls that led to the crash.
 
 A folder can't have both `plugin.dll` and `main.lua`.
 
@@ -49,7 +51,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* p
 }
 ```
 
-- Check `version` before using newer functions. `hook_bxt` and `game_function` need version 3, and `offer` and `request` need version 5. Also write it as `api` in `plugin.json`.
+- Check `version` before using newer functions. `hook_bxt` and `game_function` need version 3, `offer` and `request` need version 5, and `measure`, `plugin_times` and `printing_plugin` need version 6. Also write it as `api` in `plugin.json`.
 - Return 0 if the plugin can't work, after telling the player why with `print`.
 - The `argv` of a command only has its arguments, and not the name of the command. `argc` is 0 without arguments.
 - Only use the API from the game's main thread.
