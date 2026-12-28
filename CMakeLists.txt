@@ -15,6 +15,11 @@ set(CMAKE_CXX_EXTENSIONS ON)
 # The plugins work without installing the Visual C++ runtime.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# Without this, Visual Studio compiles the files of a plugin one after another.
+if (MSVC)
+	add_compile_options(/MP)
+endif()
+
 add_library(sdk INTERFACE)
 target_include_directories(sdk INTERFACE sdk)
 if (MSVC)
