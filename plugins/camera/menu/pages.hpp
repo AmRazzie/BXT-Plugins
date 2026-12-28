@@ -56,6 +56,8 @@ namespace camera
 		virtual std::string Run(MenuAction action) = 0;
 	};
 	MenuPart& CameraPart();
+	// Every frame. A camera can wait until the player aims at what it should follow. Returns what to tell the player.
+	std::string UpdateAiming();
 	MenuPart& PathPart();
 	MenuPart& DemoPart();
 	MenuPart& SavesPart();

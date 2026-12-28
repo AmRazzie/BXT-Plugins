@@ -172,7 +172,8 @@ namespace camera
 		case FIRST_CAMERA: return now.cameras > guide.cameras;
 		case FOLLOWS: return now.follows;
 		case FREECAM: return stopped(now.flies);
-		case VIDEO: return stopped(now.records);
+		// Nobody needs a video only for the guide.
+		case VIDEO: return true;
 		case DEMOS: return open && tab == MenuTab::DEMOS;
 		default: return false;
 		}
@@ -190,6 +191,8 @@ namespace camera
 			guide.cameras = now.cameras;
 			if (step == FOLLOWS)
 				ShowInGuide(MenuTab::CAMERAS);
+			else if (step == VIDEO)
+				ShowInGuide(MenuTab::OPTIONS);
 			else if (step == DEMOS)
 				ShowInGuide(MenuTab::DEMOS);
 			else if (guide.opened)
@@ -209,11 +212,7 @@ namespace camera
 			guide.pointer_chosen = PointerKey() != 0;
 		}
 		// The player decides when it goes on, but then the button for that blinks.
-		if (guide.done || !TriedInGuide(step, now))
-			return;
-		guide.done = true;
-		if (step == VIDEO)
-			ShowInGuide(MenuTab::OPTIONS);
+		guide.done = guide.done || TriedInGuide(step, now);
 	}
 
 	// A small menu that is already there, so that the player sees what it's about.
@@ -245,7 +244,6 @@ namespace camera
 		case FIRST_CAMERA: return action == MenuAction::ADD;
 		case FOLLOWS: return no_camera && action == MenuAction::ADD;
 		case FREECAM: return action == MenuAction::FREECAM;
-		case VIDEO: return action == (no_camera ? MenuAction::ADD : MenuAction::RECORD);
 		default: return false;
 		}
 	}
@@ -255,7 +253,7 @@ namespace camera
 		if (guide.done || guide.step != actions.GuideStep() || shown == tab)
 			return false;
 		if (shown == MenuTab::CAMERAS)
-			return guide.step == FIRST_CAMERA || guide.step == FOLLOWS || (guide.step == VIDEO && cameras_for_guide == 0);
+			return guide.step == FIRST_CAMERA || guide.step == FOLLOWS;
 		return guide.step == DEMOS && shown == MenuTab::DEMOS;
 	}
 
@@ -371,10 +369,9 @@ namespace camera
 				: HowToPress(MenuAction::FREECAM) + " You fly a camera then, and your player stays where they are.";
 			break;
 		case VIDEO:
-			heading = "Record a video";
-			text = guide.done ? "Your video is in the folder bxt_plugins\\camera\\videos. In the options, \"Recording\" has what it shows, its sounds and its quality."
-				: guide.started ? "It records what the camera sees, without the menus. To stop: " + HowToPress(MenuAction::RECORD)
-				: no_camera ? needs_camera() : HowToPress(MenuAction::RECORD);
+			heading = "Record videos";
+			text = Quoted(ActionText(MenuAction::RECORD)) + " records what the camera sees, and the same button stops it. The videos are in the folder bxt_plugins\\camera\\videos. "
+				"In the options, \"Recording\" has what they show, their sounds and their quality.";
 			break;
 		case DEMOS:
 			heading = "Watch your demos";

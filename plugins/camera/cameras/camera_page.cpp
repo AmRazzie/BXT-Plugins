@@ -23,14 +23,24 @@ namespace camera
 		double asked_at = 0;
 		constexpr double ASK_SECONDS = 5;
 
+		// This camera follows the next thing that the player aims at for a moment.
+		int waiting_camera = 0, aimed_entity = 0;
+		double aimed_at = 0;
+
 		std::string SetFollow(int target)
 		{
+			waiting_camera = 0;
 			const auto how = follow_mode == Follow::Mode::BEHIND ? "behind" : "look";
 			if (target == 0)
 				return RunCommand(FollowCommand, { "off" });
 			if (target == 1)
 				return RunCommand(FollowCommand, { "player", how });
-			return RunCommand(FollowCommand, { "aim", how });
+			const auto placed = Selected();
+			if (!placed || FindAimed(Aim(*placed)))
+				return RunCommand(FollowCommand, { "aim", how });
+			waiting_camera = placed->id;
+			aimed_entity = 0;
+			return "Aim at a monster or another moving thing now, and the camera follows it. You can close the menu for that.";
 		}
 
 		std::string SetFollowMode(int value)
@@ -110,11 +120,16 @@ namespace camera
 
 				std::vector<std::string> targets = { "Nothing", "You" };
 				Target target;
+				const bool waits = waiting_camera == placed->id;
 				const int entity = follow.entity ? follow.entity : FindAimed(Aim(*placed));
-				if (follow.entity)
+				if (waits)
+					targets.push_back("Aim at an entity now");
+				else if (follow.entity)
 					targets.push_back("Entity " + std::to_string(entity) + ", " + ModelText(follow.model));
 				else if (entity && game->FindTarget(entity, target))
 					targets.push_back("Entity " + std::to_string(entity) + ", " + ModelText(target.model));
+				else
+					targets.push_back("What you aim at");
 				std::vector<Row> rows;
 				AddPart(rows, "View", {
 					With({ "Field of view", cvars.fov, MIN_FOV, MAX_FOV, 1 }, "How much the camera sees, in degrees. A smaller one zooms in."),
@@ -134,8 +149,8 @@ namespace camera
 					AddPart(rows, name, part);
 				};
 				AddPart(rows, "Following", {
-					With({ "Follow", nullptr, 0, 0, 1, targets, !follows ? 0 : follow.entity ? 2 : 1, SetFollow },
-						"Aim the camera at a monster or another moving thing, and you can choose that here too."),
+					With({ "Follow", nullptr, 0, 0, 1, targets, waits ? 2 : !follows ? 0 : follow.entity ? 2 : 1, SetFollow },
+						"Nothing, you, or an entity: aim at a monster or another moving thing, before or after you choose that here."),
 					With({ "Follow style", nullptr, 0, 0, 1, { "Stays and watches", "Follows behind" }, follow_mode == Follow::Mode::BEHIND, SetFollowMode },
 						"It can stay at its place and only turn, or move behind it like in a third person game.", follows ? Show::SIMPLE : Show::SEARCH),
 				});
@@ -508,6 +523,22 @@ namespace camera
 				}
 			}
 		};
+	}
+
+	std::string UpdateAiming()
+	{
+		constexpr double SECONDS = 0.3; // So that it isn't something that the player only looks past.
+		if (!waiting_camera)
+			return "";
+		const auto placed = Selected();
+		if (!placed || placed->id != waiting_camera) {
+			waiting_camera = 0;
+			return "";
+		}
+		const int entity = FindAimed(Aim(*placed));
+		if (std::exchange(aimed_entity, entity) != entity)
+			aimed_at = Now();
+		return entity && Now() - aimed_at >= SECONDS ? SetFollow(2) : "";
 	}
 
 	MenuPart& CameraPart()

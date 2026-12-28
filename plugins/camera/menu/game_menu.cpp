@@ -535,7 +535,6 @@ namespace camera
 				facts.cameras = static_cast<int>(cameras[Map()].All().size());
 				facts.follows = placed && placed->follow.mode != Follow::Mode::OFF && placed->follow.entity == 0;
 				facts.flies = freecam::Flies();
-				facts.records = recording->Active();
 				facts.demo = game->PlayingDemo();
 				return facts;
 			}
@@ -1247,6 +1246,9 @@ namespace camera
 
 	void UpdateMenu()
 	{
+		const auto followed = UpdateAiming();
+		if (!followed.empty())
+			menu.IsOpen() ? menu.Tell(followed) : Tell(followed);
 		// Nothing is left to click, or the player chose another key for it.
 		const bool shown = menu.IsOpen() || (menu.Detached() && !Enabled(cvars.hide_hud));
 		if (control::Held() && !MenuHasMouse())

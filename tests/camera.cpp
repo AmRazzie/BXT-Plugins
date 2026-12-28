@@ -1466,6 +1466,34 @@ static void TestFollow()
 	command("bxt_camera_follow", { "aim" });
 	CHECK(Printed("There's nothing where you are looking."));
 	DrawFrame();
+	// In the menu, the camera waits until there is something.
+	const auto press = [](int key) {
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 1);
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, 0);
+	};
+	const auto drawn = [](const std::string& text) {
+		fake.drawn.clear(); fake.selected.clear();
+		DrawFrame();
+		return fake.drawn.find(text) != std::string::npos;
+	};
+	Command("bxt_camera_menu");
+	drawn("");
+	press('i');
+	for (const char letter : std::string("follow style"))
+		press(letter == ' ' ? K_SPACE : letter);
+	drawn("");
+	press(K_ENTER);
+	drawn("");
+	press(K_UPARROW);
+	CHECK(drawn("Follow") && IsSelected("Follow"));
+	press(K_RIGHTARROW);
+	CHECK(drawn("Aim at an entity now"));
+	press(K_RIGHTARROW);
+	CHECK(drawn("Nothing") && !drawn("Aim at an entity now"));
+	press(K_RIGHTARROW);
+	press(K_RIGHTARROW);
+	CHECK(drawn("Aim at an entity now"));
+	Command("bxt_camera_menu");
 	const double yaw = 22 * 3.14159265 / 180;
 	for (auto* entity : { &monster, &door }) {
 		entity->origin[0] = static_cast<float>(11 + 300 * std::cos(yaw));
@@ -1474,6 +1502,10 @@ static void TestFollow()
 	monster.origin[2] = -36;
 	show();
 	DrawFrame();
+	DrawFrame();
+	CHECK(angles().find("looks at the player") != std::string::npos);
+	std::this_thread::sleep_for(std::chrono::milliseconds(350));
+	CHECK(angles().find("looks at entity 8") != std::string::npos);
 	command("bxt_camera_follow", { "aim", "behind" });
 	CHECK(Printed("The camera moves behind entity 8 (models/zombie.mdl)."));
 	DrawFrame();
@@ -5097,14 +5129,13 @@ static void TestLists()
 	draw();
 	CHECK(has("Your own view is back."));
 	next();
-	CHECK(actions.guide == 5 && has("Record a video"));
-	actions.facts.records = true;
-	draw();
-	actions.facts.records = false;
-	// The guide opens the pages that it's about, and closes the menu after that.
+	CHECK(actions.guide == 5 && has("Record videos"));
+	// The guide opens the pages that it's about, and closes the menu after that. It doesn't ask for a video.
 	actions.opens = [&] { menu.Open(); };
+	click_on("Back");
+	click_on("Next");
 	draw();
-	CHECK(menu.IsOpen() && menu.Tab() == MenuTab::OPTIONS);
+	CHECK(actions.guide == 5 && menu.IsOpen() && menu.Tab() == MenuTab::OPTIONS);
 	next();
 	CHECK(actions.guide == 6 && has("Watch your demos") && menu.Tab() == MenuTab::DEMOS);
 	next();
@@ -5347,8 +5378,11 @@ static void TestMenu()
 	fake.console.clear();
 	Command("bxt_camera_list");
 	CHECK(Printed("1. 1") && Printed("(selected), moves behind the player"));
-	// There's no monster to choose, so it goes back to the start.
+	// There's no monster to choose, so it would wait for one. After that it goes back to the start.
 	key(K_UPARROW);
+	key(K_RIGHTARROW);
+	draw();
+	CHECK(drawn("Aim at a monster") && drawn("Aim at an entity now"));
 	key(K_RIGHTARROW);
 	draw();
 	CHECK(drawn("The camera doesn't follow anything now.") && drawn("Nothing"));

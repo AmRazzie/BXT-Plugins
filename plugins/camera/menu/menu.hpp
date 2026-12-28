@@ -135,7 +135,7 @@ namespace camera
 	{
 		int cameras = 0;
 		bool follows = false; // The selected camera follows the player.
-		bool flies = false, records = false, demo = false;
+		bool flies = false, demo = false;
 	};
 
 	// What the menu does. The functions with a text return what to tell the player.
@@ -667,7 +667,7 @@ namespace camera
 		{
 			int step = -2; // In the last frame.
 			int cameras = 0; // When the step started.
-			bool started = false; // Flying or recording, which also has to stop.
+			bool started = false; // Flying, which also has to stop.
 			bool done = false;
 			bool opened = false; // The guide opened the menu, so it also closes it.
 			bool pointer_chosen = false, chooses_pointer = false;
