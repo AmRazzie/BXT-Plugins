@@ -292,6 +292,8 @@ namespace camera
 			}
 			return "";
 		case Naming::PRESET: return actions.SavePreset(typed);
+		case Naming::NEW_SAVE: return actions.SaveNew(save_choice, typed);
+		case Naming::SAVE: return actions.RenameSave(typed);
 		default: return actions.Rename(typed);
 		}
 	}

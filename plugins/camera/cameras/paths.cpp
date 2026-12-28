@@ -9,6 +9,7 @@
 #include "demo.hpp"
 #include "level_draw.hpp"
 #include "times.hpp"
+#include "usage.hpp"
 
 namespace camera
 {
@@ -67,11 +68,11 @@ namespace camera
 				if (!placed || (changes && IsLocked(placed)))
 					return nullptr;
 				if (IsBehind(*placed)) {
-					Print("This camera " + FollowText(placed->follow) + ", so it can't move along a path. bxt_camera_follow off stops that.");
+					Print("This camera " + FollowText(placed->follow) + ", so it can't move along a campath. bxt_camera_follow off stops that.");
 					return nullptr;
 				}
 				if (placed->path.points.size() < points) {
-					Print("The path of this camera needs " + std::string(points > 1 ? "at least two points" : "a point")
+					Print("The campath of this camera needs " + std::string(points > 1 ? "at least two points" : "a point")
 						+ ". Fly the camera to a place and use bxt_camera_path_add.");
 					return nullptr;
 				}
@@ -127,6 +128,7 @@ namespace camera
 			if (control::enabled) {
 				if (moved)
 					SetNumber(cvars.fov, camera.fov = path.fov);
+				if (moved) usage::Accept(cvars.fov);
 				Changed(camera);
 				return false;
 			}
@@ -203,7 +205,7 @@ namespace camera
 				return;
 			}
 			if (path.points.size() >= Path::MOST_POINTS) {
-				Print("This path already has " + std::to_string(Path::MOST_POINTS) + " points.");
+				Print("This campath already has " + std::to_string(Path::MOST_POINTS) + " points.");
 				return;
 			}
 			auto point = Here(*placed);
@@ -301,6 +303,7 @@ namespace camera
 			Changed(*placed);
 			placed->place = point.place;
 			SetNumber(cvars.fov, placed->fov = point.fov);
+			usage::Accept(cvars.fov);
 			if (DemoTime(path) < 0)
 				return;
 			path.held = false;
@@ -321,7 +324,7 @@ namespace camera
 				return;
 			}
 			path.Remove(number);
-			Print("Removed point " + std::to_string(number + 1) + "." + (path.points.empty() ? " The path has no points anymore." : ""));
+			Print("Removed point " + std::to_string(number + 1) + "." + (path.points.empty() ? " The campath has no points anymore." : ""));
 		}
 
 		void BXT_CALL ClearCommand(bxt_plugin*, int, const char* const*, void*)
@@ -330,7 +333,7 @@ namespace camera
 			if (!placed || IsLocked(placed))
 				return;
 			placed->path = {};
-			Print("The camera \"" + placed->name + "\" has no path now.");
+			Print("The camera \"" + placed->name + "\" has no campath now.");
 		}
 
 		void BXT_CALL PlayCommand(bxt_plugin*, int, const char* const*, void*)
@@ -340,7 +343,7 @@ namespace camera
 				return;
 			control::Stop();
 			Start(*placed);
-			Print(DemoTime(placed->path) >= 0 ? "The camera moves along its path with the demo." : "The camera moves along its path.");
+			Print(DemoTime(placed->path) >= 0 ? "The camera moves along its campath with the demo." : "The camera moves along its campath.");
 		}
 
 		void BXT_CALL StopCommand(bxt_plugin*, int, const char* const*, void*)
@@ -350,7 +353,7 @@ namespace camera
 				return;
 			placed->path.runs = false;
 			placed->path.off = placed->path.demo;
-			Print("The camera doesn't move along its path anymore.");
+			Print("The camera doesn't move along its campath anymore.");
 		}
 
 		void BXT_CALL ListCommand(bxt_plugin*, int, const char* const*, void*)
@@ -359,7 +362,7 @@ namespace camera
 			if (!placed)
 				return;
 			const auto& path = placed->path;
-			std::string text = "The path of the camera \"" + placed->name + "\":";
+			std::string text = "The campath of the camera \"" + placed->name + "\":";
 			for (size_t i = 0; i < path.points.size(); ++i) {
 				const auto& origin = path.points[i].place.origin;
 				text += "\n" + std::to_string(i + 1) + ". " + PointText(path, i) + ", at " + NumberText(std::round(origin.x)) + " "

@@ -147,12 +147,11 @@ namespace camera
 		Path path = {};
 
 		Belongs belongs = {};
-		// For the ones of demos and folders: their map, where they are on that map while they aren't used or are on another
-		// one, and which one they are in the file.
+		// For the ones of demos and folders: their map, and where they are on that map while they aren't used or are on another
+		// one.
 		std::string map;
 		Place own = {};
 		bool away = false; // On another map than its own.
-		std::optional<CameraKey> saved_as = {};
 
 		// Whether it's used on all maps of a demo.
 		bool Travels() const;

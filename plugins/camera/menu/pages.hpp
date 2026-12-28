@@ -28,8 +28,13 @@ namespace camera
 		std::function<std::string(float)> set_number = {};
 		bool plays = false; // The demo that plays now.
 		std::string part = {}; // Of its page, see Setting.
+		std::string group = {}; // The same.
 		std::string path = {}; // Of a demo, see Setting.
+		Show show = Show::SIMPLE;
+		bool info = false; // Only to read.
 	};
+	// The same row with its explanation.
+	Row With(Row row, const std::string& help, Show show = Show::SIMPLE);
 
 	// Returns what the command prints.
 	std::string RunCommand(bxt_command_fn command, std::vector<const char*> args = {});
@@ -51,8 +56,23 @@ namespace camera
 		virtual std::string Run(MenuAction action) = 0;
 	};
 	MenuPart& CameraPart();
+	// Every frame. A camera can wait until the player aims at what it should follow. Returns what to tell the player.
+	std::string UpdateAiming();
 	MenuPart& PathPart();
 	MenuPart& DemoPart();
+	MenuPart& SavesPart();
+	// The rows of the tree with the saves, and the selected one or -1.
+	std::vector<std::string> SaveNames();
+	int SelectedSaveName();
+	void ClickSave(int name);
+	void MoveSave(int direction);
+	std::string NameOfSave();
+	std::vector<std::string> SaveChoices();
+	std::string SaveNew(int choice, const std::string& name);
+	std::string DefaultSaveName(int choice);
+	std::string RenameSelectedSave(const std::string& name);
+	// For what needs two clicks. Returns true for the second one.
+	bool Sure(const std::string& what);
 	// The same as in MenuActions.
 	std::vector<DemoFile> AllDemos();
 	void ReadDemos();

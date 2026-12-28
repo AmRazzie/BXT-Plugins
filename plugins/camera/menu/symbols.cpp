@@ -88,6 +88,17 @@ namespace camera
 			if (symbol == Symbol::PLUS)
 				canvas.Fill({ x + (width - BAR) / 2, y, BAR, height }, color);
 			break;
+		case Symbol::LOCKED:
+		case Symbol::UNLOCKED: {
+			// The body, and a handle that is open at one side.
+			const int body = height, thick = std::max(height / 6, 2), top = height * 9 / 20, left = area.x + (area.width - body) / 2;
+			const int inner = left + body / 6, right = left + body - body / 6 - thick;
+			canvas.Fill({ left, y + top, body, height - top }, color);
+			canvas.Fill({ inner, y, right + thick - inner, thick }, color);
+			canvas.Fill({ inner, y + thick, thick, symbol == Symbol::LOCKED ? top - thick : thick }, color);
+			canvas.Fill({ right, y + thick, thick, top - thick }, color);
+			break;
+		}
 		case Symbol::PIN: {
 			// Its head, a thinner part, a wide edge, and the needle.
 			const int middle = area.x + area.width / 2, part = std::max(height / 6, 1);

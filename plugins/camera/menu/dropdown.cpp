@@ -2,6 +2,7 @@
 
 #include "actions.hpp"
 #include "style.hpp"
+#include "usage.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -72,7 +73,7 @@ namespace camera
 
 	void Menu::DropForList()
 	{
-		OpenDrop("All cameras", Choices({ MenuAction::ADD, MenuAction::PLACE, MenuAction::NEXT, MenuAction::SAVE_ALL, MenuAction::LOAD_ALL }, false));
+		OpenDrop("All cameras", Choices({ MenuAction::ADD, MenuAction::PLACE, MenuAction::PREVIOUS, MenuAction::NEXT, MenuAction::SAVE_NEW, MenuAction::LOAD_SAVE }, false));
 	}
 
 	void Menu::DropForDemo(bool pinned)
@@ -85,6 +86,28 @@ namespace camera
 			some.insert(some.end(), { MenuAction::RENAME_DEMO, MenuAction::DELETE_DEMO });
 		const auto start = demo->name.find_first_not_of(' ');
 		OpenDrop(start == std::string::npos ? "" : demo->name.substr(start), Choices(some, pinned));
+	}
+
+	void Menu::DropForNewSave()
+	{
+		const auto names = actions.SaveChoices();
+		std::vector<Choice> choices;
+		for (size_t i = 0; i < names.size(); ++i) {
+			Choice choice;
+			choice.text = names[i];
+			choice.run = [this, i] {
+				save_choice = static_cast<int>(i);
+				StartNaming(Naming::NEW_SAVE, actions.DefaultSaveName(static_cast<int>(i)));
+				return std::string();
+			};
+			choices.push_back(std::move(choice));
+		}
+		if (choices.size() == 1) {
+			choices.front().run();
+			return;
+		}
+		OpenDrop("What is it for?", std::move(choices));
+		drop.numbers = true;
 	}
 
 	void Menu::DropForSpeed()
@@ -109,6 +132,8 @@ namespace camera
 		if (!Active() || Typing() || ordering || dragged >= 0 || moving || moving_buttons || seeking || scrolled || resized.edges)
 			return false;
 		const bool closed = !std::exchange(drop, {}).choices.empty();
+		if (guide_area.Has(mouse_x, mouse_y))
+			return false;
 		const auto piece = PointedPiece();
 		// The player's own menus have more than that for their buttons.
 		if (!piece || piece->what != Piece::OWN)
@@ -128,7 +153,7 @@ namespace camera
 			const auto found = std::find_if(detached_buttons.begin(), detached_buttons.end(), [&](const Button& button) {
 				return button.own == piece.own && button.area.Has(mouse_x, mouse_y);
 			});
-			DropForOwn(piece.own, found == detached_buttons.end() ? MenuAction::NONE : found->action);
+			DropForOwn(piece.own, found == detached_buttons.end() || found->action == MenuAction::ADD_TO_OWN ? MenuAction::NONE : found->action);
 			return true;
 		}
 		const auto& list = demo_list;
@@ -156,6 +181,19 @@ namespace camera
 				ShowPage(MenuPage::MAIN);
 			SelectCamera(row);
 			DropForCamera();
+			return true;
+		}
+		if (tab == MenuTab::SAVES && name_list.area.Has(mouse_x, mouse_y)) {
+			const int row = name_list.first + (static_cast<int>(mouse_y) - name_list.area.y) / row_height;
+			const auto names = Names();
+			std::vector<MenuAction> some = { MenuAction::SAVE_NEW, MenuAction::SAVES_FOLDER };
+			std::string title = "Saves";
+			if (row < static_cast<int>(names.size()) && names[row].find_first_of("+-") != names[row].find_first_not_of(' ')) {
+				ClickName(row);
+				title = actions.NameOfSave();
+				some = { MenuAction::LOAD_SAVE, MenuAction::SAVE_OVER, MenuAction::RENAME_SAVE, MenuAction::DELETE_SAVE };
+			}
+			OpenDrop(title, Choices(some, false));
 			return true;
 		}
 		const auto row = std::find_if(rows.begin(), rows.end(), [&](const Row& row) { return row.area.Has(mouse_x, mouse_y); });
@@ -195,15 +233,23 @@ namespace camera
 				clicked = static_cast<int>(i);
 		if (clicked < 0) {
 			// Its top doesn't do anything.
-			if (!drop_area.Has(mouse_x, mouse_y))
+			if (!drop_area.Has(mouse_x, mouse_y)) {
 				drop = {};
+				opened_for_naming = false;
+			}
 			return;
 		}
+		Choose(clicked);
+	}
+
+	void Menu::Choose(int clicked)
+	{
 		if (!drop.choices[clicked].enabled)
 			return;
 		// This can open another one.
 		auto old = std::exchange(drop, {});
 		actions.Asked();
+		usage::Button(old.choices[clicked].action, "right click list");
 		const auto text = old.choices[clicked].run();
 		if (!text.empty() && open)
 			message = text;
@@ -232,12 +278,19 @@ namespace camera
 		int column = canvas.TextWidth("Click again");
 		std::vector<std::string> keys;
 		for (const auto& choice : drop.choices) {
-			keys.push_back(choice.action == MenuAction::NONE || ActionName(choice.action).empty() ? "" : ButtonKey(choice.action));
+			if (drop.numbers)
+				keys.push_back(std::to_string(keys.size() + 1));
+			else
+				keys.push_back(choice.action == MenuAction::NONE || ActionName(choice.action).empty() ? "" : ButtonKey(choice.action));
 			column = std::max(column, canvas.TextWidth(choice.text) + (keys.back().empty() ? 0 : 2 * GAP + canvas.TextWidth(keys.back())));
 		}
 		column = std::max(column + 2 * GAP, std::min(canvas.TextWidth(drop.title), canvas.TextWidth("The name of a longer demo")) / columns + 2 * GAP);
 		column = std::min(column, (canvas.width - 2 * GAP) / columns);
 		const int width = columns * column, height = (lines + 1) * row_height + 4;
+		if (drop.numbers && !panel.Has(mouse_x, mouse_y) && drop_places.empty()) {
+			drop.x = panel.x + (panel.width - width) / 2.0f;
+			drop.y = panel.y + (panel.height - height) / 2.0f;
+		}
 		drop_area = { Clamp(static_cast<int>(drop.x), 0, std::max(canvas.width - width, 0)), Clamp(static_cast<int>(drop.y), 0, std::max(canvas.height - height, 0)), width, height };
 		const auto& area = drop_area;
 		canvas.Fill({ area.x - 1, area.y - 1, area.width + 2, area.height + 2 }, ACCENT);

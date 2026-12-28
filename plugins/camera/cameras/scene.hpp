@@ -10,12 +10,12 @@
 #include "level_draw.hpp"
 #include "plugin.hpp"
 #include "saved.hpp"
+#include "setups.hpp"
 
 namespace camera
 {
 	// For each map, so the cameras are still there after loading a save or coming back to the map.
 	extern std::map<std::string, CameraList> cameras;
-	extern std::unique_ptr<SavedCameras> saved;
 	// The selected camera of this map, or nullptr.
 	PlacedCamera* Selected();
 	// The same, but it tells the player if there's none.
@@ -25,17 +25,11 @@ namespace camera
 
 	// The demo that plays now, or an empty text.
 	std::string CurrentDemo();
-	std::string BelongsText(const Belongs& belongs); // Such as "the demo runs/run_1".
-	// What this means for the demo that plays now. Without one, everything belongs to the map.
-	Belongs BelongsNow(Belongs::To to);
-	// Gives the lists the cameras of the demo and its folders, and takes the ones of others away. Called in every frame.
-	void UpdateBelongs();
-	// After a demo got another name. Returns false if the file with the cameras couldn't be written.
-	bool MoveBelongs(const std::string& old_demo, const std::string& new_demo);
+	Belongs UsedBelongs(); // For new cameras.
+	// After a demo got another name. Returns false if its saves couldn't be changed.
+	bool MoveSaves(const std::string& old_demo, const std::string& new_demo);
 	// These aren't in a list now, because their demo doesn't play or is on another map.
 	extern std::vector<PlacedCamera> unused_cameras;
-	// The player removed these, but they are still in the file.
-	extern std::vector<CameraKey> removed_cameras;
 	PlacedCamera FromFile(const SavedCamera& camera);
 	// In the list of this map, from 0. The view shows its name if the player did this.
 	void SelectCamera(int number, bool show_name = true);
@@ -48,7 +42,8 @@ namespace camera
 	// What the file doesn't have stays as it is.
 	void ApplySettings(const SavedCamera& from, PlacedCamera& camera);
 
-	// A kind of camera to add. Some are always there, and the others are in a file.
+	// A preset for new cameras, which has nothing to do with the presets of pinned menus. Some are always there, and the
+	// others are in a file.
 	struct Kind
 	{
 		std::string name, text; // The text tells what it does.
@@ -59,6 +54,7 @@ namespace camera
 	std::vector<Kind> Kinds();
 	std::vector<Command> KindCommands();
 	void BXT_CALL AddKindCommand(bxt_plugin*, int argc, const char* const* argv, void*);
+	void BXT_CALL PlaceLastCommand(bxt_plugin*, int, const char* const*, void*); // The preset that was chosen last.
 	void BXT_CALL SaveKindCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL RemoveKindCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 
@@ -271,20 +267,22 @@ namespace camera
 	void BXT_CALL PlaceCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL AddCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL NextCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL PreviousCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL SelectCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL RenameCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	void BXT_CALL RemoveCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL LockCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL UndoCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL RedoCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL ZoomInCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL ZoomOutCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL ControlCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL OrbitCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL FollowCommand(bxt_plugin*, int argc, const char* const* argv, void*);
-	void BXT_CALL BelongsCommand(bxt_plugin*, int argc, const char* const* argv, void*);
-	void BXT_CALL SaveAllCommand(bxt_plugin*, int, const char* const*, void*);
-	void BXT_CALL LoadAllCommand(bxt_plugin*, int, const char* const*, void*);
 
 	std::vector<Command> CameraCommands();
+	std::vector<Command> SaveCommands();
+	std::vector<Command> UndoCommands();
 	std::vector<Function> ViewFunctions();
 }

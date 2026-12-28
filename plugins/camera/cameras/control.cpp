@@ -9,6 +9,7 @@
 #include "game_menu.hpp"
 #include "hud.hpp"
 #include "mouse.hpp"
+#include "usage.hpp"
 
 namespace camera
 {
@@ -297,9 +298,10 @@ namespace camera
 				placed->orbit.on = true;
 			} else if (!enabled && placed->path.moves) {
 				if (game->PlayingDemo() && !demo::Paused())
-					return "This camera moves along its path. Pause the demo to turn it.";
+					return "This camera moves along its campath. Pause the demo to turn it.";
 				// The field of view was the one of the path.
 				SetNumber(cvars.fov, placed->fov = placed->path.fov);
+				usage::Accept(cvars.fov);
 			}
 			turned_camera = placed->id;
 			return "";

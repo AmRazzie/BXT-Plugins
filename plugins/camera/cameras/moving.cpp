@@ -2,6 +2,8 @@
 
 #include "scene.hpp"
 
+#include "usage.hpp"
+
 #include <cmath>
 #include <utility>
 
@@ -82,6 +84,7 @@ namespace camera
 					return;
 				value = static_cast<float>(angle);
 				SetNumber(cvar, value);
+				usage::Accept(cvar);
 			};
 			keep(camera.settings.side, std::remainder(camera.orbit.yaw - follower.TargetYaw(), 360.0), cvars.follow_side);
 			keep(camera.settings.tilt, camera.orbit.tilt, cvars.follow_tilt);

@@ -8,6 +8,9 @@
 #include "keys.hpp"
 #include "record.hpp"
 #include "scene.hpp"
+#include "undo.hpp"
+#include "typing.hpp"
+#include "usage.hpp"
 
 #ifndef _WIN32
 #include <dlfcn.h>
@@ -78,6 +81,7 @@ namespace camera
 			// When the game closes, the plugin is unloaded only after Windows has stopped all other threads, which is too late
 			// for finishing a video.
 			StopRecording();
+			FinishSetup();
 			next_HUD_Shutdown();
 		}
 
@@ -86,7 +90,7 @@ namespace camera
 			view->ForgetEntities();
 			shown.reset();
 			follower.Reset();
-			UpdateBelongs();
+			UpdateSetup();
 			for (auto& map : cameras)
 				map.second.RestartAll();
 			visible.clear();
@@ -179,22 +183,26 @@ namespace camera
 				+ ", ground: " + std::to_string(player_ground.value) + " of " + std::to_string(player_ground.least) + " to "
 				+ std::to_string(player_ground.most) + ", feet: " + NumberText(player_feet)
 				+ "\n" + CrosshairStatus() + "\nSwitching: " + auto_switch::Status() + "\nLast switches: " + auto_switch::LastSwitches()
+				+ "\nSave: " + (UsedSave().empty() ? "none" : UsedSave()) + (SetupChanged() ? " with changes" : "") + ", for " + PlaceText(UsedPlace())
 				+ "\nLast click: " + menu_keys::LastClick());
 		}
 
 		std::vector<Command> Commands()
 		{
 			std::vector<Command> all = {
+				{ "bxt_camera_help", HelpCommand },
+				{ "bxt_camera_guide", GuideCommand },
 				{ "bxt_camera_menu", MenuCommand },
 				{ "bxt_camera_path_menu", PathMenuCommand },
 				{ "bxt_camera_demo_menu", DemoMenuCommand },
+				{ "bxt_camera_saves_menu", SavesMenuCommand },
 				{ "bxt_camera_options_menu", OptionsMenuCommand },
 				{ "bxt_camera_last_menu", LastMenuCommand },
 				{ "bxt_camera_hud", HudCommand },
 				{ "bxt_camera_record", RecordCommand },
 				{ "bxt_camera_status", StatusCommand },
 			};
-			for (const auto& part : { CameraCommands(), KindCommands(), path::Commands(), demo::Commands() })
+			for (const auto& part : { CameraCommands(), SaveCommands(), KindCommands(), UndoCommands(), path::Commands(), demo::Commands() })
 				all.insert(all.end(), part.begin(), part.end());
 			return all;
 		}
@@ -203,6 +211,7 @@ namespace camera
 		{
 			const auto cvar = [](bxt_cvar*& out, const char* name, const char* value) {
 				out = api->cvar(plugin, name, value);
+				usage::AddVariable(out, name, value);
 				return out != nullptr;
 			};
 			return cvar(cvars.show, "bxt_camera", "1")
@@ -266,19 +275,22 @@ namespace camera
 				&& cvar(cvars.default_keep_angle, "bxt_camera_default_keep_angle", "0")
 				&& cvar(cvars.menu_speed, "bxt_camera_menu_speed", "1")
 				&& cvar(cvars.menu_keys, "bxt_camera_menu_keys", "")
+				&& cvar(cvars.menu_simple, "bxt_camera_menu_simple", "1")
 				&& cvar(cvars.game_keys, "bxt_camera_game_keys", "0")
 				&& cvar(cvars.menu_position, "bxt_camera_menu_position", "")
 				&& cvar(cvars.menu_transparency, "bxt_camera_menu_transparency", "10")
-				&& cvar(cvars.buttons_position, "bxt_camera_buttons_position", "")
+				&& cvar(cvars.buttons_position, "bxt_camera_buttons_position", "1 0")
 				&& cvar(cvars.buttons_transparency, "bxt_camera_buttons_transparency", "40")
-				&& cvar(cvars.buttons_layout, "bxt_camera_buttons_layout", "0")
-				&& cvar(cvars.buttons_columns, "bxt_camera_buttons_columns", "4")
+				&& cvar(cvars.buttons_layout, "bxt_camera_buttons_layout", "1")
+				&& cvar(cvars.buttons_columns, "bxt_camera_buttons_columns", "1")
 				&& cvar(cvars.buttons_order, "bxt_camera_buttons_order", "")
-				&& cvar(cvars.controls_position, "bxt_camera_controls_position", "")
-				&& cvar(cvars.controls_columns, "bxt_camera_controls_columns", "4")
+				&& cvar(cvars.controls_position, "bxt_camera_controls_position", BESIDE)
+				&& cvar(cvars.controls_columns, "bxt_camera_controls_columns", "1")
 				&& cvar(cvars.demos_position, "bxt_camera_demos_position", "")
 				&& cvar(cvars.menu_sizes, "bxt_camera_menu_sizes", "")
+				&& cvar(cvars.last_preset, "bxt_camera_last_preset", "Free camera")
 				&& cvar(cvars.own_menus, "bxt_camera_own_menus", "")
+				&& cvar(cvars.guide_step, "bxt_camera_guide_step", "0")
 				&& cvar(cvars.record_fps, "bxt_camera_record_fps", "60")
 				&& cvar(cvars.record_bitrate, "bxt_camera_record_bitrate", "20")
 				&& cvar(cvars.record_sound, "bxt_camera_record_sound", "1")
@@ -341,7 +353,8 @@ namespace camera
 			// For when the plugin is loaded in the middle of the game.
 			HookClient();
 			HookSetCrosshair();
-			UpdateBelongs();
+			UpdateSetup();
+			WatchChanges();
 			UpdateMenu();
 			demo::UpdateRecording();
 			if (Enabled(cvars.record_sound)) {
@@ -349,6 +362,7 @@ namespace camera
 				HookEventSounds();
 			}
 			UpdateRecording();
+			usage::Frame();
 		}
 
 		// Before the entities of the new map start their sounds.
@@ -363,6 +377,9 @@ namespace camera
 		void BXT_CALL Unload(bxt_plugin*, const char*, void*)
 		{
 			StopRecording();
+			FinishSetup();
+			StopTyping();
+			usage::Unload();
 			control::Reset();
 			ShowCrosshair();
 			ForgetView();
@@ -415,15 +432,14 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	view = std::make_unique<Camera>(*game);
 	mixer = std::make_unique<Mixer>(*game);
 	plugin_folder = Folder();
-	saved = std::make_unique<SavedCameras>(plugin_folder / "cameras.txt");
+	OpenSaves();
 	OpenKinds();
 	OpenPresets();
 
 	if (!MakeCvars())
 		return 0;
-	for (const auto& command : Commands())
-		if (!api->command(plugin, command.name, command.function, nullptr))
-			return 0;
+	if (!usage::AddCommands(Commands()))
+		return 0;
 
 	for (const auto& function : Functions())
 		if (!api->hook_bxt(plugin, function.name, function.detour, function.next)) {
@@ -436,5 +452,6 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	api->on(plugin, BXT_EVENT_MAP, MapLoaded, nullptr);
 	api->on(plugin, BXT_EVENT_FRAME, Frame, nullptr);
 	api->on(plugin, BXT_EVENT_UNLOAD, Unload, nullptr);
+	StartMenuTyping();
 	return 1;
 }

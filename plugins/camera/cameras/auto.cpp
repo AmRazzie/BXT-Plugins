@@ -299,7 +299,7 @@ namespace camera
 			case When::SEEN:
 				return text + name + (now.seen ? "saw you, " + after(now.since_seen, settings.auto_seconds)
 					: "waits until it sees you");
-			case When::PATH: return text + name + "switches at the end of its path";
+			case When::PATH: return text + name + "switches at the end of its campath";
 			case When::VIEW:
 				return text + name + (now.lost > 0 ? "doesn't see you, " + after(now.lost, settings.auto_lost) : "sees you");
 			}

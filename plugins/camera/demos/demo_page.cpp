@@ -13,25 +13,13 @@
 #include "scene.hpp"
 #include "saved.hpp"
 #include "times.hpp"
+#include "usage.hpp"
 
 namespace camera
 {
 	namespace
 	{
 		bool just_asked = false;
-
-		// A click shouldn't end the game or another demo by accident, so it needs two.
-		bool Sure(const std::string& what)
-		{
-			static std::string asked;
-			static double asked_at = -100;
-			constexpr double ASK_SECONDS = 5;
-			const bool sure = asked == what && Now() - asked_at <= ASK_SECONDS;
-			just_asked = !sure;
-			asked = sure ? "" : what;
-			asked_at = Now();
-			return sure;
-		}
 
 		std::string AskToPlay(const std::string& what)
 		{
@@ -42,6 +30,7 @@ namespace camera
 		{
 			if (!Sure(name))
 				return AskToPlay("\"" + name + "\"");
+			usage::Other("Playing a demo from the list");
 			demo::Play(name);
 			return "Starting the demo \"" + name + "\".";
 		}
@@ -57,6 +46,7 @@ namespace camera
 			const auto count = std::to_string(demos.size()) + (demos.size() == 1 ? " demo" : " demos");
 			if (!Sure("folder " + folder + "\n" + first))
 				return AskToPlay(first.empty() ? "the " + count + " in \"" + folder + "\"" : count + " from \"" + first + "\" on");
+			usage::Other("Playing a folder from the list");
 			demo::PlayAll(demos, folder);
 			return "Playing " + count + ".";
 		}
@@ -67,10 +57,10 @@ namespace camera
 			const std::vector<std::string> values = { "Name, A to Z", "Name, Z to A", "First map, A to Z", "First map, Z to A",
 				"Longest first", "Shortest first", "Newest first", "Oldest first" };
 			const auto order = ReadOrder(camera::Text(cvars.demo_sort));
-			return { "Sort demos", nullptr, 0, 0, 1, values, order.column * 2 + order.reversed, [](int value) {
+			return With({ "Sort demos", nullptr, 0, 0, 1, values, order.column * 2 + order.reversed, [](int value) {
 				api->cvar_set(plugin, cvars.demo_sort, OrderText({ static_cast<DemoOrder::Column>(value / 2), value % 2 == 1 }).c_str());
 				return std::string();
-			} };
+			} }, "The order of the demos in each folder. A click on a heading of the list changes it too.");
 		}
 
 		std::vector<DemoFile> demos;
@@ -154,17 +144,27 @@ namespace camera
 
 			std::vector<Row> Options() override
 			{
-				auto recorded = Switch("Recorded demos have", cvars.demo_everything, "What's near you", "The whole level");
+				auto recorded = Switch("Demo recording range", cvars.demo_everything, "Near you", "Whole map");
 				recorded.help = "\"The whole level\" also records what is outside your PVS, the parts of the level that the game doesn't send you because you can't see "
 					"them from where you are. Then a camera can be anywhere in the demo. The files get bigger.";
+				const std::vector<std::string> places = { "map", "demo", "folder" };
+				const auto place = std::find(places.begin(), places.end(), LowerText(cvars.default_belongs)) - places.begin();
+				Row cameras{ "New cameras are for", nullptr, 0, 0, 1, { "The map", "The demo", "Its folder" }, static_cast<int>(place) % 3, [places](int value) {
+					api->cvar_set(plugin, cvars.default_belongs, places[value].c_str());
+					return std::string();
+				} };
+				cameras.show = Show::ALL;
+				cameras.help = "Until there is a save for a demo or its folder, new cameras are for this. You can always choose when you save them.";
 				Row speed{ "How fast demos play", cvars.demo_speed, demo::LEAST_SPEED, demo::MOST_SPEED, 0.05f };
 				speed.help = "1 is normal. Sounds keep their normal speed. Videos that you record have the speed that you see.";
 				return {
 					SortRow(),
-					Switch("Sounds in new levels", cvars.demo_reset_sounds, "Continue", "Start again"),
+					With(Switch("Restart sounds on new level", cvars.demo_reset_sounds, "No", "Yes"),
+						"Sounds from the level before can get stuck when a demo goes on in a new level. Start again stops them.", Show::ALL),
 					recorded,
-					{ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 },
+					With({ "Back, forward seconds", cvars.demo_seconds, 1, 60, 1 }, "How far the buttons for back and forward go in a demo."),
 					speed,
+					cameras,
 				};
 			}
 
@@ -241,6 +241,19 @@ namespace camera
 		};
 	}
 
+	// A click shouldn't end the game or another demo by accident.
+	bool Sure(const std::string& what)
+	{
+		static std::string asked;
+		static double asked_at = -100;
+		constexpr double ASK_SECONDS = 5;
+		const bool sure = asked == what && Now() - asked_at <= ASK_SECONDS;
+		just_asked = !sure;
+		asked = sure ? "" : what;
+		asked_at = Now();
+		return sure;
+	}
+
 	std::vector<DemoFile> AllDemos()
 	{
 		return demos;
@@ -266,9 +279,10 @@ namespace camera
 			wrong = RenameDemoFile(demo::GameFolder(), path, name);
 		if (!wrong.empty())
 			return wrong;
+		usage::Other("Renaming a demo");
 		ReadDemos();
-		Print("Renamed the demo \"" + path + "\" to \"" + folder + name + "\"." + (MoveBelongs(path, folder + name) ? ""
-			: " Its cameras in the file still belong to the old name, because the file couldn't be written."));
+		Print("Renamed the demo \"" + path + "\" to \"" + folder + name + "\"." + (MoveSaves(path, folder + name) ? ""
+			: " Its saved cameras still have the old name, because their files couldn't be changed."));
 		return "";
 	}
 
@@ -279,6 +293,7 @@ namespace camera
 			return wrong;
 		if (!Sure("delete " + path))
 			return "Click again to delete \"" + path + "\".";
+		usage::Other("Deleting a demo");
 		wrong = DeleteDemoFile(demo::GameFolder(), path);
 		ReadDemos();
 		return wrong.empty() ? "Deleted \"" + path + "\"." : wrong;

@@ -13,11 +13,16 @@ namespace camera
 	int MenuUses(); // How many times the player used the menu, also only with the mouse.
 	void CloseMenu();
 	void OpenPresets();
+	// Typed text in the menu follows the player's keyboard layout.
+	void StartMenuTyping();
 	void BXT_CALL MenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL PathMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL DemoMenuCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL SavesMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL OptionsMenuCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL LastMenuCommand(bxt_plugin*, int, const char* const*, void*); // Like it was when it was closed.
+	void BXT_CALL GuideCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL HelpCommand(bxt_plugin*, int, const char* const*, void*);
 	// The mouse is for the menu, or for the detached buttons.
 	bool MenuHasMouse();
 	// The player chose a key for the pointer, so the game goes on normally while the menu is open and they don't hold it.

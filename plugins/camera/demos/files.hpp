@@ -12,6 +12,10 @@ namespace camera
 	std::string OpenFolder(const std::filesystem::path& folder);
 	// Whether the player uses the game now, and not another window.
 	bool GameInFront();
-	// To the recycle bin of Windows.
+	// With the folders of the demo.
+	std::filesystem::path DemoFileName(const std::string& demo);
+	// To the recycle bin of Windows. Returns false if that's not possible.
+	bool ToRecycleBin(const std::filesystem::path& file);
+	// The same for a demo.
 	std::string DeleteDemoFile(const std::filesystem::path& folder, const std::string& demo);
 }

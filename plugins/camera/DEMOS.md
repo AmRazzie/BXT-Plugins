@@ -1,6 +1,6 @@
 # Demos
 
-This page is about playing and recording demos with the [camera plugin](README.md). You don't need a camera for this. If you placed [some](CAMERAS.md), they work while a demo plays, and you can place, control and record them. A camera can also [belong to a demo or a folder](CAMERAS.md#cameras-for-demos-and-folders), and then appears when you play it.
+This page is about playing and recording demos with the [camera plugin](README.md). You don't need a camera for this. If you placed [some](CAMERAS.md), they work while a demo plays, and you can place, control and record them. A camera can also [belong to a demo or a folder](CAMERAS.md#saves), and then appears when you play it.
 
 - [The tab for demos](#the-tab-for-demos)
 - [Commands](#commands)
@@ -72,8 +72,8 @@ The timeline is for the demo that plays. Click it or drag its handle to go to an
 | `bxt_camera_demo_seconds` | `5` | How many seconds the buttons and the commands without a number go back and forward. |
 | `bxt_camera_demo_speed` | `1` | How fast demos play, from `0.1` to `8`. `0.5` is half as fast, and `2` is twice as fast. |
 | `bxt_camera_demo_sort` | `date` | The order of the list: `name`, `map`, `length` or `date`. With a `-` in front, such as `-name`, it's the other way around. |
-| `bxt_camera_demo_reset_sounds` | `1` | `1` stops all sounds when a demo loads a level, so that the ones from the level before don't go on. `0` leaves them like in the game. It's **Sounds in new levels** in the options. |
-| `bxt_camera_demo_everything` | `0` | `1` puts everything in the level into the demos you record, not only what is near you. It's **Recorded demos have** in the options. |
+| `bxt_camera_demo_reset_sounds` | `1` | `1` stops all sounds when a demo loads a level, so that the ones from the level before don't go on. `0` leaves them like in the game. It's **Restart sounds on new level** in the options. |
+| `bxt_camera_demo_everything` | `0` | `1` puts everything in the level into the demos you record, not only what is near you. It's **Demo recording range** in the options. |
 
 ## Playing demos
 
@@ -108,7 +108,7 @@ Select a folder in the menu and click **Play folder** two times, or use `bxt_cam
 
 Right click a demo in the menu and choose **Rename** or **Delete**. Deleting needs a second click, and moves the demo to the recycle bin of Windows, where you can get it back.
 
-- [Cameras that belong to the demo](CAMERAS.md#cameras-for-demos-and-folders) stay with it when you rename it here.
+- The [saves](CAMERAS.md#saves) for the demo stay with it when you rename it here.
 - A demo that plays now, or one in a folder that plays, can't be renamed or deleted.
 
 ## Recording demos

@@ -87,40 +87,60 @@ namespace camera
 			}
 			stream << std::defaultfloat << std::setprecision(6);
 		}
+	}
 
-		bool Parse(const std::string& line, SavedCamera& camera)
-		{
-			std::istringstream stream(line);
-			// Some languages have a comma in numbers.
-			stream.imbue(std::locale::classic());
-			stream >> std::quoted(camera.map) >> std::quoted(camera.name);
-			for (auto& value : camera.values)
-				stream >> value;
-			if (stream.fail() || !std::all_of(std::begin(camera.values), std::end(camera.values), [](double value) {
-				return std::abs(value) <= 100000;
-			}))
-				return false;
+	bool ParseCamera(const std::string& line, SavedCamera& camera)
+	{
+		std::istringstream stream(line);
+		// Some languages have a comma in numbers.
+		stream.imbue(std::locale::classic());
+		stream >> std::quoted(camera.map) >> std::quoted(camera.name);
+		for (auto& value : camera.values)
+			stream >> value;
+		if (stream.fail() || !std::all_of(std::begin(camera.values), std::end(camera.values), [](double value) {
+			return std::abs(value) <= 100000;
+		}))
+			return false;
 
-			for (std::string name; stream >> name;) {
-				if (name == "follow") {
-					ParseFollow(stream, camera);
-					continue;
-				}
-				if (name == "path") {
-					ParsePath(stream, camera);
-					continue;
-				}
-				if (name == "demo" || name == "folder") {
-					camera.belongs.to = name == "demo" ? Belongs::To::DEMO : Belongs::To::FOLDER;
-					stream >> std::quoted(camera.belongs.owner);
-					continue;
-				}
-				double value;
-				if (stream >> value)
-					camera.settings[name] = value;
+		for (std::string name; stream >> name;) {
+			if (name == "follow") {
+				ParseFollow(stream, camera);
+				continue;
 			}
-			return true;
+			if (name == "path") {
+				ParsePath(stream, camera);
+				continue;
+			}
+			if (name == "demo" || name == "folder") {
+				camera.belongs.to = name == "demo" ? Belongs::To::DEMO : Belongs::To::FOLDER;
+				stream >> std::quoted(camera.belongs.owner);
+				continue;
+			}
+			double value;
+			if (stream >> value)
+				camera.settings[name] = value;
 		}
+		return true;
+	}
+
+	std::string CameraLine(const SavedCamera& camera)
+	{
+		std::ostringstream text;
+		text.imbue(std::locale::classic());
+		text << std::quoted(camera.map) << ' ' << std::quoted(camera.name) << std::fixed << std::setprecision(2);
+		for (const auto value : camera.values)
+			text << ' ' << value;
+		text << std::defaultfloat << std::setprecision(6);
+		for (const auto& setting : camera.settings)
+			text << ' ' << setting.first << ' ' << setting.second;
+		if (camera.follow)
+			WriteFollow(text, *camera.follow);
+		if (camera.belongs.to != Belongs::To::MAP)
+			text << (camera.belongs.to == Belongs::To::DEMO ? " demo " : " folder ") << std::quoted(camera.belongs.owner);
+		// Older versions don't read what comes after this.
+		if (camera.path)
+			WritePath(text, *camera.path);
+		return text.str();
 	}
 
 	bool SameName(const std::string& a, const std::string& b)
@@ -156,7 +176,7 @@ namespace camera
 		std::vector<SavedCamera> cameras;
 		for (const auto& line : Lines()) {
 			SavedCamera camera;
-			if (Parse(line, camera))
+			if (ParseCamera(line, camera))
 				cameras.push_back(camera);
 		}
 		return cameras;
@@ -176,37 +196,26 @@ namespace camera
 
 		lines.erase(std::remove_if(lines.begin(), lines.end(), [&](const std::string& line) {
 			SavedCamera camera;
-			return Parse(line, camera) && std::find(removed.begin(), removed.end(), camera.Key()) != removed.end();
+			return ParseCamera(line, camera) && std::find(removed.begin(), removed.end(), camera.Key()) != removed.end();
 		}), lines.end());
 
 		for (const auto& camera : cameras) {
-			std::ostringstream text;
-			text.imbue(std::locale::classic());
-			text << std::quoted(camera.map) << ' ' << std::quoted(camera.name) << std::fixed << std::setprecision(2);
-			for (const auto value : camera.values)
-				text << ' ' << value;
-			text << std::defaultfloat << std::setprecision(6);
-			for (const auto& setting : camera.settings)
-				text << ' ' << setting.first << ' ' << setting.second;
-			if (camera.follow)
-				WriteFollow(text, *camera.follow);
-			if (camera.belongs.to != Belongs::To::MAP)
-				text << (camera.belongs.to == Belongs::To::DEMO ? " demo " : " folder ") << std::quoted(camera.belongs.owner);
-			// Older versions don't read what comes after this.
-			if (camera.path)
-				WritePath(text, *camera.path);
-
 			const auto same = std::find_if(lines.begin(), lines.end(), [&](const std::string& line) {
 				SavedCamera other;
-				return Parse(line, other) && other.Key() == camera.Key();
+				return ParseCamera(line, other) && other.Key() == camera.Key();
 			});
 			if (same != lines.end())
-				*same = text.str();
+				*same = CameraLine(camera);
 			else
-				lines.push_back(text.str());
+				lines.push_back(CameraLine(camera));
 		}
 
-		// The old file stays if something goes wrong in the middle.
+		return WriteLines(path, lines);
+	}
+
+	bool WriteLines(const std::filesystem::path& path, const std::vector<std::string>& lines)
+	{
+		std::error_code error;
 		auto temporary = path;
 		temporary += ".tmp";
 		{

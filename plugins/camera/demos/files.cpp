@@ -16,13 +16,23 @@ namespace camera
 	{
 		std::filesystem::path FileOf(const std::filesystem::path& folder, const std::string& demo)
 		{
-			return folder / std::filesystem::u8path(demo + ".dem");
+			return folder / DemoFileName(demo);
 		}
 
 		bool GoodName(const std::string& name)
 		{
 			return !name.empty() && name.front() != ' ' && name.back() != ' ' && name.find_first_of("/\\:*?<>|;.\"") == std::string::npos
 				&& std::all_of(name.begin(), name.end(), [](unsigned char letter) { return letter >= ' ' && letter <= '~'; });
+		}
+	}
+
+	std::filesystem::path DemoFileName(const std::string& demo)
+	{
+		// The name can also come from the console, and then it isn't always UTF-8.
+		try {
+			return std::filesystem::u8path(demo + ".dem");
+		} catch (const std::system_error&) {
+			return std::filesystem::path(demo + ".dem");
 		}
 	}
 
@@ -68,12 +78,12 @@ namespace camera
 #endif
 	}
 
-	std::string DeleteDemoFile(const std::filesystem::path& folder, const std::string& demo)
+	bool ToRecycleBin(const std::filesystem::path& path)
 	{
 		std::error_code error;
-		const auto file = std::filesystem::absolute(FileOf(folder, demo), error);
+		const auto file = std::filesystem::absolute(path, error);
 		if (error || !std::filesystem::is_regular_file(file, error))
-			return "The demo isn't there anymore.";
+			return false;
 #ifdef _WIN32
 		// A list of files, which ends with an empty one.
 		auto files = file.wstring();
@@ -84,10 +94,18 @@ namespace camera
 		operation.pFrom = files.c_str();
 		// Windows can't ask anything while the game has the screen.
 		operation.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT;
-		const bool failed = SHFileOperationW(&operation) != 0 || operation.fAnyOperationsAborted;
+		return SHFileOperationW(&operation) == 0 && !operation.fAnyOperationsAborted;
 #else
-		const bool failed = !std::filesystem::remove(file, error);
+		return std::filesystem::remove(file, error);
 #endif
-		return failed ? "This demo can't be deleted now. Something else may use it." : "";
+	}
+
+	std::string DeleteDemoFile(const std::filesystem::path& folder, const std::string& demo)
+	{
+		std::error_code error;
+		const auto file = FileOf(folder, demo);
+		if (!std::filesystem::is_regular_file(file, error))
+			return "The demo isn't there anymore.";
+		return ToRecycleBin(file) ? "" : "This demo can't be deleted now. Something else may use it.";
 	}
 }

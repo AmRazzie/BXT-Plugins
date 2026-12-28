@@ -95,6 +95,7 @@ namespace camera
 		bxt_cvar* default_keep_angle;
 		bxt_cvar* menu_speed;
 		bxt_cvar* menu_keys;
+		bxt_cvar* menu_simple;
 		bxt_cvar* game_keys;
 		bxt_cvar* menu_position;
 		bxt_cvar* menu_transparency;
@@ -106,8 +107,10 @@ namespace camera
 		bxt_cvar* controls_position;
 		bxt_cvar* controls_columns;
 		bxt_cvar* demos_position;
+		bxt_cvar* last_preset; // Of a new camera.
 		bxt_cvar* menu_sizes;
 		bxt_cvar* own_menus;
+		bxt_cvar* guide_step; // See MenuActions::GuideStep().
 		bxt_cvar* record_fps;
 		bxt_cvar* record_bitrate;
 		bxt_cvar* record_sound;
