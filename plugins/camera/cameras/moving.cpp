@@ -151,7 +151,7 @@ namespace camera
 					placed->place, orbit.on && orbit.ready ? &orbit : nullptr, recording->Active() ? 0 : real);
 				if (orbit.on && !orbit.ready)
 					orbit = follower.Angles();
-				else if (orbit.on && placed->settings.keep_angle != 0)
+				else if (orbit.on && (placed->settings.keep_angle != 0 || control::Turning()))
 					KeepAngle(*placed);
 			}
 			orbit.on = turns;

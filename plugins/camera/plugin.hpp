@@ -55,6 +55,7 @@ namespace camera
 		bxt_cvar* path_repeat;
 		bxt_cvar* path_speed;
 		bxt_cvar* path_seconds;
+		bxt_cvar* cones;
 		bxt_cvar* path_show;
 		bxt_cvar* path_show_in_picture;
 		bxt_cvar* follow_distance;

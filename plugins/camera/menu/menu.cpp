@@ -408,6 +408,7 @@ namespace camera
 			case MenuAction::CLOSE:
 			case MenuAction::TAB:
 			case MenuAction::SCROLL:
+			case MenuAction::HOLD_TURN:
 			case MenuAction::POINTER:
 				return MenuAction::NONE;
 			default:
@@ -421,6 +422,12 @@ namespace camera
 	{
 		ReadKeys();
 		return Key(MenuTab::CAMERAS, MenuAction::SCROLL) == key;
+	}
+
+	bool Menu::IsTurnKey(int key)
+	{
+		ReadKeys();
+		return key != 0 && Key(MenuTab::CAMERAS, MenuAction::HOLD_TURN) == key && PointerKey() != key;
 	}
 
 	bool Menu::IsPointerKey(int key)
@@ -472,7 +479,7 @@ namespace camera
 			return true;
 		ReadKeys();
 		const auto action = FindAction(key);
-		return action != MenuAction::SCROLL && Enabled(action);
+		return action != MenuAction::SCROLL && action != MenuAction::HOLD_TURN && Enabled(action);
 	}
 
 	int Menu::Key(MenuTab where, MenuAction action) const
@@ -1083,6 +1090,7 @@ namespace camera
 		case MenuAction::CLOSE:
 			return true;
 		case MenuAction::SCROLL:
+		case MenuAction::HOLD_TURN:
 		case MenuAction::DETACH:
 		case MenuAction::DETACH_CONTROLS:
 		case MenuAction::DETACH_DEMOS:
@@ -1134,6 +1142,9 @@ namespace camera
 			break;
 		case MenuAction::SCROLL:
 			message = "Hold this key in the game and turn the mouse wheel to change the distance of the camera.";
+			break;
+		case MenuAction::HOLD_TURN:
+			message = "Hold this key in the menu and move the mouse to turn the selected camera.";
 			break;
 		case MenuAction::POINTER:
 			message = "Hold this key to use the menu.";
@@ -2280,9 +2291,13 @@ namespace camera
 
 	std::vector<MenuAction> Menu::ShownButtons() const
 	{
-		if (!tab_detached)
-			return tab == MenuTab::OPTIONS || tab == MenuTab::DEMOS ? std::vector<MenuAction>() : TabButtons(tab, page);
-		return TabButtons(ButtonTab(), tab == ButtonTab() ? page : MenuPage::MAIN);
+		if (!tab_detached && (tab == MenuTab::OPTIONS || tab == MenuTab::DEMOS))
+			return {};
+		auto some = !tab_detached ? TabButtons(tab, page) : TabButtons(ButtonTab(), tab == ButtonTab() ? page : MenuPage::MAIN);
+		// Only some cameras have this, but the player can always change its place.
+		if (!ordering && !actions.Enabled(MenuAction::TURN))
+			some.erase(std::remove(some.begin(), some.end(), MenuAction::TURN), some.end());
+		return some;
 	}
 
 	bool Menu::Hover(MenuAction action, const Area& area)

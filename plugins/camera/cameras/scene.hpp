@@ -7,6 +7,7 @@
 
 #include "cameras.hpp"
 #include "follow.hpp"
+#include "level_draw.hpp"
 #include "plugin.hpp"
 #include "saved.hpp"
 
@@ -177,6 +178,11 @@ namespace camera
 		void BXT_CALL RemoveMomentCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 	}
 
+	// Lines that show where a camera is and what it sees. The length is up to the end of its cone.
+	void AddCone(std::vector<float>& lines, const PathPoint& camera, float length);
+	// The cones of the cameras on this map that the player wants to see, but not the one whose view this is.
+	std::vector<LevelLines> CameraCones(bool in_picture);
+
 	// Moving the cameras along their paths.
 	namespace path
 	{
@@ -187,7 +193,7 @@ namespace camera
 		bool Moves(const PlacedCamera& camera);
 		bool Ended(const PlacedCamera& camera);
 		std::string PointText(const Path& path, size_t number); // When the camera is there.
-		// The line in the level, for the player's view.
+		// The line in the level and the cones of the cameras, for the player's view.
 		void Draw();
 		// The same for the camera's view, if the player wants that. A video never has it.
 		void DrawInPicture(bool video);
@@ -241,6 +247,12 @@ namespace camera
 		void Reset();
 		// The camera that the mouse turns around what it follows, or nullptr.
 		PlacedCamera* Orbiting();
+		// While the player holds a key in the menu, the mouse turns the selected camera and not the pointer. Returns why that's
+		// not possible, or an empty text.
+		std::string StartTurning();
+		void StopTurning();
+		bool Turning();
+		bool Held(); // The same, but maybe the menu was closed in the meantime.
 
 		extern void (__cdecl* original)(float, usercmd_t*, int);
 		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active);

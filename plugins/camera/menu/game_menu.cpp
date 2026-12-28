@@ -573,6 +573,7 @@ namespace camera
 		{
 			pointer_key = 0;
 			pointer_stays = false;
+			control::StopTurning();
 			menu.Point(false);
 		}
 
@@ -743,6 +744,22 @@ namespace camera
 			std::map<int, double> pressed; // When, for keys that are held down.
 			bool shift = false;
 			std::string last_click = "none";
+			int turn_key = 0; // The player holds it to turn the camera.
+
+			// Returns false if the key isn't for that.
+			bool PressTurn(int key)
+			{
+				if (!menu.IsTurnKey(key) || menu.Typing())
+					return false;
+				if (turn_key == key && control::Turning())
+					return true;
+				turn_key = key;
+				control::mouse_started = false;
+				const auto text = control::StartTurning();
+				if (!text.empty())
+					menu.IsOpen() ? menu.Tell(text) : Tell(text);
+				return true;
+			}
 
 			// The system repeats keys that are held down, which is only useful for moving in the menu and for typing.
 			bool Repeated(int key)
@@ -782,6 +799,10 @@ namespace camera
 		{
 			menu.KeyUp(key);
 			pressed.erase(key);
+			if (key == turn_key) {
+				turn_key = 0;
+				control::StopTurning();
+			}
 			if (!menu.IsPointerKey(key) && key != pointer_key)
 				return;
 			pointer_down = false;
@@ -831,6 +852,8 @@ namespace camera
 			control::in_game = true;
 			// The pointer is also useful while the player types, but not with a key that is a letter.
 			if (menu.Typing() && !menu.ChoosingKey() && (key < ' ' || key >= K_BACKSPACE) && PressPointer(key))
+				return true;
+			if (PressTurn(key))
 				return true;
 			if (Repeated(key))
 				return true;
@@ -911,6 +934,8 @@ namespace camera
 					pointer_stays = true;
 				return true;
 			}
+			if (MenuHasMouse() && PressTurn(key))
+				return true;
 			const bool wheel = key == K_MWHEELUP || key == K_MWHEELDOWN;
 			if ((key == K_MOUSE1 || (wheel && (menu.PointsAtDemos() || menu.Busy()))) && !open && MenuHasMouse()) {
 				if (key == K_MOUSE1)
@@ -966,7 +991,7 @@ namespace camera
 				// Another press is for the menu.
 				opened_with = 0;
 			} else if (!menu_actions.Enabled(action)) {
-				text = Selected() ? "The path of this camera needs more points for that." : "There's no camera on this map.";
+				text = Selected() && action == MenuAction::TURN ? "Only a camera that moves behind something can be turned like that." : Selected() ? "The path of this camera needs more points for that." : "There's no camera on this map.";
 			} else {
 				text = action == MenuAction::CONTROL ? RunCommand(ControlCommand)
 					: action == MenuAction::FREECAM ? RunCommand(freecam::Command) : menu_actions.Run(action);
@@ -1055,6 +1080,8 @@ namespace camera
 	{
 		// Nothing is left to click, or the player chose another key for it.
 		const bool shown = menu.IsOpen() || (menu.Detached() && !Enabled(cvars.hide_hud));
+		if (control::Held() && !MenuHasMouse())
+			control::StopTurning();
 		if (pointer_key && ((pointer_stays && !shown) || !menu.IsPointerKey(pointer_key)))
 			StopPointer();
 		// Without a HUD, for example in the main menu, it can't have the keys.

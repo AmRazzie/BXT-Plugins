@@ -3058,9 +3058,32 @@ static void TestPath(const std::filesystem::path& file)
 		fake.events[BXT_EVENT_WORLD](nullptr, "", nullptr);
 		return fake.lines.size();
 	};
+	cvars["bxt_camera_cones"] = "0";
 	CHECK(draws() == 3 && fake.lines[0].size() == 2 * 16 * 6 && fake.lines[0][0] == 0 && fake.lines[0].end()[-3] == 1000);
 	cvars["bxt_camera_path_show"] = "0";
 	CHECK(draws() == 0);
+	// The cones of the cameras. At the last point it has 60 degrees, and the screen is 4:3.
+	cvars["bxt_camera_cones"] = "1";
+	CHECK(draws() == 1 && fake.lines[0].size() == 22 * 6);
+	const auto& cone = fake.lines[0];
+	const Vec3 side{ cone[3] - cone[0], cone[4] - cone[1], cone[5] - cone[2] };
+	CHECK(cone[0] == 1000 && std::abs(std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z) - 64) < 0.01f
+		&& std::abs(side.y / side.x) > 0.57f && std::abs(side.y / side.x) < 0.58f
+		&& std::abs(std::abs(side.z / side.y) - 0.75f) < 0.001f);
+	Command("bxt_camera_add", { "other" });
+	DrawFrame();
+	CHECK(draws() == 1 && fake.lines[0].size() == 22 * 6);
+	cvars["bxt_camera_cones"] = "2";
+	CHECK(draws() == 2 && fake.lines[0][0] == 1000 && fake.lines[1][0] != 1000);
+	cvars["bxt_camera_hide_hud"] = "1";
+	CHECK(draws() == 0);
+	cvars["bxt_camera_hide_hud"] = "0";
+	Command("bxt_camera_follow", { "player", "behind" });
+	Command("bxt_camera_next");
+	CHECK(draws() == 1);
+	Command("bxt_camera_next");
+	Command("bxt_camera_remove");
+	cvars["bxt_camera_cones"] = "0";
 	cvars["bxt_camera_path_show"] = "1";
 	// The camera's picture only has it if the player wants that, and a video never.
 	const auto in_picture = [] {
@@ -3172,6 +3195,7 @@ static void TestPath(const std::filesystem::path& file)
 	CHECK(printed("can't move along a path"));
 	CHECK(draws() == 0);
 	RemoveCameras();
+	cvars["bxt_camera_cones"] = "2";
 
 	// The page in the menu.
 	const auto key = [](int key) {
@@ -3221,7 +3245,7 @@ static void TestPath(const std::filesystem::path& file)
 	CHECK(drawn("Removed point 2.") && !drawn("Point 2"));
 	key('o');
 	GoToName(key, IsSelected, "Path", K_PGUP, K_PGDN);
-	CHECK(drawn("Line in the picture"));
+	CHECK(drawn("Lines in the picture"));
 	key(K_DOWNARROW);
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera_path_show_in_picture"] == "1");
@@ -4176,7 +4200,7 @@ static void TestLists()
 	const auto second = find_text("Place camera"), first = find_text("New camera"), third = find_text("Control camera");
 	actions.ran = MenuAction::NONE;
 	drag("New camera", 5, static_cast<float>(third.x - first.x), 0);
-	CHECK(actions.button_order.rfind("cameras=place,control,add,turn,", 0) == 0 && find_text("New camera").x == third.x && find_text("Place camera").x == first.x);
+	CHECK(actions.button_order.rfind("cameras=place,control,add,rename,", 0) == 0 && find_text("New camera").x == third.x && find_text("Place camera").x == first.x);
 	drag("New camera", 5, static_cast<float>(second.x - third.x), 0);
 	CHECK(find_text("New camera").x == second.x && find_text("Control camera").x == third.x && actions.ran == MenuAction::NONE);
 	// The groups stay apart, and the keys do nothing now.
@@ -6085,6 +6109,17 @@ static void TestBelongs(const std::filesystem::path& file)
 }
 
 // The kinds of cameras, and the keys of the menu while it's closed.
+namespace camera
+{
+	extern std::optional<Glide::View> shown;
+}
+
+// Where the last picture was drawn from.
+static Vec3 CameraAngles()
+{
+	return camera::shown ? camera::shown->place.angles : Vec3{};
+}
+
 static void TestKinds(const std::filesystem::path& file)
 {
 	auto& cvars = fake.cvars;
@@ -6126,7 +6161,14 @@ static void TestKinds(const std::filesystem::path& file)
 	command("bxt_camera_orbit");
 	CHECK(Printed("The mouse is for the player again"));
 	command("bxt_camera_add_kind", { "third person" });
+	command("bxt_camera_menu");
+	CHECK(drawn("Stop turning") && drawn("Rename"));
+	command("bxt_camera_menu");
 	command("bxt_camera_add_kind", { "free camera that follows" });
+	// Only for the ones that can be turned like that.
+	command("bxt_camera_menu");
+	CHECK(!drawn("Turn with mouse") && !drawn("Stop turning") && drawn("Rename"));
+	command("bxt_camera_menu");
 	CHECK(has("2. Third person 2") && has("3. Free camera that follows") && has("(selected), looks at the player"));
 	command("bxt_camera_add_kind", { "nothing" });
 	CHECK(Printed("There's no kind of camera with the name \"nothing\"."));
@@ -6374,6 +6416,56 @@ static void TestKinds(const std::filesystem::path& file)
 	CHECK(drawn("Resume") && game_key != K_SPACE);
 	key(K_SPACE);
 	CHECK(!drawn("Resume"));
+	demo_playing = 0;
+	// A key to hold for turning the camera instead of moving the pointer.
+	cvars["bxt_camera_menu_keys"] = "pointer=MOUSE3 hold_turn=MOUSE4";
+	const int TURN = K_MOUSE1 + 3;
+	for (const bool demo : { false, true }) {
+		demo_playing = demo;
+		Command("bxt_camera_add", { "turned" });
+		const auto angles = [] { return CameraAngles(); };
+		drawn("");
+		const auto before = angles();
+		point(10, 0);
+		drawn("");
+		CHECK(angles().y == before.y);
+		key(TURN, 1);
+		point(10, 5);
+		drawn("");
+		const auto after = angles();
+		CHECK(after.y != before.y && after.x != before.x);
+		key(TURN, 0);
+		point(10, 0);
+		drawn("");
+		CHECK(angles().y == after.y);
+		Command("bxt_camera_lock");
+		key(TURN, 1);
+		point(10, 0);
+		CHECK(drawn("This camera is locked."));
+		CHECK(angles().y == after.y);
+		key(TURN, 0);
+		Command("bxt_camera_lock");
+		// One that moves behind the player keeps the new angle.
+		Command("bxt_camera_follow", { "player", "behind" });
+		drawn("");
+		const auto side = cvars["bxt_camera_follow_side"];
+		key(TURN, 1);
+		drawn("");
+		point(100, 0);
+		drawn("");
+		CHECK(cvars["bxt_camera_follow_side"] != side);
+		key(TURN, 0);
+		const auto kept = cvars["bxt_camera_follow_side"];
+		point(100, 0);
+		drawn("");
+		CHECK(cvars["bxt_camera_follow_side"] == kept);
+		Command("bxt_camera_follow", { "player" });
+		key(TURN, 1);
+		CHECK(drawn("This camera turns by itself"));
+		key(TURN, 0);
+		Command("bxt_camera_remove");
+	}
+	cvars["bxt_camera_menu_keys"] = "pointer=MOUSE3";
 	demo_playing = 0;
 	game_turns = turned_before;
 	cvars["bxt_camera_own_menus"] = old_own_menus;

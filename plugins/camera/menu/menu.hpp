@@ -97,6 +97,7 @@ namespace camera
 		AUTO, // Only a key, which opens the settings for switching.
 		MOMENT,
 		SCROLL, // For its key, which the player holds in the game while they turn the mouse wheel.
+		HOLD_TURN, // For its key, which the player holds in the menu while the mouse turns the camera.
 		// For the path of a camera.
 		PATH_ADD, PATH_SET, PATH_REMOVE, PATH_PLAY, PATH_CLEAR,
 		// For demos.
@@ -252,6 +253,10 @@ namespace camera
 		// What a key does there while the menu is closed. The other keys are for GameAction().
 		MenuAction DetachedAction(int key, bool demo);
 		bool IsPointerKey(int key);
+		// The one to hold for turning a camera, which can't be the one for the pointer.
+		bool IsTurnKey(int key);
+		// At the bottom of the open menu.
+		void Tell(const std::string& text) { message = text; }
 		// The button under the pointer in the last frame, for looking into problems.
 		std::string PointedButton();
 		// If the player chose one, the menu only gets the mouse and the keys while it's held. The game has them before that.

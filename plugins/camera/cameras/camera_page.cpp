@@ -138,7 +138,13 @@ namespace camera
 							return std::string();
 						} },
 				});
+				Row cones{ "Cameras in the level", cvars.cones, 0, 0, 1, { "Hidden", "The selected one", "All" }, static_cast<int>(Number(cvars.cones, 0, 2)), [](int value) {
+					SetNumber(cvars.cones, static_cast<float>(value));
+					return std::string();
+				} };
+				cones.help = "Shows where your cameras are and what they see. The selected one is orange. Videos that you record never have this.";
 				AddPart(rows, "View and control", {
+					cones,
 					Switch("Show yourself", cvars.player),
 					Switch("Crosshair", cvars.crosshair, "In the middle", "Where you aim"),
 					{ "Flying speed", cvars.speed, MIN_SPEED, 10, 0.1f },
@@ -306,6 +312,8 @@ namespace camera
 					return true;
 				case MenuAction::RECORD:
 					return Selected() || recording->Active();
+				case MenuAction::TURN:
+					return Selected() && Selected()->follow.mode == Follow::Mode::BEHIND;
 				case MenuAction::SAVE_ALL:
 					return Selected() || !unused_cameras.empty() || !removed_cameras.empty();
 				default:

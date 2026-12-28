@@ -50,6 +50,7 @@ namespace camera
 			{ MenuAction::MAKE_DEFAULT, "Make default", "make_default", 'm' },
 			{ MenuAction::SETTINGS, "Camera settings", "", 0 },
 			{ MenuAction::SCROLL, "Hold it and scroll", "scroll", K_ALT },
+			{ MenuAction::HOLD_TURN, "Hold to turn camera", "hold_turn", K_MOUSE1 + 2 },
 		},
 		{
 			{ MenuAction::PATH_ADD, "New point", "path_add", K_INS },
@@ -93,9 +94,11 @@ namespace camera
 		case MenuTab::CAMERAS:
 			if (page == MenuPage::KINDS)
 				return { MenuAction::ADD, MenuAction::REMOVE, MenuAction::SETTINGS };
-			return { MenuAction::ADD, MenuAction::PLACE, MenuAction::CONTROL, MenuAction::TURN,
+			return { MenuAction::ADD, MenuAction::PLACE, MenuAction::CONTROL,
 				MenuAction::RENAME, MenuAction::REMOVE, MenuAction::LOCK, MenuAction::SAVE_ALL,
-				MenuAction::LOAD_ALL, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT };
+				MenuAction::LOAD_ALL, MenuAction::DEFAULTS, MenuAction::MAKE_DEFAULT,
+				// Not every camera has this one, so the others stay where they are without it.
+				MenuAction::TURN };
 		case MenuTab::PATH:
 			return { MenuAction::PATH_ADD, MenuAction::PATH_SET, MenuAction::PATH_REMOVE, MenuAction::PATH_PLAY,
 				MenuAction::PATH_CLEAR, MenuAction::SAVE_ALL };
@@ -185,7 +188,7 @@ namespace camera
 	std::vector<MenuAction> ForOwnMenus()
 	{
 		// The first ones need a list, and the others are only keys.
-		const std::vector<MenuAction> without = { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::SETTINGS, MenuAction::SCROLL, MenuAction::TAB,
+		const std::vector<MenuAction> without = { MenuAction::PLAY, MenuAction::PLAY_FOLDER, MenuAction::SETTINGS, MenuAction::SCROLL, MenuAction::HOLD_TURN, MenuAction::TAB,
 			MenuAction::POINTER, MenuAction::CLOSE };
 		std::vector<MenuAction> some;
 		for (const auto& all : { COMMON_ACTIONS, TAB_ACTIONS[0], TAB_ACTIONS[1], TAB_ACTIONS[2] })
