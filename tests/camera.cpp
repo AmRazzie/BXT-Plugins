@@ -448,7 +448,14 @@ static int crosshair_x = 0, crosshair_y = 0;
 static void __cdecl GameCrosshair(int x, int y) { ++crosshairs; crosshair_x = x; crosshair_y = y; }
 static int set_crosshairs = 0;
 static void GameSetCrosshair(HSPRITE_HL, wrect_t, int, int, int) { ++set_crosshairs; }
-static void __cdecl GameRedraw(float, int) { huds += (game_cvars[1].value != 0) + (game_cvars[2].value == 0); crosses += game_cvars[3].value != 0; }
+static void RunHudEvent();
+static void __cdecl GameRedraw(float, int)
+{
+	huds += (game_cvars[1].value != 0) + (game_cvars[2].value == 0);
+	crosses += game_cvars[3].value != 0;
+	// Bunnymod XT tells the plugins to draw their HUD in here.
+	RunHudEvent();
+}
 static void __cdecl GameFrame(double) {}
 static int stopped_sounds = 0;
 static void __cdecl GameStopSounds() { ++stopped_sounds; }
@@ -711,6 +718,13 @@ static int triangle_calls = 1;
 static std::vector<float> drawn_origins;
 static int camera_viewport[4];
 
+static void RunHudEvent()
+{
+	const auto event = fake.events.find(BXT_EVENT_HUD);
+	if (event != fake.events.end())
+		event->second(nullptr, "", nullptr);
+}
+
 static void GameRenderView()
 {
 	ref_params_t local = params;
@@ -750,7 +764,6 @@ static void __cdecl GameUpdateScreen()
 	GameRenderView();
 	if (draw_hud) {
 		Detour<void __cdecl(float, int)>("client:HUD_Redraw")(0, 0);
-		fake.events[BXT_EVENT_HUD](nullptr, "", nullptr);
 	}
 }
 
@@ -6502,7 +6515,8 @@ static void TestRecording(const std::filesystem::path& folder)
 	auto& steps = fake_video.steps;
 	const std::string corner = "draw 10 230 320 240";
 	CHECK(DrawFrame() == 3);
-	CHECK((steps == std::vector<std::string>{ "save", "take", corner }));
+	// The HUD is drawn once more, on the camera's picture, and only after that the picture in the corner.
+	CHECK((steps == std::vector<std::string>{ "save", "take", "hud", corner }));
 	CHECK(fake.drawn == "Recording 0:00");
 	CHECK(params.vieworg[0] == 11 && fake.entities[2].model == &fake.model);
 	steps.clear();
@@ -6520,7 +6534,7 @@ static void TestRecording(const std::filesystem::path& folder)
 	steps.clear();
 	DrawFrame();
 	DrawFrame();
-	CHECK((steps == std::vector<std::string>{ "save", "take" }));
+	CHECK((steps == std::vector<std::string>{ "save", "take", "hud" }));
 	// Slower than the video.
 	params.frametime = 0.1f;
 	for (int i = 0; i < 10; ++i)
@@ -6530,6 +6544,17 @@ static void TestRecording(const std::filesystem::path& folder)
 	CHECK(Printed("Saved the video, 0:01: ") && Printed("test_camera.mp4"));
 	CHECK(fake_video.finished && std::abs(fake_video.frames - 63) <= 1 && fake_video.fps == 60);
 	CHECK(fake_video.width == 640 && fake_video.height == 480);
+
+	// Without the HUD, there's only the picture.
+	fake.cvars["bxt_camera_record_hud"] = "0";
+	Command("bxt_camera_record", { "no hud" });
+	steps.clear();
+	for (int j = 0; j < 3; ++j)
+		DrawFrame();
+	CHECK(std::count(steps.begin(), steps.end(), "take") > 0 && std::count(steps.begin(), steps.end(), "hud") == 0);
+	Command("bxt_camera_record");
+	std::filesystem::remove(videos / "no hud_camera.mp4");
+	fake.cvars["bxt_camera_record_hud"] = "1";
 	CHECK(fake_video.encoder == 0 && !fake_video.h265 && fake_video.quality == 0 && fake_video.bitrate == 20000000);
 	DrawFrame();
 	CHECK(DrawFrame() == 1);
@@ -6663,7 +6688,7 @@ static void TestRecording(const std::filesystem::path& folder)
 	CHECK(Printed("The videos are 640x480") && Printed("Saved the folder, ") && Printed("views_camera.mp4, ") && Printed("views_player.mp4"));
 	CHECK(files.size() == 2 && files["views_camera.mp4"].frames >= 20 && files["views_camera.mp4"].frames == files["views_player.mp4"].frames
 		&& files["views_camera.mp4"].sound == files["views_player.mp4"].sound && files["views_camera.mp4"].sound > 0);
-	CHECK((record_views("2", "1", "1", 20) == Steps{ "save", "take", "lines", "screen", both_corner }));
+	CHECK((record_views("2", "1", "1", 20) == Steps{ "save", "take", "lines", "screen", "hud", both_corner }));
 	CHECK(files["views_camera.mp4"].sound == 0 && fake_video.sound_rate == 0 && Printed("views_camera.wav") && !Printed("views_player.wav"));
 	const auto wave_seconds = [&](const char* name) {
 		std::ifstream file(videos / "views" / name, std::ios::binary);

@@ -311,7 +311,7 @@ namespace camera
 		has_screen_picture = true;
 	}
 
-	bool Capture::TakePicture(int count, const std::function<void()>& only_on_screen)
+	bool Capture::TakePicture(int count, const std::function<void()>& only_on_screen, bool wait_for_hud)
 	{
 		if (!context || context != CurrentContext())
 			return Fail("the game's window was made again");
@@ -319,7 +319,33 @@ namespace camera
 		CopyTo(picture);
 		CopyForScreen(only_on_screen);
 		Draw(player, window, GL_NEAREST, 0);
+		has_picture = true;
+		if (wait_for_hud) {
+			waiting_count = count;
+			return true;
+		}
+		return Finish(count);
+	}
 
+	bool Capture::AddHud(const std::function<void()>& draw_hud)
+	{
+		if (!context || context != CurrentContext())
+			return Fail("the game's window was made again");
+		if (draw_hud) {
+			// The player's view is in there until the next picture anyway.
+			CopyTo(player);
+			Draw(picture, window, GL_NEAREST, 0);
+			draw_hud();
+			CopyTo(picture);
+			Draw(player, window, GL_NEAREST, 0);
+			// The picture on the screen should have the HUD too, and not the lines then.
+			has_screen_picture = false;
+		}
+		return Finish(waiting_count);
+	}
+
+	bool Capture::Finish(int count)
+	{
 		{
 			const Bindings bindings;
 			gl.ActiveTexture(TEXTURE0);
@@ -327,7 +353,6 @@ namespace camera
 			// The picture in the corner is smaller, and without these it would flicker.
 			gl.GenerateMipmap(GL_TEXTURE_2D);
 		}
-		has_picture = true;
 		return Read(count);
 	}
 

@@ -70,6 +70,12 @@ namespace camera
 		bool Begin(const int window[4]);
 		// See Capture::TakePicture().
 		void End(const CameraView& view, const std::function<void()>& only_on_screen = {});
+		// Whether the HUD is in the video of the camera.
+		bool HasCameraHud() const { return HasCamera() && settings.hud; }
+		// Whether the last picture of the camera still waits for the HUD.
+		bool WaitsForHud() const { return waits_for_hud; }
+		// Draws it with draw_hud on top of the picture. Without it, the picture is taken as it is.
+		void AddHud(const std::function<void()>& draw_hud);
 		void DrawPicture(const int rectangle[4], int border);
 		// Everything for the main view is on the screen now. Does nothing if the video doesn't need a picture.
 		void TakeMain(const int window[4]);
@@ -100,6 +106,7 @@ namespace camera
 		std::string error;
 		FrameClock clock{ 60 };
 		int count = 0; // For the next picture of the camera.
+		bool waits_for_hud = false;
 		int main_count = 0; // For the next one of the main view.
 		long long sound_samples = 0;
 		WaveFile camera_sound_file, player_sound_file;

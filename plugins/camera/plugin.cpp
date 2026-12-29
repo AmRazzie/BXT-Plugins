@@ -126,20 +126,43 @@ namespace camera
 				recording->DrawPicture(rectangle, Camera::BORDER);
 		}
 
+		// The game draws the HUD once more, for the video of the camera.
+		bool drawing_video_hud = false;
+		void DrawOverlay();
+
 		void __cdecl HUD_Redraw(float time, int intermission)
 		{
 			// All views are drawn.
 			EndViews();
 			// The camera has its own video then, so its picture isn't in the one of the main view.
 			const bool both = recording->HasCamera() && recording->HasMain();
+			const bool camera_hud = recording->HasCameraHud();
 			if (both && !recording->HasHud())
 				TakeMain();
-			if (!both || !recording->HasHud())
+			// With the HUD in the camera's video, the picture in the corner gets it first.
+			if (!camera_hud && (!both || !recording->HasHud()))
 				DrawCorner();
 			if (!both && !recording->HasHud())
 				TakeMain();
-			const HiddenHud hidden;
-			next_HUD_Redraw(time, intermission);
+			{
+				const HiddenHud hidden;
+				next_HUD_Redraw(time, intermission);
+			}
+			// All plugins have drawn their HUD now.
+			if (recording->HasHud())
+				TakeMain();
+			if (recording->WaitsForHud())
+				recording->AddHud([&] {
+					const HiddenHud hidden;
+					const HudInVideo projection;
+					drawing_video_hud = true;
+					next_HUD_Redraw(time, intermission);
+					drawing_video_hud = false;
+				});
+			if (camera_hud)
+				DrawCorner();
+			// Nothing of this is in videos.
+			DrawOverlay();
 		}
 
 		void __cdecl HUD_Frame(double time)
@@ -309,15 +332,17 @@ namespace camera
 
 		void BXT_CALL Hud(bxt_plugin*, const char*, void*)
 		{
+			if (drawing_video_hud)
+				return;
 			bxt_screen screen;
 			api->screen(plugin, &screen);
 			DrawOwnCrosshairs(screen);
-			// Everything after this isn't in videos.
-			if (recording->HasHud()) {
-				TakeMain();
-				if (recording->HasCamera())
-					DrawCorner();
-			}
+		}
+
+		void DrawOverlay()
+		{
+			bxt_screen screen;
+			api->screen(plugin, &screen);
 			// Without the HUD, there's only what the player sees in the level.
 			if ((demo::Moving() || demo::Paused()) && (MenuOpen() || !Enabled(cvars.hide_hud)))
 				api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
@@ -355,6 +380,7 @@ namespace camera
 			// For when the plugin is loaded in the middle of the game.
 			HookClient();
 			HookSetCrosshair();
+			HookWorldToScreen();
 			UpdateSetup();
 			WatchChanges();
 			UpdateMenu();

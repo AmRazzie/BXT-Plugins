@@ -67,6 +67,7 @@ namespace camera
 			stream->pictures = false;
 		}
 		error.clear();
+		waits_for_hud = false;
 		active = true;
 		if (!settings.mixer)
 			return;
@@ -81,6 +82,7 @@ namespace camera
 	{
 		if (!active)
 			return false;
+		AddHud({});
 		if (settings.mixer)
 			settings.mixer->End();
 		bool complete = true;
@@ -180,6 +182,8 @@ namespace camera
 
 	bool Recording::Begin(const int window[4])
 	{
+		// There was no HUD for the last picture.
+		AddHud({});
 		if (!CheckSize(camera, window))
 			return false;
 		SetSize(camera, window);
@@ -223,11 +227,21 @@ namespace camera
 	{
 		Send(camera, false);
 		AddSound({ view.origin, view.angles, false });
-		if (camera.capture.TakePicture(count, only_on_screen))
+		waits_for_hud = HasCameraHud();
+		if (camera.capture.TakePicture(count, only_on_screen, waits_for_hud))
 			camera.pictures = true;
 		else if (error.empty())
 			error = camera.capture.Error();
 		count = 0;
+	}
+
+	void Recording::AddHud(const std::function<void()>& draw_hud)
+	{
+		if (!waits_for_hud)
+			return;
+		waits_for_hud = false;
+		if (!camera.capture.AddHud(draw_hud) && error.empty())
+			error = camera.capture.Error();
 	}
 
 	void Recording::TakeMain(const int window[4])

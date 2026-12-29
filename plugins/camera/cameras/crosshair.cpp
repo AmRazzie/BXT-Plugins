@@ -4,6 +4,8 @@
 
 #include <cmath>
 
+#include "HLSDK/common/triangleapi.h"
+
 namespace camera
 {
 	namespace
@@ -11,6 +13,11 @@ namespace camera
 		constexpr float FARTHEST = 8192; // How far bullets go.
 
 		float projection[16] = {};
+		// The same of the view that is in the video, and where it was looked from.
+		float video_projection[16] = {};
+		bool video_known = false;
+		bool in_video = false;
+		int (*original_WorldToScreen)(float*, float*);
 		// For bxt_camera_status.
 		float last_distance = 0;
 		bool projected = false;
@@ -21,10 +28,10 @@ namespace camera
 		}
 
 		// Where the engine draws a point, from -1 to 1 to the right and up. Returns how far in front of the camera it is.
-		float Project(const Vec3& point, float& right, float& up)
+		float Project(const Vec3& point, float& right, float& up, const float* matrix = projection)
 		{
 			const auto row = [&](int i) {
-				return projection[i] * point.x + projection[4 + i] * point.y + projection[8 + i] * point.z + projection[12 + i];
+				return matrix[i] * point.x + matrix[4 + i] * point.y + matrix[8 + i] * point.z + matrix[12 + i];
 			};
 			const float depth = row(3);
 			if (depth <= 0)
@@ -35,10 +42,10 @@ namespace camera
 		}
 
 		// Whether the engine's numbers are for this view. Something in front of the camera has to be in the middle of it.
-		bool CanProject(const Vec3& eye, const float* forward)
+		bool CanProject(const Vec3& eye, const float* forward, const float* matrix = projection)
 		{
 			float right, up;
-			const float depth = Project(Along(eye, forward, 100), right, up);
+			const float depth = Project(Along(eye, forward, 100), right, up, matrix);
 			return std::abs(depth - 100) < 5 && std::abs(right) < 0.02f && std::abs(up) < 0.02f;
 		}
 
@@ -64,6 +71,41 @@ namespace camera
 		}
 	}
 
+	namespace
+	{
+		int WorldToScreen(float* world, float* screen)
+		{
+			if (!in_video || !video_known)
+				return original_WorldToScreen(world, screen);
+			float right, up;
+			if (Project({ world[0], world[1], world[2] }, right, up, video_projection) <= 0)
+				return 1;
+			screen[0] = right;
+			screen[1] = up;
+			return 0;
+		}
+	}
+
+	void HookWorldToScreen()
+	{
+		static bool tried = false;
+		const auto client = game->Client();
+		if (tried || !client || !client->pTriAPI || !client->pTriAPI->WorldToScreen)
+			return;
+		tried = true;
+		Hook(client->pTriAPI->WorldToScreen, WorldToScreen, &original_WorldToScreen);
+	}
+
+	HudInVideo::HudInVideo()
+	{
+		in_video = true;
+	}
+
+	HudInVideo::~HudInVideo()
+	{
+		in_video = false;
+	}
+
 	bool MovesCrosshair()
 	{
 		return Enabled(cvars.crosshair) && whole_screen && Enabled(cvars.show) && !control::enabled && !freecam::camera && shown && Selected();
@@ -73,6 +115,16 @@ namespace camera
 	{
 		if (MovesCrosshair())
 			game->GetProjection(projection);
+		if (view->DrawingVideo() && recording->HasCameraHud()) {
+			game->GetProjection(video_projection);
+			video_known = false;
+			if (shown) {
+				const float looks[] = { shown->place.angles.x, shown->place.angles.y, shown->place.angles.z };
+				float forward[3], right[3], up[3];
+				AngleVectors(looks, forward, right, up);
+				video_known = CanProject(shown->place.origin, forward, video_projection);
+			}
+		}
 	}
 
 	bool CrosshairOffset(int width, int height, float& x, float& y)

@@ -132,7 +132,11 @@ namespace camera
 			}
 			// Without what Bunnymod XT and other plugins draw.
 			if (view->DrawingCamera()) {
-				CallGame("client:HUD_DrawTransparentTriangles");
+				// A video with the HUD also has what they draw into the level.
+				if (view->DrawingVideo() && recording->HasCameraHud())
+					next_HUD_DrawTransparentTriangles();
+				else
+					CallGame("client:HUD_DrawTransparentTriangles");
 				KeepProjection();
 				if (!recording->Active() || recording->HasCamera())
 					path::DrawInPicture(view->DrawingVideo());

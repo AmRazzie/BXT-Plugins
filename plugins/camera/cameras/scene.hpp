@@ -141,6 +141,13 @@ namespace camera
 	bool CrosshairOffset(int width, int height, float& x, float& y);
 	// While the engine draws the camera's view, to know exactly how it does that.
 	void KeepProjection();
+	// While this is there, texts that belong to a place in the level are put where the camera of the video sees it.
+	struct HudInVideo
+	{
+		HudInVideo();
+		~HudInVideo();
+	};
+	void HookWorldToScreen();
 	std::string AimStatus();
 
 	// Whether the camera sees the player now, or would if it was selected.
