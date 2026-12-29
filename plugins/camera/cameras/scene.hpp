@@ -155,6 +155,12 @@ namespace camera
 		~HudInVideo();
 	};
 	void HookWorldToScreen();
+	// The labels of other plugins belong to places in the level, so every view of a camera gets them where it sees these.
+	void ForgetLabelViews();
+	// While the engine draws the view of a camera.
+	void KeepLabelView();
+	// After the HUD. A view over the whole screen already has its labels then.
+	void DrawViewLabels();
 	std::string AimStatus();
 
 	// Whether the camera sees the player now, or would if it was selected.

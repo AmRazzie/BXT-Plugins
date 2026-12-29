@@ -301,6 +301,11 @@ namespace camera
 		return true;
 	}
 
+	void Camera::Rectangle(const CameraView& of, int rectangle[4]) const
+	{
+		Corner(of, player.viewport, window, rectangle);
+	}
+
 	void Camera::SetFov(float& engine_fov)
 	{
 		if (pass != Pass::CAMERA)

@@ -116,6 +116,10 @@ namespace camera
 
 		// Where the picture is in the window, in OpenGL coordinates. Returns false if it's not shown.
 		bool CornerRectangle(int rectangle[4]) const;
+		// The same for any of the views.
+		void Rectangle(const CameraView& of, int rectangle[4]) const;
+		// The view that is drawn now, while DrawingCamera().
+		const CameraView& Drawn() const { return cell >= 0 ? drawn_grid[cell] : drawn; }
 
 		static constexpr int BORDER = 2;
 

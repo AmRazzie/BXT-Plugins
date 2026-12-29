@@ -3,6 +3,7 @@
 #include "scene.hpp"
 
 #include <cmath>
+#include <vector>
 
 #include "HLSDK/common/triangleapi.h"
 
@@ -14,8 +15,16 @@ namespace camera
 
 		float projection[16] = {};
 		// The same of the view that is in the video, and where it was looked from.
-		float video_projection[16] = {};
+		struct LabelView
+		{
+			CameraView view;
+			float matrix[16] = {};
+			bool from_engine = false; // Whether the engine's numbers are right for it.
+		};
+		LabelView video_view;
 		bool video_known = false;
+		std::vector<LabelView> label_views; // Of this frame.
+		const LabelView* labelled = nullptr; // Gets labels now.
 		bool in_video = false;
 		int (*original_WorldToScreen)(float*, float*);
 		// For bxt_camera_status.
@@ -73,19 +82,111 @@ namespace camera
 
 	namespace
 	{
+		void Keep(LabelView& kept, const CameraView& of)
+		{
+			kept.view = of;
+			game->GetProjection(kept.matrix);
+			const float looks[] = { of.angles.x, of.angles.y, of.angles.z };
+			float forward[3], right[3], up[3];
+			AngleVectors(looks, forward, right, up);
+			kept.from_engine = CanProject(of.origin, forward, kept.matrix);
+		}
+
+		// Where the view shows a point, from -1 to 1 to the right and up. Returns false if it's behind.
+		bool InView(const LabelView& kept, const Vec3& point, const bxt_screen& screen, float& right, float& up)
+		{
+			if (kept.from_engine)
+				return Project(point, right, up, kept.matrix) > 0;
+			const auto& of = kept.view;
+			const float looks[] = { of.angles.x, of.angles.y, of.angles.z };
+			float forward[3], to_right[3], to_up[3];
+			AngleVectors(looks, forward, to_right, to_up);
+			const float way[] = { point.x - of.origin.x, point.y - of.origin.y, point.z - of.origin.z };
+			const auto along = [&](const float* axis) { return way[0] * axis[0] + way[1] * axis[1] + way[2] * axis[2]; };
+			const float depth = along(forward);
+			if (depth <= 0 || screen.height <= 0)
+				return false;
+			const float scale = 1 / std::tan(of.fov / 2 / 57.29578f) / depth;
+			right = along(to_right) * scale;
+			up = along(to_up) * scale * screen.width / screen.height;
+			return true;
+		}
+
+		bool Covers(const CameraView& of, const bxt_screen& screen)
+		{
+			return of.width >= screen.width && of.height >= screen.height;
+		}
+
 		int WorldToScreen(float* world, float* screen)
 		{
-			// In the grid, there's no place on the screen for them.
-			if (!in_video && view && view->HasGrid())
-				return 1;
-			if (!in_video || !video_known)
+			bxt_screen size;
+			api->screen(plugin, &size);
+			const LabelView* from = labelled;
+			if (in_video) {
+				from = video_known ? &video_view : nullptr;
+			} else if (!from) {
+				// In the grid, there's no place on the screen for the player's own ones.
+				if (view && view->HasGrid())
+					return 1;
+				if (label_views.size() == 1 && Covers(label_views.front().view, size))
+					from = &label_views.front();
+			}
+			if (!from)
 				return original_WorldToScreen(world, screen);
+
 			float right, up;
-			if (Project({ world[0], world[1], world[2] }, right, up, video_projection) <= 0)
+			if (!InView(*from, { world[0], world[1], world[2] }, size, right, up))
 				return 1;
-			screen[0] = right;
-			screen[1] = up;
+			if (in_video || size.width <= 0 || size.height <= 0) {
+				screen[0] = right;
+				screen[1] = up;
+				return 0;
+			}
+			// Into the rectangle of the view. What isn't in its picture has no place.
+			if (std::abs(right) > 1 || std::abs(up) > 1)
+				return 1;
+			const auto& of = from->view;
+			const float x = of.x + (1 + right) / 2 * of.width, y = of.y + (1 - up) / 2 * of.height;
+			screen[0] = x / size.width * 2 - 1;
+			screen[1] = 1 - y / size.height * 2;
 			return 0;
+		}
+	}
+
+	void ForgetLabelViews()
+	{
+		label_views.clear();
+	}
+
+	void KeepLabelView()
+	{
+		const auto& of = view->Drawn();
+		for (auto& kept : label_views)
+			if (kept.view.x == of.x && kept.view.y == of.y) {
+				Keep(kept, of);
+				return;
+			}
+		label_views.emplace_back();
+		Keep(label_views.back(), of);
+	}
+
+	void DrawViewLabels()
+	{
+		// Before API 8 there's only what's drawn over the whole screen.
+		if (api->version < 8)
+			return;
+		bxt_screen screen;
+		api->screen(plugin, &screen);
+		for (const auto& kept : label_views) {
+			if (Covers(kept.view, screen))
+				continue;
+			int rectangle[4];
+			view->Rectangle(kept.view, rectangle);
+			game->SetScissor(rectangle);
+			labelled = &kept;
+			api->draw_labels(plugin);
+			labelled = nullptr;
+			game->SetScissor(nullptr);
 		}
 	}
 
@@ -118,15 +219,9 @@ namespace camera
 	{
 		if (MovesCrosshair())
 			game->GetProjection(projection);
-		if (view->DrawingVideo() && recording->HasCameraHud()) {
-			game->GetProjection(video_projection);
-			video_known = false;
-			if (shown) {
-				const float looks[] = { shown->place.angles.x, shown->place.angles.y, shown->place.angles.z };
-				float forward[3], right[3], up[3];
-				AngleVectors(looks, forward, right, up);
-				video_known = CanProject(shown->place.origin, forward, video_projection);
-			}
+		if (view->DrawingVideo() && recording->HasCameraHud() && shown) {
+			Keep(video_view, view->Drawn());
+			video_known = true;
 		}
 	}
 

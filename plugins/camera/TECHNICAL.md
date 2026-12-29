@@ -267,6 +267,8 @@ If only the main view is recorded, the camera's picture is in the corner like al
 
 Both videos count their frames with the same clock, so they have the same length. Each one has its own buffers, thread and encoder, and half of the memory for pictures that wait.
 
+**Labels of plugins:** The camera keeps the matrices of every view. After the HUD it calls `draw_labels` once for each, with its own `pTriAPI->WorldToScreen` that puts points into the rectangle of that view, and with the scissor test around it. A view over the whole screen needs no extra call, because the HUD itself uses its matrices.
+
 **The HUD:** With `bxt_camera_record_hud`, the main view is copied after `HUD_Redraw` of Bunnymod XT and all plugins, and the camera plugin draws its own menus after that. For the camera's video, its picture is put on the whole screen again, the HUD is drawn on it a second time and copied, and the screen is put back. `pTriAPI->WorldToScreen` uses the camera's matrices during that, so texts are where the camera sees their place.
 
 ## The grid

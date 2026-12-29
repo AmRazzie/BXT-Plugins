@@ -111,6 +111,7 @@ namespace camera
 				MoveCamera();
 			if (view->BeginView(*params, ThirdPerson()))
 				return;
+			ForgetLabelViews();
 
 			next_V_CalcRefdef(params);
 			if (!params->paused)
@@ -131,17 +132,19 @@ namespace camera
 				return;
 			}
 			// Without what Bunnymod XT and other plugins draw.
-			if (view->DrawingGrid()) {
-				CallGame("client:HUD_DrawTransparentTriangles");
-			} else if (view->DrawingCamera()) {
-				// A video with the HUD also has what they draw into the level.
-				if (view->DrawingVideo() && recording->HasCameraHud())
+			if (view->DrawingCamera()) {
+				// What other plugins draw into the level. A video has it only with the HUD.
+				if (view->DrawingVideo() ? recording->HasCameraHud() : Enabled(cvars.drawings))
 					next_HUD_DrawTransparentTriangles();
 				else
 					CallGame("client:HUD_DrawTransparentTriangles");
-				KeepProjection();
-				if (!recording->Active() || recording->HasCamera())
-					path::DrawInPicture(view->DrawingVideo());
+				if (!view->DrawingGrid()) {
+					KeepProjection();
+					if (!recording->Active() || recording->HasCamera())
+						path::DrawInPicture(view->DrawingVideo());
+				}
+				if (!view->DrawingVideo())
+					KeepLabelView();
 			}
 			view->EndTriangles();
 		}

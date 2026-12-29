@@ -74,6 +74,7 @@ namespace camera
 		bxt_cvar* orbit_player;
 		bxt_cvar* auto_on;
 		bxt_cvar* auto_use;
+		bxt_cvar* drawings;
 		bxt_cvar* grid;
 		bxt_cvar* in_grid;
 		bxt_cvar* auto_when;

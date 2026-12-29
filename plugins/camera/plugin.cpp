@@ -149,6 +149,8 @@ namespace camera
 				const HiddenHud hidden;
 				next_HUD_Redraw(time, intermission);
 			}
+			// The labels of other plugins in the views of the cameras. They're part of the HUD.
+			DrawViewLabels();
 			// All plugins have drawn their HUD now.
 			if (recording->HasHud())
 				TakeMain();
@@ -256,6 +258,7 @@ namespace camera
 				&& cvar(cvars.hide_hud, "bxt_camera_hide_hud", "0")
 				&& cvar(cvars.crosshair, "bxt_camera_crosshair", "0")
 				&& cvar(cvars.speed, "bxt_camera_speed", "2")
+				&& cvar(cvars.drawings, "bxt_camera_plugin_drawings", "1")
 				&& cvar(cvars.grid, "bxt_camera_show_grid", "0")
 				&& cvar(cvars.in_grid, "bxt_camera_in_grid", "1")
 				&& cvar(cvars.select_time, "bxt_camera_select_time", "1")

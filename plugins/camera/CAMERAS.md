@@ -283,8 +283,14 @@ The grid has the first four cameras in the list. To leave one out, select it and
 - The game draws the level once for every view, so it gets slower with each one.
 - A demo only has what was near you while you recorded it. For cameras far away, record it with **Demo recording range** set to everything.
 - **The main view** in a video is the grid. **The camera** is still only the view of the selected camera, in the whole window.
-- Lines of paths, cones, your crosshair and texts that belong to a place in the level aren't shown in the grid.
+- Lines of paths, cones and your crosshair aren't shown in the grid.
 - While you fly a camera or use the freecam, there's no grid.
+
+## What other plugins draw
+
+The views of cameras, the grid and the freecam also show what other plugins draw, such as the boxes, routes and names of hlinspect, also in demos. `bxt_camera_plugin_drawings 0`, or **Plugin drawings** in the menu, turns that off.
+
+Texts that belong to a place in the level need plugin API 8, and a plugin that uses it, such as hlinspect 1.3. Without that, they're only right while a camera covers the whole screen. Their size is the same in small views, so they can cover much of a small picture. In a video of the camera, you have them only with **Record HUD**.
 
 ## Camera presets
 

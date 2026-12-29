@@ -237,6 +237,7 @@ namespace camera
 					cones,
 					cones_long,
 					ray,
+					With(Switch("Plugin drawings", cvars.drawings), "Whether cameras and the freecam show what other plugins draw, such as hlinspect's boxes and texts.", Show::ALL),
 					With(Switch("Show yourself", cvars.player), "Whether cameras show you in the level."),
 					With(Switch("Crosshair", cvars.crosshair, "In the middle", "Where you aim"),
 						"While a camera covers the whole screen, the crosshair can show where your shots really go.", Show::ALL),

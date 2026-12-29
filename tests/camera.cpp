@@ -14,6 +14,7 @@
 
 #include <bxt_plugin.h>
 #include <hlsdk.hpp>
+#include "HLSDK/common/triangleapi.h"
 #include "HLSDK/common/pmtrace.h"
 #include "HLSDK/public/keydefs.h"
 
@@ -609,6 +610,17 @@ static std::vector<uint8_t> MakeWave(int rate, int channels, int bits, const std
 	return out;
 }
 
+// What draw_labels() does in the tests: it asks where a point ahead of the second camera is on the screen.
+static std::vector<std::pair<int, std::array<float, 2>>> labels;
+static int (*world_to_screen)(float*, float*);
+static int GameWorldToScreen(float*, float*) { return 7; }
+static void BXT_CALL DrawLabels(bxt_plugin*)
+{
+	float world[] = { 170, 0, 0 }, screen[3] = {};
+	const int behind = world_to_screen(world, screen);
+	labels.push_back({ behind, { screen[0], screen[1] } });
+}
+
 static bxt_api MakeApi()
 {
 	bxt_api api{};
@@ -866,7 +878,7 @@ static void TestPlugin()
 	auto old = MakeApi();
 	old.version = 2;
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
-	static const auto api = MakeApi();
+	static auto api = MakeApi();
 	CHECK(bxt_plugin_main(&api, nullptr));
 	CHECK(fake.detours.size() == 22);
 	first_cvars = fake.cvars;
@@ -926,6 +938,39 @@ static void TestPlugin()
 	// Two cameras split the screen, each with its own place, and the player's view is under them.
 	Command("bxt_camera_add", { "second" });
 	Command("bxt_camera_set", { "70", "0", "0", "0", "0" });
+	Command("bxt_camera_grid");
+	static triangleapi_s triangle_api{};
+	triangle_api.WorldToScreen = GameWorldToScreen;
+	fake.client.pTriAPI = &triangle_api;
+	DrawFrame();
+	CHECK(DrawFrame() == 4);
+	// From API 8, the labels of other plugins are drawn once for every view, where that one sees their place.
+	world_to_screen = reinterpret_cast<decltype(world_to_screen)>(fake.hooks.at(reinterpret_cast<void*>(GameWorldToScreen)));
+	api.version = 8;
+	api.draw_labels = DrawLabels;
+	labels.clear();
+	DrawFrame();
+	CHECK(labels.size() == 2);
+	// The second camera looks right at it, so it's in the middle of its view.
+	CHECK(labels.size() == 2 && labels[1].first == 0 && std::abs(labels[1].second[0] - 0.5f) < 0.01f && std::abs(labels[1].second[1]) < 0.01f);
+	// The player's own ones have no place in the grid.
+	float ahead[] = { 170, 0, 0 }, screen[3] = {};
+	CHECK(world_to_screen(ahead, screen) == 1);
+	// Over the whole screen, the HUD itself already uses the camera.
+	Command("bxt_camera_grid");
+	Command("bxt_camera_switch");
+	DrawFrame();
+	labels.clear();
+	DrawFrame();
+	CHECK(labels.empty());
+	CHECK(world_to_screen(ahead, screen) == 0 && std::abs(screen[0]) < 0.01f && std::abs(screen[1]) < 0.01f);
+	Command("bxt_camera_switch");
+	// In the corner, they're drawn into the picture.
+	DrawFrame();
+	labels.clear();
+	DrawFrame();
+	CHECK(labels.size() == 1 && world_to_screen(ahead, screen) == 7);
+	api.version = 3;
 	Command("bxt_camera_grid");
 	DrawFrame();
 	CHECK(DrawFrame() == 4);
