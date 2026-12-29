@@ -131,7 +131,9 @@ namespace camera
 				return;
 			}
 			// Without what Bunnymod XT and other plugins draw.
-			if (view->DrawingCamera()) {
+			if (view->DrawingGrid()) {
+				CallGame("client:HUD_DrawTransparentTriangles");
+			} else if (view->DrawingCamera()) {
 				// A video with the HUD also has what they draw into the level.
 				if (view->DrawingVideo() && recording->HasCameraHud())
 					next_HUD_DrawTransparentTriangles();
@@ -265,6 +267,52 @@ namespace camera
 		}
 	}
 
+	namespace
+	{
+		constexpr size_t MOST_CELLS = 4;
+		struct CellName
+		{
+			std::string name;
+			int x, y;
+			bool selected;
+		};
+		std::vector<CellName> cell_names;
+
+		// Two are next to each other in the middle, and more are in two rows, so they keep the shape of the screen.
+		void PlaceCell(CameraView& cell, const bxt_screen& screen, size_t number, size_t count)
+		{
+			const int columns = count > 1 ? 2 : 1, gap = count > 1 ? 1 : 0;
+			const int width = screen.width / columns, height = screen.height / columns;
+			const int top = count == 2 ? (screen.height - height) / 2 : 0;
+			cell.x = static_cast<int>(number) % columns * width + gap;
+			cell.y = top + static_cast<int>(number) / columns * height + gap;
+			cell.width = width - 2 * gap;
+			cell.height = height - 2 * gap;
+		}
+	}
+
+	std::vector<PlacedCamera*> GridCameras()
+	{
+		std::vector<PlacedCamera*> in_grid;
+		if (!Enabled(cvars.grid) || !Enabled(cvars.show) || freecam::camera || control::enabled || !Selected())
+			return in_grid;
+		auto& list = cameras[Map()];
+		for (size_t i = 0; i < list.All().size() && in_grid.size() < MOST_CELLS; ++i) {
+			auto& camera = list.At(i);
+			if (camera.settings.in_grid != 0 && (!camera.away || camera.Travels()))
+				in_grid.push_back(&camera);
+		}
+		return in_grid;
+	}
+
+	void DrawGridNames()
+	{
+		constexpr float SELECTED[] = { 1, 0.7f, 0.1f };
+		if (view->HasGrid())
+			for (const auto& cell : cell_names)
+				api->draw_text(plugin, cell.x + 5, cell.y + 5, cell.name.c_str(), cell.selected ? SELECTED : nullptr);
+	}
+
 	CameraView DrawView(const bxt_screen& screen)
 	{
 		UpdateSettings();
@@ -315,11 +363,32 @@ namespace camera
 		settings.player = Enabled(cvars.player);
 		settings.far_entities = Enabled(cvars.far_entities);
 		settings.far_effects = Enabled(cvars.far_effects);
+		const auto in_grid = GridCameras();
+		if (!in_grid.empty())
+			settings.corner = false;
 		view->Set(&settings);
 
-		int y = show ? settings.y + 5 : MARGIN;
+		std::vector<CameraView> cells;
+		cell_names.clear();
+		for (size_t i = 0; i < in_grid.size(); ++i) {
+			const auto& camera = *in_grid[i];
+			auto cell = settings;
+			const auto from = ShownOf(camera);
+			cell.origin = from.place.origin;
+			cell.angles = from.place.angles;
+			cell.fov = from.fov;
+			cell.target = camera.follow.mode != Follow::Mode::OFF ? camera.follow.entity : 0;
+			PlaceCell(cell, screen, i, in_grid.size());
+			cells.push_back(cell);
+			cell_names.push_back({ camera.name, cell.x, cell.y, &camera == Selected() });
+		}
+		view->SetGrid(cells);
+		const bool in_corner = show && cells.empty();
+
+		// Below the names of the grid.
+		int y = in_corner ? settings.y + 5 : cells.empty() ? MARGIN : 5 + screen.line_height;
 		const auto write = [&](const std::string& line) {
-			api->draw_text(plugin, show ? settings.x + 5 : MARGIN, y, line.c_str(), nullptr);
+			api->draw_text(plugin, in_corner ? settings.x + 5 : MARGIN, y, line.c_str(), nullptr);
 			y += screen.line_height;
 		};
 		if (control::enabled)
@@ -328,9 +397,9 @@ namespace camera
 			write("Turning the camera with the mouse");
 		if (recording->Active())
 			write("Recording " + TimeText(recording->Seconds()));
-		if (!freecam::camera && Now() - selected_at < NAME_SECONDS && cameras[Map()].All().size() > 1)
+		if (cells.empty() && !freecam::camera && Now() - selected_at < NAME_SECONDS && cameras[Map()].All().size() > 1)
 			write("Camera: " + placed->name);
-		return show ? settings : CameraView{};
+		return in_corner ? settings : CameraView{};
 	}
 
 	std::vector<Function> ViewFunctions()

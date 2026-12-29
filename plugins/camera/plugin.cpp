@@ -90,6 +90,7 @@ namespace camera
 			view->ForgetEntities();
 			shown.reset();
 			follower.Reset();
+			ForgetMovements();
 			UpdateSetup();
 			for (auto& map : cameras)
 				map.second.RestartAll();
@@ -223,6 +224,7 @@ namespace camera
 				{ "bxt_camera_options_menu", OptionsMenuCommand },
 				{ "bxt_camera_last_menu", LastMenuCommand },
 				{ "bxt_camera_hud", HudCommand },
+				{ "bxt_camera_grid", GridCommand },
 				{ "bxt_camera_record", RecordCommand },
 				{ "bxt_camera_status", StatusCommand },
 			};
@@ -254,6 +256,8 @@ namespace camera
 				&& cvar(cvars.hide_hud, "bxt_camera_hide_hud", "0")
 				&& cvar(cvars.crosshair, "bxt_camera_crosshair", "0")
 				&& cvar(cvars.speed, "bxt_camera_speed", "2")
+				&& cvar(cvars.grid, "bxt_camera_show_grid", "0")
+				&& cvar(cvars.in_grid, "bxt_camera_in_grid", "1")
 				&& cvar(cvars.select_time, "bxt_camera_select_time", "1")
 				&& cvar(cvars.path_start, "bxt_camera_path_start", "1")
 				&& cvar(cvars.path_repeat, "bxt_camera_path_repeat", "0")
@@ -337,6 +341,9 @@ namespace camera
 			bxt_screen screen;
 			api->screen(plugin, &screen);
 			DrawOwnCrosshairs(screen);
+			// The names are part of the HUD, so videos with the HUD have them.
+			if (recording->HasHud())
+				DrawGridNames();
 		}
 
 		void DrawOverlay()
@@ -347,6 +354,8 @@ namespace camera
 			if ((demo::Moving() || demo::Paused()) && (MenuOpen() || !Enabled(cvars.hide_hud)))
 				api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
 					demo::Moving() ? "Moving in the demo" : demo::AtEnd() ? "This is the end of the demo" : "The demo is paused", nullptr);
+			if (!recording->HasHud())
+				DrawGridNames();
 			const auto picture = DrawView(screen);
 			DrawMenu(screen, { picture.x, picture.y, picture.width, picture.height });
 		}

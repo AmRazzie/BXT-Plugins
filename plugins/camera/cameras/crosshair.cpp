@@ -75,6 +75,9 @@ namespace camera
 	{
 		int WorldToScreen(float* world, float* screen)
 		{
+			// In the grid, there's no place on the screen for them.
+			if (!in_video && view && view->HasGrid())
+				return 1;
 			if (!in_video || !video_known)
 				return original_WorldToScreen(world, screen);
 			float right, up;
@@ -108,7 +111,7 @@ namespace camera
 
 	bool MovesCrosshair()
 	{
-		return Enabled(cvars.crosshair) && whole_screen && Enabled(cvars.show) && !control::enabled && !freecam::camera && shown && Selected();
+		return Enabled(cvars.crosshair) && whole_screen && !view->HasGrid() && Enabled(cvars.show) && !control::enabled && !freecam::camera && shown && Selected();
 	}
 
 	void KeepProjection()

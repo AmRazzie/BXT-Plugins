@@ -267,6 +267,12 @@ If only the main view is recorded, the camera's picture is in the corner like al
 
 Both videos count their frames with the same clock, so they have the same length. Each one has its own buffers, thread and encoder, and half of the memory for pictures that wait.
 
+**The HUD:** With `bxt_camera_record_hud`, the main view is copied after `HUD_Redraw` of Bunnymod XT and all plugins, and the camera plugin draws its own menus after that. For the camera's video, its picture is put on the whole screen again, the HUD is drawn on it a second time and copied, and the screen is put back. `pTriAPI->WorldToScreen` uses the camera's matrices during that, so texts are where the camera sees their place.
+
+## The grid
+
+The views of the grid come after each other in the same way, with `nextView`, between the player's view and the one that restores it. A video of the camera is the first of them, over the whole window. Every camera of the grid has its own values for following and gliding, which are swapped in while it's moved.
+
 ## Recording sound
 
 The engine only mixes sound for the player's ears, and what's far away isn't even sent. So the plugin has its own small mixer, which only runs for videos:

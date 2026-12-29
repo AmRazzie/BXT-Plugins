@@ -89,7 +89,8 @@ namespace camera
 		void __cdecl DrawCrosshair(int x, int y)
 		{
 			crosshair_drawn = true;
-			if (Enabled(cvars.hide_hud))
+			// The crosshair of the player doesn't belong to any view of a grid.
+			if (Enabled(cvars.hide_hud) || view->HasGrid())
 				return;
 			if (MovesCrosshair()) {
 				bxt_screen screen;

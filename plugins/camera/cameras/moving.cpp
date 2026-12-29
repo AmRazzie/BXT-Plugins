@@ -15,6 +15,28 @@ namespace camera
 
 	namespace
 	{
+		// Every camera of the grid moves on its own, with its own values of what's above.
+		struct Movement
+		{
+			Follower follower;
+			int follower_camera = 0;
+			Glide glide;
+			std::optional<Glide::View> shown;
+			int last_camera = 0;
+		};
+		std::map<int, Movement> movements; // By the id of the camera.
+		int movement_owner = 0; // The camera of the grid whose values are in use now, or 0 without a grid.
+		int last_camera = 0;
+
+		void Swap(Movement& movement)
+		{
+			std::swap(follower, movement.follower);
+			std::swap(follower_camera, movement.follower_camera);
+			std::swap(glide, movement.glide);
+			std::swap(shown, movement.shown);
+			std::swap(last_camera, movement.last_camera);
+		}
+
 		bool StandsOnLevel()
 		{
 			auto above = player_head, below = player_head;
@@ -100,6 +122,77 @@ namespace camera
 		return looks ? WouldSee(now, target) : Sees(now, target);
 	}
 
+	namespace
+	{
+		void MovePlaced(PlacedCamera& camera, bool selected, double passed, double real)
+		{
+			const auto placed = &camera;
+			auto& follow = placed->follow;
+			const bool turns = placed->orbit.on && follow.mode == Follow::Mode::BEHIND;
+			const bool same_camera = std::exchange(last_camera, placed->id) == placed->id;
+			const bool follows = follow.mode != Follow::Mode::OFF;
+			const bool was_on_path = placed->path.moves, on_path = path::Step(*placed, !same_camera, passed);
+			// After the player put it somewhere else, it goes back when the demo goes on.
+			if (on_path && !was_on_path && same_camera && shown && game->PlayingDemo())
+				glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
+			if (follows && placed->flown && !control::enabled) {
+				placed->Land();
+				follower.Reset();
+				if (shown && same_camera)
+					glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
+			}
+			if (follows && control::enabled) {
+				placed->flown = true;
+				follower_camera = 0;
+			} else if (follow.mode != Follow::Mode::OFF) {
+				if (follow.entity == 0 || last_visible.count(follow.entity))
+					follow.found = true;
+				if (std::exchange(follower_camera, placed->id) != placed->id)
+					follower.Reset();
+				Target target;
+				// If it's gone, the camera stays where it is.
+				const bool found = follow.found && FindTarget(follow.entity, target) && target.model == follow.model;
+				auto& orbit = placed->orbit;
+				const bool moves = found && StartsFollowing(*placed, target);
+				if (moves) {
+					follower.Step(follow.mode, target, placed->settings, passed, [](const Vec3& from, const Vec3& to) { return game->Trace(from, to); },
+						placed->place, orbit.on && orbit.ready ? &orbit : nullptr, recording->Active() ? 0 : real);
+					if (orbit.on && !orbit.ready)
+						orbit = follower.Angles();
+					else if (orbit.on && selected && (placed->settings.keep_angle != 0 || control::Turning()))
+						KeepAngle(*placed);
+				}
+				orbit.on = turns;
+				orbit.ready = turns && moves;
+				const bool turns_back = placed->settings.stop == FollowSettings::RETURN;
+				if (placed->Watch(found && Sees(*placed, target), passed) && (turns_back || on_path) && shown)
+					glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
+				placed->behind = placed->place;
+			} else {
+				follower_camera = 0;
+			}
+			// In a video, this has the time of the video.
+			shown = glide.Step({ placed->place, placed->Fov() }, recording->Active() ? passed : real);
+		}
+	}
+
+	void ForgetMovements()
+	{
+		movements.clear();
+		movement_owner = 0;
+	}
+
+	Glide::View ShownOf(const PlacedCamera& camera)
+	{
+		const auto placed = Selected();
+		if (placed && placed->id == camera.id && shown)
+			return *shown;
+		const auto found = movements.find(camera.id);
+		if (found != movements.end() && found->second.shown)
+			return *found->second.shown;
+		return { camera.place, camera.Fov() };
+	}
+
 	void MoveCamera()
 	{
 		const double now = Now();
@@ -121,54 +214,31 @@ namespace camera
 			placed->map = Map();
 		}
 
-		auto& follow = placed->follow;
-		const bool turns = placed->orbit.on && follow.mode == Follow::Mode::BEHIND;
-		static int last_camera = 0;
-		const bool same_camera = std::exchange(last_camera, placed->id) == placed->id;
-		const bool follows = follow.mode != Follow::Mode::OFF;
-		const bool was_on_path = placed->path.moves, on_path = path::Step(*placed, !same_camera, passed);
-		// After the player put it somewhere else, it goes back when the demo goes on.
-		if (on_path && !was_on_path && same_camera && shown && game->PlayingDemo())
-			glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
-		if (follows && placed->flown && !control::enabled) {
-			placed->Land();
-			follower.Reset();
-			if (shown && same_camera)
-				glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
-		}
-		if (follows && control::enabled) {
-			placed->flown = true;
-			follower_camera = 0;
-		} else if (follow.mode != Follow::Mode::OFF) {
-			if (follow.entity == 0 || last_visible.count(follow.entity))
-				follow.found = true;
-			if (std::exchange(follower_camera, placed->id) != placed->id)
-				follower.Reset();
-			Target target;
-			// If it's gone, the camera stays where it is.
-			const bool found = follow.found && FindTarget(follow.entity, target) && target.model == follow.model;
-			auto& orbit = placed->orbit;
-			const bool moves = found && StartsFollowing(*placed, target);
-			if (moves) {
-				follower.Step(follow.mode, target, placed->settings, passed, [](const Vec3& from, const Vec3& to) { return game->Trace(from, to); },
-					placed->place, orbit.on && orbit.ready ? &orbit : nullptr, recording->Active() ? 0 : real);
-				if (orbit.on && !orbit.ready)
-					orbit = follower.Angles();
-				else if (orbit.on && (placed->settings.keep_angle != 0 || control::Turning()))
-					KeepAngle(*placed);
+		const auto in_grid = GridCameras();
+		if (in_grid.empty()) {
+			movements.clear();
+			movement_owner = 0;
+		} else if (movement_owner != placed->id) {
+			// Selecting another camera doesn't change how any of them moves.
+			if (movement_owner != 0) {
+				Swap(movements[movement_owner]);
+				Swap(movements[placed->id]);
 			}
-			orbit.on = turns;
-			orbit.ready = turns && moves;
-			const bool turns_back = placed->settings.stop == FollowSettings::RETURN;
-			if (placed->Watch(found && Sees(*placed, target), passed) && (turns_back || on_path) && shown)
-				glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
-			placed->behind = placed->place;
-		} else {
-			follower_camera = 0;
+			movement_owner = placed->id;
 		}
-		// In a video, this has the time of the video.
-		shown = glide.Step({ placed->place, placed->Fov() }, recording->Active() ? passed : real);
+		MovePlaced(*placed, true, passed, real);
 		view->Move(shown->place.origin, shown->place.angles, shown->fov);
+		for (size_t i = 0; i < in_grid.size(); ++i) {
+			auto& other = *in_grid[i];
+			if (&other != placed) {
+				auto& movement = movements[other.id];
+				Swap(movement);
+				MovePlaced(other, false, passed, real);
+				Swap(movement);
+			}
+			const auto from = ShownOf(other);
+			view->MoveCell(i, from.place.origin, from.place.angles, from.fov);
+		}
 	}
 
 	int FindAimed(const Place& from)

@@ -7,6 +7,7 @@ This page is about the cameras of the [camera plugin](README.md). They work whil
 - [Commands](#commands)
 - [Settings](#settings)
 - [Multiple cameras](#multiple-cameras)
+- [Several cameras at once](#several-cameras-at-once)
 - [Camera presets](#camera-presets)
 - [Switching by itself](#switching-by-itself)
 - [Moving along a path](#moving-along-a-path)
@@ -94,6 +95,7 @@ The tab **Path** is for [moving a camera along a path](#moving-along-a-path). `b
 | `bxt_camera_orbit` | Lets you [turn the camera with your mouse](#turning-it-with-the-mouse) while it follows behind something and you keep playing. Use it again to stop. |
 | `bxt_camera_speed_up`, `bxt_camera_speed_down` | Makes flying the camera faster or slower by one step. |
 | `bxt_camera_switch` | Shows the camera's view on the whole screen instead of the player's view. Use it again to switch back. |
+| `bxt_camera_grid` | Splits the screen between [several cameras](#several-cameras-at-once). Use it again to switch back. |
 | `bxt_camera_zoom_in`, `bxt_camera_zoom_out` | Zooms in and out by one step. |
 | `bxt_camera_save <name>` | Saves all cameras as a [save](#saves) with this name, for what is used now: the map, or the demo or folder if these have a save. The same name again replaces it. |
 | `bxt_camera_save_for <map \| demo \| folder> <name>` | The same, and you choose what it's for. |
@@ -248,7 +250,7 @@ These are read when a recording starts. The first four are [what videos have](#w
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera_record_view` | `0` | `0` records the camera's view, `1` the main view, and `2` both in two videos. |
-| `bxt_camera_record_hud` | `0` | `0` leaves the HUD out of the main view. |
+| `bxt_camera_record_hud` | `0` | `1` puts the HUD into the videos, also what other plugins draw. |
 | `bxt_camera_record_sound`, `bxt_camera_record_sound_from` | `1`, `0` | The first one turns sound on or off. The second one is whose sounds: `0` the camera's, `1` yours, `2` each view its own. |
 | `bxt_camera_record_sound_file` | `0` | `1` saves the sound as a WAV file instead of having it in the video. |
 | `bxt_camera_record_fps` | `100` | Frames in a second of the video, from `10` to `240`. |
@@ -266,6 +268,23 @@ One camera is always the selected one. The picture and the videos show that one,
 When you select another camera, its name is shown in the picture for a moment. The view jumps there, or moves there smoothly with `bxt_camera_select_time`. It goes in a straight line, so it can go through walls.
 
 If you only place one camera, you don't need any of this.
+
+## Several cameras at once
+
+`bxt_camera_grid`, or **Show several cameras** in the menu, splits your screen between the views of up to four cameras of the map. All of them show the same moment, while you play or while a demo plays, and each one follows and moves along its path on its own. Every view has the name of its camera, and the selected one is orange. All commands and settings are still for the selected camera.
+
+The grid has the first four cameras in the list. To leave one out, select it and turn off **This camera in it**.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `bxt_camera_show_grid` | `0` | `1` shows the grid. |
+| `bxt_camera_in_grid` | `1` | `0` leaves the selected camera out of the grid. |
+
+- The game draws the level once for every view, so it gets slower with each one.
+- A demo only has what was near you while you recorded it. For cameras far away, record it with **Demo recording range** set to everything.
+- **The main view** in a video is the grid. **The camera** is still only the view of the selected camera, in the whole window.
+- Lines of paths, cones, your crosshair and texts that belong to a place in the level aren't shown in the grid.
+- While you fly a camera or use the freecam, there's no grid.
 
 ## Camera presets
 
@@ -487,7 +506,7 @@ You can choose this in the options, under **Cameras** and **Recording**, before 
 | Option | Values |
 | --- | --- |
 | **Videos show** | **The camera** is only its view, however small the picture in the corner is. **The main view** is what you see, with the camera's picture in the corner. **Both, in two videos** makes one of each at the same time, both in the full size and with the same length, and without the picture in the corner. |
-| **Record HUD** | Whether the main view has the HUD. The camera's view never has one. |
+| **Record HUD** | Whether the videos have the HUD, also what other plugins draw, such as hlinspect. The video of the camera then also has what they draw into the level. Menus of other plugins are in it if they're open. |
 | **Sounds in videos** | **None**, **From the camera**, **From the player**, or **Each view its own**, where the video of the camera has its sounds and the main view has yours. |
 | **Save sound as** | **Part of the video**, or **A WAV file next to it**. Then the videos have no sound. If each view has its own sounds, there's always a file from the camera and one from the player, also with only one video. |
 

@@ -134,6 +134,13 @@ namespace camera
 	void ForgetView();
 	// Tells the view what to draw in the next frame. Returns where the picture is, which can be empty.
 	CameraView DrawView(const bxt_screen& screen);
+	// The cameras of this map whose views split the screen, or none if there's no grid now.
+	std::vector<PlacedCamera*> GridCameras();
+	void DrawGridNames();
+	// The cameras of the grid start to move again, such as after loading a save.
+	void ForgetMovements();
+	// Where the grid sees this camera.
+	Glide::View ShownOf(const PlacedCamera& camera);
 
 	// Whether the crosshair shows where the player aims in the camera's view, and not the middle.
 	bool MovesCrosshair();
@@ -286,6 +293,7 @@ namespace camera
 	void BXT_CALL ControlCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL OrbitCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*);
+	void BXT_CALL GridCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL FollowCommand(bxt_plugin*, int argc, const char* const* argv, void*);
 
 	std::vector<Command> CameraCommands();

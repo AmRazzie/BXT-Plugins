@@ -717,6 +717,7 @@ static bool params_on_stack;
 static int triangle_calls = 1;
 static std::vector<float> drawn_origins;
 static int camera_viewport[4];
+static std::vector<std::array<int, 4>> viewports; // Of every view in the frame.
 
 static void RunHudEvent()
 {
@@ -738,6 +739,7 @@ static void GameRenderView()
 			used.nextView = 0;
 		}
 		drawn_origins.push_back(used.vieworg[0]);
+		viewports.push_back({ used.viewport[0], used.viewport[1], used.viewport[2], used.viewport[3] });
 		if (views == 1)
 			std::copy(used.viewport, used.viewport + 4, camera_viewport);
 		if (!used.onlyClientDraw) {
@@ -761,6 +763,7 @@ static void __cdecl GameUpdateScreen()
 	params.viewport[3] = 480;
 	views = 0;
 	drawn_origins.clear();
+	viewports.clear();
 	GameRenderView();
 	if (draw_hud) {
 		Detour<void __cdecl(float, int)>("client:HUD_Redraw")(0, 0);
@@ -919,6 +922,44 @@ static void TestPlugin()
 	Command("bxt_camera_switch");
 	DrawFrame();
 	CHECK(DrawFrame() == 3 && camera_viewport[2] < 640);
+
+	// Two cameras split the screen, each with its own place, and the player's view is under them.
+	Command("bxt_camera_add", { "second" });
+	Command("bxt_camera_set", { "70", "0", "0", "0", "0" });
+	Command("bxt_camera_grid");
+	DrawFrame();
+	CHECK(DrawFrame() == 4);
+	using Rectangle = std::array<int, 4>;
+	CHECK((viewports[1] == Rectangle{ 1, 121, 318, 238 } && viewports[2] == Rectangle{ 321, 121, 318, 238 } && viewports[3] == Rectangle{ 0, 0, 640, 480 }));
+	CHECK(drawn_origins[1] == 11 && drawn_origins[2] == 70 && params.vieworg[0] == 11 && !gl_scissor);
+	fake.drawn.clear();
+	DrawFrame();
+	CHECK(fake.drawn.find("second") != std::string::npos);
+	// Another selected one doesn't change which is where.
+	Command("bxt_camera_previous");
+	DrawFrame();
+	CHECK(DrawFrame() == 4 && drawn_origins[1] == 11 && drawn_origins[2] == 70);
+	// A video of the camera is the selected one in the whole window, and the screen still has the grid.
+	Command("bxt_camera_record", { "grid" });
+	CHECK(Printed("Recording the camera's view."));
+	params.frametime = 0.1f;
+	fake_video.steps.clear();
+	CHECK(DrawFrame() == 5);
+	CHECK((viewports[1] == Rectangle{ 0, 0, 640, 480 } && viewports[2] == Rectangle{ 1, 121, 318, 238 }));
+	CHECK((fake_video.steps == std::vector<std::string>{ "save", "take", "hud" }));
+	Command("bxt_camera_record");
+	// Only the ones that are meant to be in it.
+	fake.cvars["bxt_camera_in_grid"] = "0";
+	DrawFrame();
+	CHECK((DrawFrame() == 3 && drawn_origins[1] == 70 && viewports[1] == Rectangle{ 0, 0, 640, 480 }));
+	fake.cvars["bxt_camera_in_grid"] = "1";
+	Command("bxt_camera_grid");
+	DrawFrame();
+	CHECK(DrawFrame() == 3 && camera_viewport[2] < 640);
+	Command("bxt_camera_next");
+	Command("bxt_camera_remove");
+	DrawFrame();
+	fake.drawn.clear();
 
 	// Entity 7 is only for the camera, and the player's set doesn't change.
 	const auto send = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");

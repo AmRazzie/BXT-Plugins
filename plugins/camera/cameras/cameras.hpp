@@ -49,6 +49,7 @@ namespace camera
 		// auto_use is 1. The others are for when and how the next one comes after this one.
 		float auto_use = 1, auto_when = 0, auto_seconds = 5, auto_lost = 1, auto_random = 0;
 		float glide = 0; // How many seconds the view takes to go to this camera.
+		float in_grid = 1; // 0 or 1. Whether the grid shows it.
 		// The path. These are 0 or 1: it starts when the camera gets selected, and it starts again at its end.
 		float path_start = 1, path_repeat = 0;
 		float path_speed = 1; // Not for the ones with the time of a demo.

@@ -69,10 +69,12 @@ namespace camera
 			has_set = false;
 		}
 		active = new_view != nullptr;
-		if (new_view)
+		if (new_view) {
 			view = *new_view;
-		else
+		} else {
+			grid.clear();
 			ForgetEntities();
+		}
 	}
 
 	bool Camera::IsCameraNext(const ref_params_t& params) const
@@ -87,6 +89,17 @@ namespace camera
 			changed->angles = angles;
 			changed->fov = fov;
 		}
+	}
+
+	void Camera::MoveCell(size_t number, const Vec3& origin, const Vec3& angles, float fov)
+	{
+		for (const auto list : { &grid, &drawn_grid })
+			if (number < list->size()) {
+				auto& changed = (*list)[number];
+				changed.origin = origin;
+				changed.angles = angles;
+				changed.fov = fov;
+			}
 	}
 
 	bool Camera::BeginView(ref_params_t& params, bool third_person)
@@ -107,10 +120,14 @@ namespace camera
 			return false;
 		}
 
-		if (pass == Pass::PLAYER)
+		if (pass == Pass::PLAYER) {
 			BeginCamera(params, third_person);
-		else
+		} else if (pass == Pass::CAMERA && cell + 1 < static_cast<int>(drawn_grid.size())) {
+			EndVideo();
+			BeginCell(params, cell + 1);
+		} else {
 			BeginRestore(params);
+		}
 		return true;
 	}
 
@@ -147,14 +164,16 @@ namespace camera
 
 		const auto picture = game.NextPicture(params.paused ? 0 : params.frametime);
 		for_video = picture == Game::Picture::VIDEO;
-		if (picture == Game::Picture::KEEP
-			|| (!for_video && (!view.corner || view.width < MIN_SIZE || view.height < MIN_SIZE))) {
+		if (grid.empty() && (picture == Game::Picture::KEEP
+			|| (!for_video && (!view.corner || view.width < MIN_SIZE || view.height < MIN_SIZE)))) {
 			// These are only for this frame.
 			kept.clear();
 			return;
 		}
 
 		drawn = view;
+		drawn_grid = grid;
+		cell = -1;
 		requested = last_frame.requested = true;
 		fade_in_views = false;
 		params.nextView = 1;
@@ -165,15 +184,6 @@ namespace camera
 		pass = Pass::CAMERA;
 		last_frame.camera_view = true;
 
-		params.vieworg[0] = drawn.origin.x;
-		params.vieworg[1] = drawn.origin.y;
-		params.vieworg[2] = drawn.origin.z;
-		params.viewangles[0] = drawn.angles.x;
-		params.viewangles[1] = drawn.angles.y;
-		params.viewangles[2] = drawn.angles.z;
-		AngleVectors(params.viewangles, params.forward, params.right, params.up);
-		params.onlyClientDraw = 0;
-		params.nextView = 1;
 
 		// The viewport is still the player's one here.
 		game.GetViewport(window);
@@ -183,7 +193,11 @@ namespace camera
 			game.SetScissor(window);
 			game.ClearToBlack();
 			scissor = true;
+			Look(params, drawn);
+		} else if (!drawn_grid.empty()) {
+			BeginCell(params, 0);
 		} else {
+			Look(params, drawn);
 			BeginCorner(params);
 		}
 
@@ -203,6 +217,49 @@ namespace camera
 			if (entity && entity->model)
 				game.AddVisibleEntity(ET_PLAYER, entity);
 		}
+	}
+
+	void Camera::Look(ref_params_t& params, const CameraView& from)
+	{
+		params.vieworg[0] = from.origin.x;
+		params.vieworg[1] = from.origin.y;
+		params.vieworg[2] = from.origin.z;
+		params.viewangles[0] = from.angles.x;
+		params.viewangles[1] = from.angles.y;
+		params.viewangles[2] = from.angles.z;
+		AngleVectors(params.viewangles, params.forward, params.right, params.up);
+		params.onlyClientDraw = 0;
+		params.nextView = 1;
+		current_fov = from.fov;
+	}
+
+	void Camera::BeginCell(ref_params_t& params, int number)
+	{
+		cell = number;
+		const auto& from = drawn_grid[number];
+		Look(params, from);
+		params.viewport[0] = player.viewport[0] + from.x;
+		params.viewport[1] = player.viewport[1] + from.y;
+		params.viewport[2] = from.width;
+		params.viewport[3] = from.height;
+		// The first one covers the player's view with black, also between the cells.
+		if (number == 0) {
+			game.SetScissor(window);
+			game.ClearToBlack();
+		}
+		int inside[4];
+		Corner(from, player.viewport, window, inside);
+		game.SetScissor(inside);
+		scissor = true;
+	}
+
+	void Camera::EndVideo()
+	{
+		if (!for_video)
+			return;
+		game.SetScissor(nullptr);
+		game.EndVideoPicture(drawn);
+		for_video = false;
 	}
 
 	void Camera::BeginCorner(ref_params_t& params)
@@ -252,7 +309,7 @@ namespace camera
 			changed_fov = &engine_fov;
 			player_fov = engine_fov;
 		}
-		engine_fov = drawn.fov;
+		engine_fov = current_fov;
 	}
 
 	void Camera::RestoreFov()
@@ -277,11 +334,7 @@ namespace camera
 		params.onlyClientDraw = 1;
 		params.nextView = 0;
 
-		if (for_video) {
-			game.SetScissor(nullptr);
-			game.EndVideoPicture(drawn);
-			for_video = false;
-		}
+		EndVideo();
 
 		// Nothing gets through this.
 		const int nothing[] = { 0, 0, 0, 0 };
@@ -308,6 +361,7 @@ namespace camera
 		viewmodel = nullptr;
 		viewmodel_model = nullptr;
 		pass = Pass::PLAYER;
+		cell = -1;
 		requested = false;
 	}
 
@@ -332,7 +386,13 @@ namespace camera
 		extra_count = far_count = new_count = 0;
 		everything = player_set && SendsEverything();
 		has_set = active && view.far_entities && player_set && game.VisibleSet(view.origin, player_set, set);
-		own_count = has_set || everything || (active && view.target) ? game.CountVisible(player_set) : 0;
+		// Also what's near the cameras of the grid.
+		std::vector<unsigned char> more;
+		for (const auto& other : grid)
+			if (has_set && game.VisibleSet(other.origin, player_set, more))
+				for (size_t i = 0; i < set.size() && i < more.size(); ++i)
+					set[i] |= more[i];
+		own_count = has_set || everything || (active && HasTarget()) ? game.CountVisible(player_set) : 0;
 		near_count = own_count;
 		if (has_set && everything) {
 			// What the camera shows is more important than the rest.
@@ -349,7 +409,8 @@ namespace camera
 			BeginPacket(player_set);
 		last_index = index;
 
-		const bool is_target = active && player_set && index == view.target;
+		const bool is_target = active && player_set && (index == view.target
+			|| std::any_of(grid.begin(), grid.end(), [index](const CameraView& one) { return index == one.target; }));
 		if (added || !(has_set || is_target) || index <= 0 || index >= MAX_ENTITIES)
 			return nullptr;
 		// The player's own entities must never be left out because of the camera.
