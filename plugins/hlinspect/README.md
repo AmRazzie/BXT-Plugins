@@ -16,13 +16,16 @@ It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chron
 
 | Command | What it does |
 | --- | --- |
-| `hli_npc_track_add` | Shows the state, schedule, task, position and more next to the monster you aim at. |
-| `hli_npc_track_del` | Stops showing it for all monsters. |
-| `hli_npc_track_list` | Lists these monsters. |
+| `hli_npc_track_add` | Shows the name, state, schedule, task, position and more next to the monster you aim at. |
+| `hli_npc_track_name <name>` | Gives the monster you aim at your own name, and tracks it. Without a name, removes it. |
+| `hli_npc_track_del` | Stops showing it for all monsters, and forgets them. |
+| `hli_npc_track_list` | Lists these monsters, also the ones that aren't on this map. |
 | `hli_cine_radius_nearest_add` | Shows the radius of the nearest scripted sequence. Needs `hli_cine 1`. |
 | `hli_cine_radius_nearest_del` | Hides the nearest of the shown ones. |
 | `hli_cine_radius_all`, `hli_cine_radius_clear` | Shows or hides all of them. |
 | `hli_status` | Shows what the plugin found in the game's library. |
+
+Tracked monsters are remembered when you change the level or load a save, until you quit the game or unload the plugin. The game makes all monsters anew then, so the plugin finds them by their type, names from the map, model and the places where it has seen them. Monsters with the same name are numbered. Identical monsters that stand or walk very close together can get each other's numbers.
 
 Differences from the original:
 
