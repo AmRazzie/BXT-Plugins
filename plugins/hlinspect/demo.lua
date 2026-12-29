@@ -140,6 +140,14 @@ local PARTS = {
 				m.label = if data ~= "" then data else nil
 			end,
 		},
+		{ -- The name that the player gave it, also if it wasn't tracked. Demos from before version 1.4 don't have it.
+			pack = function(m)
+				return text(m.name)
+			end,
+			unpack = function(m, data)
+				m.name = if data ~= "" then data else nil
+			end,
+		},
 	},
 	[SCRIPT] = {
 		{
@@ -325,15 +333,19 @@ end
 local function sample(player)
 	local changes = {}
 
-	local labels = {}
+	local records = {}
 	for _, record in track.all() do
 		if record.entity and record.entity.valid then
-			labels[record.entity.index] = track.label(record)
+			records[record.entity.index] = record
 		end
 	end
 	local monsters = scene.monsters(EVERYTHING)
 	for _, monster in monsters do
-		monster.label = labels[monster.index]
+		local record = records[monster.index]
+		if record then
+			monster.label = if record.shown then track.label(record) else nil
+			monster.name = record.name
+		end
 	end
 	add_things(changes, MONSTER, monsters)
 
@@ -520,30 +532,34 @@ function demo.level()
 	return if things then things[LEVEL][0] or {} else {}
 end
 
+-- The name that the player gave it, now or while recording.
+function demo.name(monster)
+	return choices.names[monster.id] or monster.name
+end
+
 function demo.label(monster)
 	local name = choices.names[monster.id]
+	if not name and monster.label then
+		return monster.label
+	end
+	name = name or monster.name
 	if name then
 		return `{name} ({monster.classname})`
 	end
-	return monster.label or (if monster.targetname then `{monster.classname} - {monster.targetname}` else monster.classname)
+	return if monster.targetname then `{monster.classname} - {monster.targetname}` else monster.classname
 end
 
--- The monsters that were tracked while recording, and the ones that were chosen now.
-function demo.tracked()
-	local list = {}
-	for _, monster in demo.monsters() do
-		if choices.shown[monster.id] or (monster.label and not choices.hide_recorded) then
-			table.insert(list, monster)
-		end
-	end
-	return list
+-- Whether it was tracked while recording, or chosen now.
+function demo.is_tracked(monster)
+	return choices.shown[monster.id] or (monster.label ~= nil and not choices.hide_recorded)
 end
 
-function demo.track(monster, name)
+function demo.track(monster)
 	choices.shown[monster.id] = true
-	if name then
-		choices.names[monster.id] = if name ~= "" then name else nil
-	end
+end
+
+function demo.rename(monster, name)
+	choices.names[monster.id] = if name ~= "" then name else nil
 end
 
 function demo.track_none()

@@ -1,4 +1,4 @@
--- Remembers the tracked monsters. Loading a level or a save makes all entities anew, so the monsters are found again
+-- Remembers the tracked monsters, and the ones that only have a name from the player. Loading a level or a save makes all entities anew, so the monsters are found again
 -- by what they are and where they've been.
 
 local CLOSE = 128 -- How far a monster can be from where it was seen.
@@ -18,7 +18,8 @@ local function same_entity(a, b)
 	return a ~= nil and a.valid and a.index == b.index
 end
 
-local function find(entity)
+-- The remembered monster of the entity, or nil.
+function track.find(entity)
 	for _, record in records do
 		if same_entity(record.entity, entity) then
 			return record
@@ -180,8 +181,9 @@ function track.update()
 	end
 end
 
-function track.add(entity)
-	local record = find(entity)
+-- Remembers the monster. It's only shown on its own after setting record.shown.
+function track.remember(entity)
+	local record = track.find(entity)
 	if not record then
 		record = {
 			entity = entity,
@@ -197,6 +199,20 @@ function track.add(entity)
 	return record
 end
 
+function track.add(entity)
+	local record = track.remember(entity)
+	record.shown = true
+	return record
+end
+
+function track.rename(record, name)
+	record.name = if name ~= "" then name else nil
+	-- Without a name, there's nothing left to remember about the ones that aren't tracked.
+	if not record.name and not record.shown then
+		table.remove(records, table.find(records, record))
+	end
+end
+
 function track.clear()
 	table.clear(records)
 end
@@ -205,11 +221,12 @@ function track.all()
 	return records
 end
 
+local function game_label(thing)
+	return if thing.targetname then `{thing.classname} - {thing.targetname}` else thing.classname
+end
+
 local function base_label(record)
-	if record.name then
-		return `{record.name} ({record.classname})`
-	end
-	return if record.targetname then `{record.classname} - {record.targetname}` else record.classname
+	return if record.name then `{record.name} ({record.classname})` else game_label(record)
 end
 
 -- The name of the monster, with a number if there are more with the same one.
@@ -225,6 +242,12 @@ function track.label(record)
 		end
 	end
 	return if count > 1 then `{label} #{number}` else label
+end
+
+-- Also for monsters that aren't remembered.
+function track.entity_label(entity)
+	local record = track.find(entity)
+	return if record then track.label(record) else game_label(entity)
 end
 
 return track
