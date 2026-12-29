@@ -624,6 +624,19 @@ namespace
 		menu.Close();
 	}
 
+	// Why the player can't use the menu now, or nullptr. From plugin API 9, the player can turn off the keybinds of all
+	// plugins and hide what they draw.
+	const char* MenuIsOff()
+	{
+		if (api->version < 9)
+			return nullptr;
+		if (api->keys_off(plugin))
+			return "The menu needs the keybinds of plugins. Turn them on with bxt_plugins_keys 1.";
+		if (api->hud_hidden(plugin))
+			return "The preset menu is hidden. Show it with bxt_plugins_hud presets 1, or with bxt_plugins_hud all 1 if all plugins are hidden.";
+		return nullptr;
+	}
+
 	bool ConsoleOpen()
 	{
 		const auto client = Client();
@@ -770,7 +783,7 @@ namespace
 	{
 		if (frames_to_restore > 0 && --frames_to_restore == 0 && actions.Restores() && loading::step == loading::Step::NONE)
 			actions.Restore();
-		if (menu.IsOpen() && ++frames_not_drawn > 30)
+		if (menu.IsOpen() && (++frames_not_drawn > 30 || MenuIsOff()))
 			CloseMenu();
 		Actions::Result result;
 		if (loading::Frame(result)) {
@@ -790,6 +803,10 @@ namespace
 		const auto level = client ? client->pfnGetLevelName() : nullptr;
 		if (!level || !*level) {
 			Print("Load a map first, the menu is only there in the game.");
+			return;
+		}
+		if (const auto reason = MenuIsOff()) {
+			Print(reason);
 			return;
 		}
 		if (ConsoleOpen())

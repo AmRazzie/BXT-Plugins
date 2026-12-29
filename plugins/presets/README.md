@@ -12,7 +12,7 @@ It works with `sv_cheats 0`, and needs a Bunnymod XT library with plugin API 5 a
 
 ## The menu
 
-Use the mouse, or the keys that are written on the buttons. The arrow keys and the mouse wheel choose a preset. The menu is only there while you are in a map, and the game goes on behind it.
+Use the mouse, or the keys that are written on the buttons. The arrow keys and the mouse wheel choose a preset. The menu is only there while you are in a map, and the game goes on behind it. It doesn't open while the keybinds of plugins are off with `bxt_plugins_keys`, or while it's hidden with `bxt_plugins_hud`.
 
 A preset can include any of these, and you choose which ones when you save or update it:
 
