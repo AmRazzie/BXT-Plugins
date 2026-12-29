@@ -294,10 +294,35 @@ function game.sound_positions()
 end
 
 -- The node graph. Reading it takes a while, so it's only done after something in its header changes.
--- Links are a buffer with the positions of both ends, which is the fastest to draw.
+-- Links are a buffer with the positions of both ends, which is the fastest to draw. Pairs has the numbers of their nodes.
 local NO_LINKS = buffer.create(0)
-local graph = { nodes = {}, links = NO_LINKS, entities = {} }
+local function empty_graph()
+	return { nodes = {}, links = NO_LINKS, pairs = NO_LINKS, entities = {} }
+end
+local NO_GRAPH = empty_graph()
+local graph = NO_GRAPH
 local graph_header
+
+-- Makes the positions from a buffer with two 16-bit numbers of nodes for each link.
+function game.links(nodes, pairs_of_nodes)
+	local count = buffer.len(pairs_of_nodes) // 4
+	local used, ends = 0, buffer.create(count * 24)
+	for i = 0, count - 1 do
+		local from = nodes[buffer.readu16(pairs_of_nodes, i * 4) + 1]
+		local to = nodes[buffer.readu16(pairs_of_nodes, i * 4 + 2) + 1]
+		if from and to then
+			for _, point in { from, to } do
+				buffer.writef32(ends, used, point.x)
+				buffer.writef32(ends, used + 4, point.y)
+				buffer.writef32(ends, used + 8, point.z)
+				used += 12
+			end
+		end
+	end
+	local links = buffer.create(used)
+	buffer.copy(links, 0, ends, 0, used)
+	return links
+end
 
 -- The same graph can come back after loading a map, but with new entities.
 function game.forget_graph()
@@ -308,7 +333,7 @@ function game.graph()
 	local address = memory.world_graph()
 	local data = address and memory.read(address, 0x20)
 	if not data then
-		return { nodes = {}, links = NO_LINKS, entities = {} }
+		return NO_GRAPH
 	end
 
 	local header = buffer.tostring(data)
@@ -316,7 +341,7 @@ function game.graph()
 		return graph
 	end
 	graph_header = header
-	graph = { nodes = {}, links = NO_LINKS, entities = {} }
+	graph = empty_graph()
 
 	local node_count, link_count = buffer.readi32(data, 0x18), buffer.readi32(data, 0x1c)
 	if node_count <= 0 or node_count > NODE_LIMIT then
@@ -339,19 +364,13 @@ function game.graph()
 	if not links then
 		return graph
 	end
-	local found, used, ends = {}, 0, buffer.create(link_count * 24)
-	local function add(point)
-		buffer.writef32(ends, used, point.x)
-		buffer.writef32(ends, used + 4, point.y)
-		buffer.writef32(ends, used + 8, point.z)
-		used += 12
-	end
+	local found, used, numbers = {}, 0, buffer.create(link_count * 4)
 	for i = 0, link_count - 1 do
-		local from = graph.nodes[buffer.readi32(links, i * 0x18) + 1]
-		local to = graph.nodes[buffer.readi32(links, i * 0x18 + 4) + 1]
-		if from and to then
-			add(from)
-			add(to)
+		local from, to = buffer.readi32(links, i * 0x18), buffer.readi32(links, i * 0x18 + 4)
+		if graph.nodes[from + 1] and graph.nodes[to + 1] then
+			buffer.writeu16(numbers, used, from)
+			buffer.writeu16(numbers, used + 2, to)
+			used += 4
 		end
 
 		-- Something in the way, for example a door.
@@ -364,8 +383,9 @@ function game.graph()
 			end
 		end
 	end
-	graph.links = buffer.create(used)
-	buffer.copy(graph.links, 0, ends, 0, used)
+	graph.pairs = buffer.create(used)
+	buffer.copy(graph.pairs, 0, numbers, 0, used)
+	graph.links = game.links(graph.nodes, graph.pairs)
 	return graph
 end
 

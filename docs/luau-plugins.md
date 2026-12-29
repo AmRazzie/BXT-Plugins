@@ -72,6 +72,10 @@ Positions, velocities and angles are Luau [vectors](https://luau.org/library#vec
 | `"stuck"` | The player is stuck. `bxt.set_ground_entity(number)` works only here. |
 | `"unload"` | The plugin is about to be unloaded. |
 | `"plugin_load"`, `"plugin_unload"` | Another plugin has been loaded, or is about to be unloaded. Gets its name. Needs API 5. |
+| `"demo_record"` | Recording a demo has started, or goes on in another level. Needs API 7, like the ones below. |
+| `"demo_play"` | A demo has started to play, or goes on in another level. |
+| `"demo_stop"` | Recording or playing has ended. |
+| `"demo_data"` | The playing demo has data from this plugin. Gets it as a [buffer](https://luau.org/library#buffer-library). |
 
 ### Drawing
 
@@ -111,6 +115,31 @@ These need a running server, so they return `nil` or an empty list in demos and 
 | `bxt.move()` | The player movement state: `on_ground`, `count`, and `physents` with `index`, `name`, `info`, `active` and `entity`. |
 
 Entities have the fields of `entvars_t`, such as `entity.classname`, `entity.origin`, `entity.health` or `entity.groundentity`, and also `index`, `valid`, `private_data` and `entvars`. Fields that aren't set are `nil`, and so are all fields after the entity is removed. Entities can't be changed from scripts.
+
+### Demos
+
+A plugin can save its own data in the demos that the player records, and gets it back at the same moment when the demo is played. Demos with data also play without the plugin. Needs API 7.
+
+| Function | |
+| --- | --- |
+| `bxt.demo.write(data)` | Saves a string or a buffer of up to 1 MB. Returns `false` if no demo is being recorded, or if `"demo_record"` hasn't come yet. |
+| `bxt.demo.recording()`, `bxt.demo.playing()` | |
+
+```lua
+bxt.on("demo_record", function()
+	bxt.demo.write("1 hello") -- 1 is the version of the data.
+end)
+
+bxt.on("demo_data", function(data)
+	print(buffer.tostring(data))
+end)
+```
+
+- At `"demo_record"`, save everything that is needed from there on, and later only what changes, to keep demos small.
+- At `"demo_play"`, forget everything from before. A demo can start again at any time, for example when the camera plugin goes back in it.
+- Start the data with a number for its version, so that newer versions of the plugin can still read old demos.
+- The data belongs to the name of the plugin's folder. If the folder gets another name, the plugin doesn't get the data of older demos.
+- Plugins that are loaded in the middle of a demo get `"demo_record"` or `"demo_play"` too.
 
 ### Memory
 
