@@ -79,7 +79,8 @@ namespace camera
 			// Also if the console was opened in the meantime.
 			if (!down)
 				control::held.erase(key);
-			if (menu_keys::Take(key, down))
+			// The menu is closed while the keybinds are off, but it can still have keys that aren't up yet.
+			if ((!down || !KeysOff()) && menu_keys::Take(key, down))
 				return;
 			// While a level loads, the engine can miss that a button is up. Then it ignores the next click, because it thinks that
 			// the button is still held. Unlike other keys, the system never repeats these.
@@ -118,6 +119,8 @@ namespace camera
 		int __cdecl HUD_Key_Event(int down, int key, const char* binding)
 		{
 			game_got_key = ever_got_key = true;
+			if (down && KeysOff())
+				return next_HUD_Key_Event(down, key, binding);
 			// Only if Key_Event() wasn't found, or if this version of the game is wrong about the console.
 			if (down && menu_keys::ForMenu(key)) {
 				WithDemo([&] {

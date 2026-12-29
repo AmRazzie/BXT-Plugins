@@ -857,7 +857,7 @@ namespace camera
 
 	bool MenuShowsDemos()
 	{
-		return menu.IsOpen() || (menu.DemosDetached() && !Enabled(cvars.hide_hud));
+		return menu.IsOpen() || (menu.DemosDetached() && !NoHud());
 	}
 
 	bool MenuBusy()
@@ -869,7 +869,7 @@ namespace camera
 	{
 		if (menu.IsOpen())
 			return pointer_key || !menu.HasPointerKey();
-		return pointer_key && menu.Detached() && !Enabled(cvars.hide_hud);
+		return pointer_key && menu.Detached() && !NoHud();
 	}
 
 	bool MenuSharesKeys()
@@ -1054,6 +1054,11 @@ namespace camera
 		{
 			if (LoadedMap().empty())
 				return false;
+			if (KeysOff() || PluginHidden()) {
+				Print(KeysOff() ? "The menu needs the keybinds of plugins. Turn them on with bxt_plugins_keys 1."
+					: "The camera plugin is hidden. Show it with bxt_plugins_hud camera 1, or with bxt_plugins_hud all 1 if all plugins are hidden.");
+				return false;
+			}
 			const bool console = menu_keys::ConsoleOpen();
 			if (console)
 				Print("Close the console to use the menu. To open it with a key: bind F8 bxt_camera_menu");
@@ -1105,7 +1110,7 @@ namespace camera
 		{
 			if (Map().empty())
 				return false;
-			const bool open = MenuOpen(), detached = menu.Detached(), all = Enabled(cvars.game_keys);
+			const bool open = MenuOpen(), detached = menu.Detached() && !PluginHidden(), all = Enabled(cvars.game_keys);
 			const bool shares = menu.HasPointerKey();
 			if ((open || detached || all) && PressPointer(key))
 				return true;
@@ -1206,7 +1211,7 @@ namespace camera
 		{
 			// The detached buttons only change their tab. If they already have it, or with the key for the pointer, it's for the whole menu.
 			const bool buttons = !menu.IsOpen() && menu.ButtonTab() != tab && (tab == MenuTab::CAMERAS || tab == MenuTab::PATH) && menu.TabDetached() && menu.HasPointerKey() && !pointer_key
-				&& !Enabled(cvars.hide_hud);
+				&& !NoHud();
 			if (buttons)
 				menu.ShowTab(tab);
 			else if (menu.IsOpen() && menu.Tab() == tab)
@@ -1311,7 +1316,7 @@ namespace camera
 		menu_frames = 0;
 		GameCanvas canvas(screen);
 		if (!menu.IsOpen()) {
-			if (Enabled(cvars.hide_hud))
+			if (NoHud())
 				return;
 			menu.Draw(canvas, nullptr);
 			constexpr double NOTICE_SECONDS = 3;
@@ -1335,13 +1340,21 @@ namespace camera
 	void UpdateMenu()
 	{
 		TakeOpenKeys();
+		if (KeysOff() || PluginHidden()) {
+			menu.Close();
+			if (pointer_key)
+				StopPointer();
+		}
+		// The keys and the mouse are for the player again.
+		if (KeysOff())
+			control::Stop();
 		if (menu.AsksForFfmpeg() && (HasFfmpeg() || !Enabled(cvars.record_ffmpeg)))
 			menu.ForgetFfmpeg();
 		const auto followed = UpdateAiming();
 		if (!followed.empty())
 			menu.IsOpen() ? menu.Tell(followed) : Tell(followed);
 		// Nothing is left to click, or the player chose another key for it.
-		const bool shown = menu.IsOpen() || (menu.Detached() && !Enabled(cvars.hide_hud));
+		const bool shown = menu.IsOpen() || (menu.Detached() && !NoHud());
 		if (control::Held() && !MenuHasMouse())
 			control::StopTurning();
 		if (pointer_key && ((pointer_stays && !shown) || !menu.IsPointerKey(pointer_key)))

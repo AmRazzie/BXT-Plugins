@@ -8042,6 +8042,100 @@ static void TestUsage(const std::filesystem::path& folder)
 	std::filesystem::remove(report);
 }
 
+namespace camera
+{
+	extern const bxt_api* api;
+	bool MenuOpen();
+	namespace control { extern bool enabled; }
+}
+
+// The player hides the plugin or turns off the keybinds of all plugins, with the commands of Bunnymod XT.
+static void TestToggles()
+{
+	static bool hidden, keys_off;
+	hidden = keys_off = false;
+	const auto old_api = camera::api;
+	static bxt_api api;
+	api = *old_api;
+	api.version = 9;
+	api.hud_hidden = [](bxt_plugin*) { return static_cast<int>(hidden); };
+	api.keys_off = [](bxt_plugin*) { return static_cast<int>(keys_off); };
+	camera::api = &api;
+	const auto cvars = fake.cvars;
+	const auto frame = [] {
+		fake.events[BXT_EVENT_FRAME](nullptr, "", nullptr);
+		fake.drawn.clear(); fake.selected.clear();
+		return DrawFrame();
+	};
+	const auto press = [](int key, int down) {
+		game_key = 0;
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, down);
+		return game_key == key;
+	};
+	const auto drawn = [](const char* text) { return fake.drawn.find(text) != std::string::npos; };
+	params.nextView = 0;
+
+	Command("bxt_camera_place");
+	frame();
+	CHECK(frame() == 3);
+	Command("bxt_camera_menu");
+	frame();
+	CHECK(MenuOpen() && drawn("Options"));
+	CHECK(!press('z', 1));
+
+	// The menu closes, and the picture goes away.
+	hidden = true;
+	frame();
+	CHECK(!MenuOpen() && frame() == 1 && !drawn("Options"));
+	press('z', 0);
+	CHECK(press('z', 1));
+	press('z', 0);
+	fake.console.clear();
+	Command("bxt_camera_menu");
+	CHECK(!MenuOpen() && Printed("bxt_plugins_hud camera 1"));
+	// The camera's view on the whole screen stays.
+	Command("bxt_camera_switch");
+	frame();
+	CHECK(frame() == 3);
+	Command("bxt_camera_switch");
+	hidden = false;
+	frame();
+	CHECK(frame() == 3);
+
+	// Without keybinds.
+	Command("bxt_camera_menu");
+	frame();
+	CHECK(MenuOpen() && !press('z', 1));
+	keys_off = true;
+	frame();
+	CHECK(!MenuOpen());
+	press('z', 0);
+	CHECK(press('z', 1));
+	press('z', 0);
+	fake.console.clear();
+	Command("bxt_camera_menu");
+	CHECK(!MenuOpen() && Printed("bxt_plugins_keys 1"));
+	CHECK(frame() == 3);
+	// The player can move again.
+	keys_off = false;
+	Command("bxt_camera_control");
+	frame();
+	CHECK(control::enabled);
+	keys_off = true;
+	frame();
+	CHECK(!control::enabled);
+	// In a demo, keys still get to the game without opening its menu.
+	demo_playing = 1;
+	CHECK(press('z', 1));
+	press('z', 0);
+	demo_playing = 0;
+	keys_off = false;
+	Command("bxt_camera_remove");
+	frame();
+	fake.cvars = cvars;
+	camera::api = old_api;
+}
+
 // Shows how many checks each part had, so that a part that didn't run is noticed.
 template<typename Part>
 static void Run(const char* name, Part part)
@@ -8087,6 +8181,7 @@ int main(int, char** argv)
 	Run("TestBelongs", [&] { TestBelongs(); });
 	Run("TestKinds", [&] { TestKinds(std::filesystem::absolute(argv[0]).parent_path() / "kinds.txt"); });
 	Run("TestUsage", [&] { TestUsage(std::filesystem::absolute(argv[0]).parent_path()); });
+	Run("TestToggles", [&] { TestToggles(); });
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;
 }

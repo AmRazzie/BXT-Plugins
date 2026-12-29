@@ -335,7 +335,8 @@ namespace camera
 		}
 
 		CameraView settings;
-		settings.corner = show;
+		// A view on the whole screen isn't a part of the HUD.
+		settings.corner = show && (whole_screen || !PluginHidden());
 		// MoveCamera() changes these before they are drawn, but the server already needs to know what's near the camera.
 		if (!shown)
 			shown = Glide::View{ placed->place, placed->Fov() };
@@ -386,7 +387,7 @@ namespace camera
 			cell_names.push_back({ camera.name, cell.x, cell.y, &camera == Selected() });
 		}
 		view->SetGrid(cells);
-		const bool in_corner = show && cells.empty();
+		const bool in_corner = settings.corner;
 
 		// Below the names of the grid.
 		int y = in_corner ? settings.y + 5 : cells.empty() ? MARGIN : 5 + screen.line_height;

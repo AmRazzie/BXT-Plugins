@@ -73,6 +73,7 @@ The menu has everything of the plugin in the tabs **Cameras**, **Path**, **Demos
 - Your own values of `bxt_hud`, `bxt_disable_hud` and `crosshair` stay the same, so the HUD comes back like it was.
 - The camera's picture has its own button, **Hide picture**, and your weapon has the game's `r_drawviewmodel 0`.
 - What other plugins draw stays.
+- To hide everything of the camera plugin instead, use `bxt_plugins_hud camera`, which needs plugin API 9. The camera's view stays if it's on the whole screen. `bxt_plugins_keys` turns off its keys, together with the keybinds of all other plugins. The menu can't be opened during either of them, and with the keybinds off you can't fly a camera.
 - For videos you don't need this. The camera's view never has a HUD, and [an option](CAMERAS.md#what-videos-have) leaves it out of the main view.
 
 ## Problems

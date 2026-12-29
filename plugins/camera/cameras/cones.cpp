@@ -132,7 +132,7 @@ namespace camera
 	std::vector<LevelLines> CameraCones(bool in_picture)
 	{
 		const int wanted = static_cast<int>(Number(cvars.cones, 0, 2)); // None, the selected one or all.
-		if (wanted == 0 || Enabled(cvars.hide_hud))
+		if (wanted == 0 || NoHud())
 			return {};
 		std::vector<float> selected, others;
 		const auto add = [](std::vector<float>& lines, const PathPoint& camera) {

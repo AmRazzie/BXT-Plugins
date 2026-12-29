@@ -391,7 +391,7 @@ namespace camera
 			// The path of the selected camera, or nothing if there's none.
 			std::vector<LevelLines> Lines()
 			{
-				const auto placed = Enabled(cvars.hide_hud) ? nullptr : Selected();
+				const auto placed = NoHud() ? nullptr : Selected();
 				if (!placed || placed->path.points.empty() || IsBehind(*placed))
 					return {};
 				const auto& path = placed->path;
