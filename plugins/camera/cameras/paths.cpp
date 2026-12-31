@@ -117,15 +117,15 @@ namespace camera
 			return now >= 0 ? !path.off && now >= path.points.back().time : !path.runs && path.time >= path.points.back().time;
 		}
 
-		bool Step(PlacedCamera& camera, bool selected_now, double passed)
+		bool Step(PlacedCamera& camera, bool selected_now, bool controlled, double passed)
 		{
 			auto& path = camera.path;
 			const bool moved = std::exchange(path.moves, false), starts = std::exchange(path.starts, false) || selected_now;
 			if (path.points.size() < 2 || IsBehind(camera))
 				return false;
-			if (starts && camera.settings.path_start != 0 && !path.off && !control::enabled)
+			if (starts && camera.settings.path_start != 0 && !path.off && !controlled)
 				Start(camera);
-			if (control::enabled) {
+			if (controlled) {
 				if (moved)
 					SetNumber(cvars.fov, camera.fov = path.fov);
 				if (moved) usage::Accept(cvars.fov);

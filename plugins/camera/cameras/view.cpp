@@ -297,7 +297,7 @@ namespace camera
 	std::vector<PlacedCamera*> GridCameras()
 	{
 		std::vector<PlacedCamera*> in_grid;
-		if (!Enabled(cvars.grid) || !Enabled(cvars.show) || freecam::camera || control::enabled || !Selected())
+		if (!Enabled(cvars.grid) || !Enabled(cvars.show) || freecam::camera || !Selected())
 			return in_grid;
 		auto& list = cameras[Map()];
 		for (size_t i = 0; i < list.All().size() && in_grid.size() < MOST_CELLS; ++i) {
@@ -306,7 +306,9 @@ namespace camera
 				in_grid.push_back(&camera);
 		}
 		// It would cover the whole screen, and the player would only see that camera.
-		if (in_grid.size() < 2)
+		// And while the player controls a camera, they have to see it.
+		const bool sees_controlled = !control::enabled || std::find(in_grid.begin(), in_grid.end(), Selected()) != in_grid.end();
+		if (in_grid.size() < 2 || !sees_controlled)
 			in_grid.clear();
 		return in_grid;
 	}

@@ -204,7 +204,7 @@ namespace camera
 	namespace path
 	{
 		// Puts the camera on its path if it moves there now, and returns true then.
-		bool Step(PlacedCamera& camera, bool selected_now, double passed);
+		bool Step(PlacedCamera& camera, bool selected_now, bool controlled, double passed);
 		// The camera where it would be if it was selected, for paths with the time of a demo.
 		PlacedCamera Now(const PlacedCamera& camera);
 		bool Moves(const PlacedCamera& camera);

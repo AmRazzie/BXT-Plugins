@@ -224,7 +224,7 @@ While a level loads, the game can miss that a key or a mouse button is up again.
 
 The camera's position is calculated right before its view is drawn, in the second call of `V_CalcRefdef`. At that time the player and all entities are already where they are in this frame, also in a demo, so the camera is never a frame behind them.
 
-- **Smoothness:** Monsters move in steps of a tenth of a second, and the player's view shakes while walking. So the camera follows a smooth version of the target. A normal average would always be late, and a fast target would leave the picture. So the plugin takes the average, and the average of that, and uses the difference between them to make up for the delay. This is known as a double exponential moving average.
+- **Smoothness:** Monsters move in steps of a tenth of a second, and the game draws their models in between. `DrawnPlace` calculates the same place, because the model would shake in the picture if the camera followed the steps. The player's view also shakes while walking, so the camera follows a smooth version of the target. A normal average would always be late, and a fast target would leave the picture. So the plugin takes the average, and the average of that, and uses the difference between them to make up for the delay. This is known as a double exponential moving average.
 - **Jumps:** With `bxt_camera_follow_steady`, the camera follows the height of the ground where the target last stood, and how tall it is on average. In the air, that height only changes if the target falls below it, or goes up by more than 64 units, which is the highest jump. After 1.5 seconds in the air, it counts as standing, for example on a ladder. The game says if the player is on the ground, also in demos, but depending on the engine, the value in the air is 0 or -1. The plugin finds out which one from the values it has seen. Until then, and for monsters, it checks if the level is right below the feet. A target that stays at the same height for a tenth of a second also stands, and one that goes down and suddenly up again has landed, even if no frame showed it on the ground.
 - **Walls:** For `behind`, the plugin follows a line from the target to the camera through the tree of planes that the level is made of, until it gets into a wall. The camera goes there right away, and slowly back when there's room again. Doors aren't in that tree.
 - **Waiting:** With `bxt_camera_follow_wait`, the plugin checks in every frame if the target is inside the angles of the picture, and follows the same kind of line to find walls. The start is a short glide, because the target is still at the edge of the picture.
@@ -276,7 +276,7 @@ Both videos count their frames with the same clock, so they have the same length
 
 The views of the grid come after each other in the same way, with `nextView`, between the player's view and the one that restores it. A video of the camera is the first of them, over the whole window. Every camera of the grid has its own values for following and gliding, which are swapped in while it's moved.
 
-`GridCameras` gives no cameras if there's only one, because its view would cover the whole screen. The variable stays on, so the grid comes back with a second camera.
+`GridCameras` gives no cameras if there's only one, because its view would cover the whole screen. The variable stays on, so the grid comes back with a second camera. `control::enabled` is only about the selected camera, so the code that moves the other ones must not look at it.
 
 ## Recording sound
 

@@ -13,6 +13,9 @@
 
 namespace camera
 {
+	// Where the game draws the model. Monsters move only ten times in a second, and it draws them in between.
+	Place DrawnPlace(const cl_entity_t& entity, double time);
+
 	// What the camera needs from the game.
 	class BxtGame : public Camera::Game, public Mixer::Game
 	{
