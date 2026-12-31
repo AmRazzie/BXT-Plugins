@@ -142,7 +142,8 @@ What else has to be right:
 - **Field of view:** The engine keeps it in its own variable, `scr_fov_value`. The plugin changes it in `R_SetFrustum`, and puts it back when the camera's view is over. The engine also uses it to skip what's outside of the view, so changing only the drawing would leave holes.
 - **Weapon:** The model of the weapon is taken away during the camera's view and given back after it.
 - **The player:** Your own model isn't in the first-person view, so it's added to the list of visible entities for the camera. That list starts empty in every frame, so nothing has to be removed.
-- **The HUD:** `HUD_Redraw` runs after all views, and ends the camera's part of the frame. For `bxt_camera_hide_hud`, the numbers of `bxt_disable_hud` and `bxt_hud` are different only during this call, and their texts never change, so the console shows what you chose and nothing is saved. The engine draws the crosshair in `DrawCrosshair`. In versions of the game where that isn't found, the number of `crosshair` is `0` instead.
+- **The HUD:** `HUD_Redraw` runs after all views, and ends the camera's part of the frame. For `bxt_camera_hide_hud`, the numbers of `bxt_disable_hud` and `bxt_hud` are different only during this call, and their texts never change, so the console shows what you chose and nothing is saved. The engine draws the crosshair in `DrawCrosshair`. In versions of the game where that isn't found, the number of `crosshair` is `0` instead. `GameHudHidden` tells if the HUD is hidden now, because holding the key for the pointer shows it. That doesn't count during a recording, so it can't get into a video.
+- **Texts:** `DrawInfo` writes everything that isn't in the camera's picture, such as that a demo is paused. It's at the top in the middle, away from `cl_showfps`, the health and the ammo, and looks for another place if a menu or the picture is there. New messages should go through it.
 
 `bxt_camera_switch` uses the same three views, but the camera's rectangle is the whole window.
 
@@ -274,6 +275,8 @@ Both videos count their frames with the same clock, so they have the same length
 ## The grid
 
 The views of the grid come after each other in the same way, with `nextView`, between the player's view and the one that restores it. A video of the camera is the first of them, over the whole window. Every camera of the grid has its own values for following and gliding, which are swapped in while it's moved.
+
+`GridCameras` gives no cameras if there's only one, because its view would cover the whole screen. The variable stays on, so the grid comes back with a second camera.
 
 ## Recording sound
 

@@ -276,7 +276,7 @@ namespace camera
 		struct CellName
 		{
 			std::string name;
-			int x, y;
+			int x, y, width;
 			bool selected;
 		};
 		std::vector<CellName> cell_names;
@@ -284,7 +284,7 @@ namespace camera
 		// Two are next to each other in the middle, and more are in two rows, so they keep the shape of the screen.
 		void PlaceCell(CameraView& cell, const bxt_screen& screen, size_t number, size_t count)
 		{
-			const int columns = count > 1 ? 2 : 1, gap = count > 1 ? 1 : 0;
+			constexpr int columns = 2, gap = 1;
 			const int width = screen.width / columns, height = screen.height / columns;
 			const int top = count == 2 ? (screen.height - height) / 2 : 0;
 			cell.x = static_cast<int>(number) % columns * width + gap;
@@ -305,18 +305,22 @@ namespace camera
 			if (camera.settings.in_grid != 0 && (!camera.away || camera.Travels()))
 				in_grid.push_back(&camera);
 		}
+		// It would cover the whole screen, and the player would only see that camera.
+		if (in_grid.size() < 2)
+			in_grid.clear();
 		return in_grid;
 	}
 
 	void DrawGridNames()
 	{
 		constexpr float SELECTED[] = { 1, 0.7f, 0.1f };
+		// In the middle, because cl_showfps is in a corner of the first one.
 		if (view->HasGrid())
 			for (const auto& cell : cell_names)
-				api->draw_text(plugin, cell.x + 5, cell.y + 5, cell.name.c_str(), cell.selected ? SELECTED : nullptr);
+				api->draw_text(plugin, cell.x + std::max((cell.width - TextWidth(cell.name)) / 2, 5), cell.y + 5, cell.name.c_str(), cell.selected ? SELECTED : nullptr);
 	}
 
-	CameraView DrawView(const bxt_screen& screen)
+	CameraView DrawView(const bxt_screen& screen, std::vector<std::string>& info)
 	{
 		UpdateSettings();
 		freecam::CheckReturn();
@@ -330,7 +334,7 @@ namespace camera
 			shown.reset();
 			glide.Stop();
 			if (recording->Active())
-				api->draw_text(plugin, MARGIN, MARGIN, "Recording waits, there's no camera on this map", nullptr);
+				info.push_back("Recording waits, there's no camera on this map");
 			return {};
 		}
 
@@ -344,6 +348,11 @@ namespace camera
 			settings.target = placed->follow.entity;
 		settings.origin = shown->place.origin;
 		settings.angles = shown->place.angles;
+
+		// The grid takes the place of the whole screen. After it, the player sees the game again.
+		const auto in_grid = GridCameras();
+		if (!in_grid.empty())
+			whole_screen = false;
 
 		const float scale = Number(cvars.size, 0.05f, 1);
 		settings.width = static_cast<int>(screen.width * scale);
@@ -367,7 +376,6 @@ namespace camera
 		settings.player = Enabled(cvars.player);
 		settings.far_entities = Enabled(cvars.far_entities);
 		settings.far_effects = Enabled(cvars.far_effects);
-		const auto in_grid = GridCameras();
 		if (!in_grid.empty())
 			settings.corner = false;
 		view->Set(&settings);
@@ -384,17 +392,13 @@ namespace camera
 			cell.target = camera.follow.mode != Follow::Mode::OFF ? camera.follow.entity : 0;
 			PlaceCell(cell, screen, i, in_grid.size());
 			cells.push_back(cell);
-			cell_names.push_back({ camera.name, cell.x, cell.y, &camera == Selected() });
+			cell_names.push_back({ camera.name, cell.x, cell.y, cell.width, &camera == Selected() });
 		}
 		view->SetGrid(cells);
 		const bool in_corner = settings.corner;
 
-		// Below the names of the grid.
-		int y = in_corner ? settings.y + 5 : cells.empty() ? MARGIN : 5 + screen.line_height;
-		const auto write = [&](const std::string& line) {
-			api->draw_text(plugin, in_corner ? settings.x + 5 : MARGIN, y, line.c_str(), nullptr);
-			y += screen.line_height;
-		};
+		std::vector<std::string> lines;
+		const auto write = [&](const std::string& line) { lines.push_back(line); };
 		if (control::enabled)
 			write(freecam::camera ? "Freecam" : "Controlling the camera");
 		else if (control::Orbiting() && Now() - orbit_at < NAME_SECONDS)
@@ -403,6 +407,19 @@ namespace camera
 			write("Recording " + TimeText(recording->Seconds()));
 		if (cells.empty() && !freecam::camera && Now() - selected_at < NAME_SECONDS && cameras[Map()].All().size() > 1)
 			write("Camera: " + placed->name);
+		if (!in_corner || settings.width > screen.width / 2) {
+			info.insert(info.end(), lines.begin(), lines.end());
+			return in_corner ? settings : CameraView{};
+		}
+		// At the edge of the picture that is further away from the edge of the screen, where cl_showfps and the health are.
+		const int height = static_cast<int>(lines.size()) * screen.line_height;
+		int y = settings.y + settings.height / 2 > screen.height / 2 ? settings.y + 5 : std::max(settings.y + settings.height - 5 - height, settings.y + 5);
+		for (const auto& line : lines) {
+			// A long name can be wider than a small picture, and still has to be on the screen.
+			const int x = std::max(std::min(settings.x + 5, screen.width - MARGIN - TextWidth(line)), 0);
+			api->draw_text(plugin, x, y, line.c_str(), nullptr);
+			y += screen.line_height;
+		}
 		return in_corner ? settings : CameraView{};
 	}
 

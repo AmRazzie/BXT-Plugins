@@ -418,12 +418,19 @@ namespace camera
 		if (show && !FindCamera())
 			return;
 		SetNumber(cvars.grid, show);
+		if (show && Enabled(cvars.show) && !freecam::camera && !control::enabled && GridCameras().empty()) {
+			Print("The grid is on, but it needs two cameras of this map. Until then, you see the game.");
+			return;
+		}
 		Print(show ? "The screen shows up to four cameras of this map. Run bxt_camera_grid again for the game."
 			: "The grid of cameras is off.");
 	}
 
 	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*)
 	{
+		// The selected camera covers the screen instead of the grid.
+		if (!GridCameras().empty())
+			SetNumber(cvars.grid, 0);
 		if (!whole_screen && !freecam::camera) {
 			if (!FindCamera())
 				return;

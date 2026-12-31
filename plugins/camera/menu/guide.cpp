@@ -35,20 +35,26 @@ namespace camera
 		{
 			return "\"" + text + "\"";
 		}
+	}
 
-		std::vector<std::string> Lines(Canvas& canvas, const std::string& text, int width)
-		{
-			std::vector<std::string> lines(1);
-			std::istringstream stream(text);
-			for (std::string word; stream >> word;) {
-				auto& line = lines.back();
-				if (!line.empty() && canvas.TextWidth(line + " " + word) > width)
-					lines.push_back(word);
-				else
-					line += (line.empty() ? "" : " ") + word;
-			}
-			return lines;
+	std::vector<std::string> SplitText(Canvas& canvas, const std::string& text, int width)
+	{
+		std::vector<std::string> lines(1);
+		std::istringstream stream(text);
+		for (std::string word; stream >> word;) {
+			auto& line = lines.back();
+			if (!line.empty() && canvas.TextWidth(line + " " + word) > width)
+				lines.push_back(word);
+			else
+				line += (line.empty() ? "" : " ") + word;
 		}
+		return lines;
+	}
+
+	bool Menu::Covers(const Area& area) const
+	{
+		return (open && Shared(area, panel) > 0) || (ShowsGuide() && Shared(area, guide_area) > 0)
+			|| std::any_of(pieces.begin(), pieces.end(), [&](const Piece& piece) { return Shared(area, piece.area) > 0; });
 	}
 
 	bool Menu::ShowsGuide() const
@@ -492,7 +498,7 @@ namespace camera
 
 		constexpr int LEAST_LINES = 3;
 		const int width = std::min(canvas.TextWidth("While you hold ALT, the mouse is for the menus. When you let"), canvas.width - 4 * GAP) + 2 * GAP;
-		const auto lines = Lines(canvas, text, width - 2 * GAP);
+		const auto lines = SplitText(canvas, text, width - 2 * GAP);
 		const int text_height = std::max(static_cast<int>(lines.size()), LEAST_LINES) * (canvas.line + 2);
 		const int rows = !choices.empty() + counts;
 		PlaceGuide(canvas, width, 2 * GAP + canvas.line + GAP / 2 + text_height + rows * (row_height + 4), picture);

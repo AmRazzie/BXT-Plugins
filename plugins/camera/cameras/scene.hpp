@@ -133,8 +133,9 @@ namespace camera
 	void CheckViews();
 	void ForgetView();
 	// Tells the view what to draw in the next frame. Returns where the picture is, which can be empty.
-	CameraView DrawView(const bxt_screen& screen);
-	// The cameras of this map whose views split the screen, or none if there's no grid now.
+	// Adds what to write on the screen, unless it's written into the picture.
+	CameraView DrawView(const bxt_screen& screen, std::vector<std::string>& info);
+	// The cameras of this map whose views split the screen, or none if there's no grid now. One view alone isn't a grid.
 	std::vector<PlacedCamera*> GridCameras();
 	void DrawGridNames();
 	// The cameras of the grid start to move again, such as after loading a save.

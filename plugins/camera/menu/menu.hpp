@@ -312,6 +312,8 @@ namespace camera
 		std::string RunDemo(MenuAction action);
 		// Where the buttons were in the last frame, or an empty area if they aren't detached. If there's more than one part, it's the first.
 		Area Buttons() const { return pieces.empty() ? Area() : pieces.front().area; }
+		// Whether something of the menus or of the guide is there.
+		bool Covers(const Area& area) const;
 		// What a key does there while the menu is closed. The other keys are for GameAction().
 		MenuAction DetachedAction(int key, bool demo);
 		bool IsPointerKey(int key);
@@ -793,6 +795,8 @@ namespace camera
 	{
 		float x1, y1, x2, y2;
 	};
+	// Between words, so that no line is wider than that.
+	std::vector<std::string> SplitText(Canvas& canvas, const std::string& text, int width);
 	// From one corner to the other. Unlike areas, these can end in the middle of a pixel.
 	void FillBox(const Line& corners, const Color& color);
 	void DrawLines(const std::vector<Line>& lines, float width, const Color& color);

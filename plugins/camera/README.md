@@ -65,6 +65,8 @@ The menu has everything of the plugin in the tabs **Cameras**, **Path**, **Demos
 
 **Hide HUD** in the menu, on all tabs, takes away the HUDs of the game and of Bunnymod XT with the crosshair, everything that you [pinned](MENU.md#pinned-menus), and the [cameras in the level](CAMERAS.md#seeing-the-cameras-in-the-level), for example to watch a demo or to record your screen. What the camera plugin writes about a paused demo is also gone while the menu is closed.
 
+To see everything for a moment, hold Alt, or your own [**Keybind to use the mouse**](MENU.md#playing-while-the-menu-is-open). When you let go, it's hidden again. This needs a pinned or open menu.
+
 | Command or variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_camera_hud` | | Hides the HUD, or shows it again. This is for a key: `bind h "bxt_camera_hud"` |
