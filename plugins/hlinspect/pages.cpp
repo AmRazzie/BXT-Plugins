@@ -187,7 +187,7 @@ namespace hli
 			constexpr int DEAD_COUNT = 3;
 			const int dead = static_cast<int>(Number(cvars.dead, 0, DEAD_COUNT - 1));
 			Row dead_row{ Kind::VALUE, "Dead monsters", DEAD[dead], "The ones that died while playing, or also the ones that the map places dead." };
-			dead_row.change = [dead](bool forward) { Set(cvars.dead, std::to_string((dead + (forward ? 1 : DEAD_COUNT - 1)) % DEAD_COUNT)); };
+			dead_row.change = [=](bool forward) { Set(cvars.dead, std::to_string((dead + (forward ? 1 : DEAD_COUNT - 1)) % DEAD_COUNT)); };
 			const bool scripts = On(cvars.cine), nodes = On(cvars.nodes);
 			auto radius = Switch("Radius of all of them", AllRadius(), "How far each sequence looks for its monster.", ShowAllRadius);
 			radius.available = scripts;

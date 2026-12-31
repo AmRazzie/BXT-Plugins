@@ -198,7 +198,7 @@ namespace hli::pick
 		constexpr int LONGEST = 2;
 		for (auto& view : views)
 			++view.age;
-		views.erase(std::remove_if(views.begin(), views.end(), [](const View& view) { return view.age >= LONGEST; }), views.end());
+		views.erase(std::remove_if(views.begin(), views.end(), [&](const View& view) { return view.age >= LONGEST; }), views.end());
 	}
 
 	void Reset()
