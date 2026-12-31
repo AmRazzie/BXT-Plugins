@@ -155,7 +155,7 @@ end
 
 -- Whether hli_npc_dead leaves the monster out. This doesn't apply to monsters that are tracked on their own.
 local function hidden_as_dead(classname, is_dead)
-	local level = dead:float()
+	local level = dead:number()
 	if string.find(classname, "^monster_.*_dead$") then
 		return level < 2
 	end
