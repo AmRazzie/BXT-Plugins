@@ -2,8 +2,13 @@
 
 local SEPARATOR = "|"
 
+-- There can be many of these, and what they think is rarely interesting.
+local DEFAULTS = {
+	"monster_cockroach", "monster_barnacle", "monster_satchel", "monster_turret", "monster_miniturret", "monster_sentry",
+}
+
 -- All of them in one variable, so that they are remembered after restarting the game.
-local saved = bxt.cvar("hli_npc_track_excluded", "")
+local saved = bxt.cvar("hli_npc_track_excluded", table.concat(DEFAULTS, SEPARATOR))
 
 local filter = {}
 
@@ -74,6 +79,13 @@ end
 
 function filter.clear()
 	save({})
+end
+
+-- Keeps the ones that are there.
+function filter.add_defaults()
+	for _, name in DEFAULTS do
+		filter.add(name)
+	end
 end
 
 function filter.valid(name)
