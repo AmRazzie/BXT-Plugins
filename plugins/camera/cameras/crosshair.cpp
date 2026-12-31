@@ -192,6 +192,11 @@ namespace camera
 		return view->HasGrid() || whole_screen || freecam::camera || player_drawn.view.width == 0 ? nullptr : &player_drawn;
 	}
 
+	bool IsPlayerView(const LabelView& view)
+	{
+		return &view == &player_drawn;
+	}
+
 	bool PlaceInView(const LabelView& from, const Vec3& point, float& x, float& y)
 	{
 		bxt_screen screen;

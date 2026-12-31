@@ -11,6 +11,28 @@
 
 namespace camera
 {
+	namespace
+	{
+		void Frame(Canvas& canvas, const Area& area, int width, const Color& color)
+		{
+			canvas.Fill({ area.x, area.y, area.width, width }, color);
+			canvas.Fill({ area.x, area.y + area.height - width, area.width, width }, color);
+			canvas.Fill({ area.x, area.y + width, width, area.height - 2 * width }, color);
+			canvas.Fill({ area.x + area.width - width, area.y + width, width, area.height - 2 * width }, color);
+		}
+	}
+
+	void DrawNamedFrame(Canvas& canvas, const Area& area, const std::string& text)
+	{
+		Frame(canvas, area, 2, ACCENT);
+		const int width = canvas.TextWidth(text) + 2 * GAP, height = canvas.line + 4;
+		// Above it, or in it if there's no room.
+		const Area label{ std::max(std::min(area.x + (area.width - width) / 2, canvas.width - width), 0),
+			area.y >= height ? area.y - height : area.y + 2, width, height };
+		canvas.Fill(label, DARK);
+		canvas.Text(label.x + GAP, label.y + 2, text, ACCENT);
+	}
+
 	namespace pick
 	{
 		namespace
@@ -124,14 +146,6 @@ namespace camera
 				const auto one = std::find_if(found.begin(), found.end(), [&](const Found& one) { return one.entity == entity; });
 				return one == found.end() ? nullptr : &*one;
 			}
-
-			void Frame(Canvas& canvas, const Area& area, int width, const Color& color)
-			{
-				canvas.Fill({ area.x, area.y, area.width, width }, color);
-				canvas.Fill({ area.x, area.y + area.height - width, area.width, width }, color);
-				canvas.Fill({ area.x, area.y + width, width, area.height - 2 * width }, color);
-				canvas.Fill({ area.x + area.width - width, area.y + width, width, area.height - 2 * width }, color);
-			}
 		}
 
 		std::string Start(const PlacedCamera& placed, Follow::Mode how)
@@ -221,14 +235,7 @@ namespace camera
 			const auto one = Get(chosen);
 			if (!one)
 				return;
-			Frame(canvas, one->area, 2, ACCENT);
-			const auto text = one->name + " (entity " + std::to_string(chosen) + ")";
-			const int width = canvas.TextWidth(text) + 2 * GAP, height = canvas.line + 4;
-			// Above it, or in it if there's no room.
-			const Area label{ std::max(std::min(one->area.x + (one->area.width - width) / 2, canvas.width - width), 0),
-				one->area.y >= height ? one->area.y - height : one->area.y + 2, width, height };
-			canvas.Fill(label, DARK);
-			canvas.Text(label.x + GAP, label.y + 2, text, ACCENT);
+			DrawNamedFrame(canvas, one->area, one->name + " (entity " + std::to_string(chosen) + ")");
 		}
 	}
 }

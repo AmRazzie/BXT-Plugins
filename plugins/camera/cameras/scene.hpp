@@ -1,6 +1,7 @@
 // The cameras in the game.
 #pragma once
 
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -195,6 +196,7 @@ namespace camera
 	void KeepPlayerView();
 	// What the player sees at this place on the screen, or nullptr if that's not known.
 	const LabelView* ViewAt(float x, float y);
+	bool IsPlayerView(const LabelView& view); // And not the one of a camera.
 	// Where this point is on the screen, also outside of the view. Returns false if it's behind.
 	bool PlaceInView(const LabelView& from, const Vec3& point, float& x, float& y);
 
@@ -212,6 +214,23 @@ namespace camera
 		void Step(int direction);
 		// The camera follows the entity that has the frame now. Returns what to tell the player, or an empty text if there's none.
 		std::string Choose();
+		void Draw(Canvas& canvas);
+	}
+
+	// A frame with a text above it.
+	void DrawNamedFrame(Canvas& canvas, const Area& area, const std::string& text);
+
+	// The cameras and the points of the campath that are drawn in the level can be clicked, and points can be dragged.
+	namespace click
+	{
+		void Press(float x, float y);
+		bool Holds(); // The player holds a point.
+		void Release();
+		// Moves the held point away from the view or closer to it.
+		void Wheel(int direction);
+		// In every frame. Returns what to tell the player.
+		std::string Update();
+		// What a click would take.
 		void Draw(Canvas& canvas);
 	}
 
@@ -248,6 +267,18 @@ namespace camera
 
 	// Lines that show where a camera is and what it sees. The length is up to the end of its cone.
 	void AddCone(std::vector<float>& lines, const PathPoint& camera, float length);
+	constexpr float CONE_LENGTH = 64;
+	// The corners of what it sees, at the end of its cone.
+	std::array<Vec3, 4> ConeCorners(const PathPoint& camera, float length);
+	// The cameras whose cones are drawn.
+	struct DrawnCamera
+	{
+		int id;
+		std::string name;
+		PathPoint at;
+		bool selected;
+	};
+	std::vector<DrawnCamera> DrawnCameras(bool in_picture);
 	// The cones of the cameras on this map that the player wants to see, but not the one whose view this is.
 	std::vector<LevelLines> CameraCones(bool in_picture);
 
@@ -260,6 +291,11 @@ namespace camera
 		PlacedCamera Now(const PlacedCamera& camera);
 		bool Moves(const PlacedCamera& camera);
 		bool Ended(const PlacedCamera& camera);
+		// The path of the selected camera if its points are drawn, in the player's view or in one of a camera.
+		const Path* Drawn(bool in_picture);
+		// Without moving the camera. The other one also stops a camera that moves along its path.
+		void SelectPoint(size_t number);
+		void MovePoint(size_t number, const Vec3& origin);
 		std::string PointText(const Path& path, size_t number); // When the camera is there.
 		// The line in the level and the cones of the cameras, for the player's view.
 		void Draw();

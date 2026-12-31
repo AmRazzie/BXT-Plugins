@@ -388,11 +388,23 @@ namespace camera
 
 		namespace
 		{
-			// The path of the selected camera, or nothing if there's none.
-			std::vector<LevelLines> Lines()
+			// The selected camera, or nullptr if it has no path that can be drawn.
+			PlacedCamera* WithPoints()
 			{
 				const auto placed = NoHud() ? nullptr : Selected();
-				if (!placed || placed->path.points.empty() || IsBehind(*placed))
+				return placed && !placed->path.points.empty() && !IsBehind(*placed) ? placed : nullptr;
+			}
+
+			bool ShownIn(bool in_picture)
+			{
+				// The freecam covers the player's view, so it has the same lines as that.
+				return in_picture ? Enabled(cvars.path_show_in_picture) || (freecam::camera && Enabled(cvars.path_show)) : Enabled(cvars.path_show);
+			}
+
+			std::vector<LevelLines> Lines()
+			{
+				const auto placed = WithPoints();
+				if (!placed)
 					return {};
 				const auto& path = placed->path;
 				std::vector<float> line, marks, current;
@@ -425,9 +437,31 @@ namespace camera
 			}
 		}
 
+		const Path* Drawn(bool in_picture)
+		{
+			const auto placed = ShownIn(in_picture) ? WithPoints() : nullptr;
+			return placed ? &placed->path : nullptr;
+		}
+
+		void SelectPoint(size_t number)
+		{
+			const auto placed = WithPoints();
+			if (placed && number < placed->path.points.size())
+				placed->path.current = number;
+		}
+
+		void MovePoint(size_t number, const Vec3& origin)
+		{
+			const auto placed = WithPoints();
+			if (!placed || placed->locked || number >= placed->path.points.size())
+				return;
+			placed->path.points[number].place.origin = origin;
+			Changed(*placed);
+		}
+
 		void Draw()
 		{
-			auto all = Enabled(cvars.path_show) ? Lines() : std::vector<LevelLines>();
+			auto all = ShownIn(false) ? Lines() : std::vector<LevelLines>();
 			for (auto& cones : CameraCones(false))
 				all.push_back(std::move(cones));
 			if (all.empty())
@@ -446,10 +480,9 @@ namespace camera
 		void DrawInPicture(bool video)
 		{
 			game->only_on_screen = nullptr;
-			// The freecam covers the player's view, so it has the same lines as that.
 			const bool flies = freecam::camera.has_value();
 			std::vector<LevelLines> lines;
-			if (Enabled(cvars.path_show_in_picture) || (flies && Enabled(cvars.path_show)))
+			if (ShownIn(true))
 				lines = Lines();
 			if (Enabled(cvars.path_show_in_picture) || flies)
 				for (auto& cones : CameraCones(true))

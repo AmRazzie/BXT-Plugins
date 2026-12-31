@@ -51,6 +51,9 @@ namespace camera
 	bool MenuOpen();
 	bool MenuHasMouse();
 	namespace pick { bool Active(); }
+	namespace click { bool Holds(); }
+	namespace demo { std::filesystem::path GameFolder(); }
+	extern Place player_view;
 	bool GameHudHidden();
 	void DrawInfo(const bxt_screen& screen, const Area& picture, int top, std::vector<std::string> lines);
 }
@@ -7662,6 +7665,268 @@ static void TestFollowPresets()
 	DrawFrame();
 }
 
+// Clicking what the plugin draws in the level.
+static void TestClicks()
+{
+	auto& cvars = fake.cvars;
+	const auto old_cvars = cvars;
+	const auto old_setting = fake.client.pfnGetCvarFloat;
+	const float* const old_turn = game_turns_by;
+	const bool old_turns = std::exchange(game_turns, false);
+	fake.client.pfnGetCvarFloat = [](char* name) { return std::string(name) == "m_yaw" ? 0.022f : std::string(name) == "m_pitch" ? 0.02f : 3.0f; };
+	RemoveCameras();
+	cvars["bxt_camera_buttons_position"] = "1 0";
+	cvars["bxt_camera_controls_position"] = cvars["bxt_camera_demos_position"] = cvars["bxt_camera_own_menus"] = "";
+	cvars["bxt_camera_guide_step"] = "-1";
+	cvars["bxt_camera_menu_keys"] = "pointer=ALT";
+	cvars["bxt_camera_select_time"] = "0";
+	cvars["bxt_camera_cones"] = "2";
+	cvars["bxt_camera_path_show"] = "1";
+	cvars["bxt_camera_size"] = "0.1";
+	cvars["bxt_camera_position"] = "bottomleft";
+	cvars["bxt_camera_auto"] = "0";
+	const auto see = [&] {
+		for (int i = 0; i < 2; ++i) {
+			DrawFrame();
+			fake.events[BXT_EVENT_WORLD](nullptr, "", nullptr);
+		}
+		DrawFrame();
+	};
+	const auto key = [&](int which, int down) {
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(which, down);
+		see();
+	};
+	usercmd_t cmd = {};
+	const auto point = [&](float x, float y) {
+		float turn[2] = { y * 0.02f * 3, -x * 0.022f * 3 };
+		game_turns_by = turn;
+		reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)])(0.01f, &cmd, 1);
+		game_turns_by = old_turn;
+		see();
+	};
+	const auto shows = [&](const std::string& text) {
+		fake.drawn.clear();
+		DrawFrame();
+		return fake.drawn.find(text) != std::string::npos;
+	};
+	const double yaw = 22 * 3.14159265 / 180;
+	// In front of the player, by so many degrees to the left.
+	const auto ahead = [&](double degrees, double distance) {
+		const double way = yaw + degrees * 3.14159265 / 180;
+		return Vec3{ static_cast<float>(view_x + distance * std::cos(way)), static_cast<float>(distance * std::sin(way)), player_view.origin.z };
+	};
+	const auto length = [](const Vec3& a, const Vec3& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); };
+	const float pixels = static_cast<float>(320 * std::tan(20 * 3.14159265 / 180));
+
+	Command("bxt_camera_add", { "far" });
+	Selected()->place = Place{ ahead(-20, 300), { 0, 22, 0 } };
+	Command("bxt_camera_add", { "near" });
+	Selected()->place = Place{ ahead(-20, 200), { 0, 22, 0 } };
+	Command("bxt_camera_add", { "mine" });
+	Selected()->place = Place{ ahead(30, 300), { 0, 22, 0 } };
+	Selected()->path.points = { PathPoint{ Place{ ahead(-10, 300), {} }, 90, 0 }, PathPoint{ Place{ ahead(-20, 250), {} }, 90, 3 } };
+	const int mine = Selected()->id;
+	see();
+	key(K_ALT, 1);
+	// To the top left corner, and from there to the middle of the screen.
+	const auto move_to = [&](float x, float y) {
+		point(-2000, -2000);
+		point(x, y);
+	};
+	move_to(320, 240);
+	float x, y;
+	CHECK(PointsBesideMenus(x, y) && Near(x, 320) && Near(y, 240));
+	CHECK(!shows("Point 1") && !shows("Camera \"near\""));
+	key(K_MOUSE1, 1);
+	key(K_MOUSE1, 0);
+	CHECK(Selected()->id == mine);
+
+	// A point that's at a camera comes before it. A click selects it, but doesn't move it.
+	move_to(320 + pixels, 240);
+	CHECK(shows("Point 2"));
+	const auto before = Selected()->path.points[1].place.origin;
+	key(K_MOUSE1, 1);
+	CHECK(click::Holds() && Selected()->path.current == 1);
+	key(K_MOUSE1, 0);
+	CHECK(!click::Holds() && Selected()->id == mine && length(before, Selected()->path.points[1].place.origin) == 0);
+
+	// Dragging it to the middle. It stays as far in front of the player, whose view is turned a bit to the side here.
+	key(K_MOUSE1, 1);
+	point(-pixels, 0);
+	const double depth = 250 * std::cos(20 * 3.14159265 / 180);
+	CHECK(length(Selected()->path.points[1].place.origin, ahead(0, depth)) < 6);
+	CHECK(shows("mouse wheel: closer or farther"));
+	key(K_MWHEELUP, 1);
+	key(K_MWHEELUP, 0);
+	CHECK(length(Selected()->path.points[1].place.origin, ahead(0, depth * 1.1)) < 6);
+	key(K_MOUSE1, 0);
+	point(30, 60);
+	CHECK(length(Selected()->path.points[1].place.origin, ahead(0, depth * 1.1)) < 6);
+	// It never changes its time, and the other point stays.
+	CHECK(Selected()->path.points[1].time == 3 && length(Selected()->path.points[0].place.origin, ahead(-10, 300)) == 0);
+
+	// A locked camera keeps its points.
+	Selected()->locked = true;
+	move_to(320, 240);
+	key(K_MOUSE1, 1);
+	point(50, 0);
+	CHECK(!click::Holds() && length(Selected()->path.points[1].place.origin, ahead(0, depth * 1.1)) < 6 && shows("is locked"));
+	key(K_MOUSE1, 0);
+	Selected()->locked = false;
+
+	// Without points that are shown, it's the camera. The closer one is right in front of the other one.
+	cvars["bxt_camera_path_show"] = "0";
+	move_to(320, 240);
+	CHECK(!shows("Point 2"));
+	move_to(320 + pixels, 240);
+	CHECK(shows("Camera \"") && !shows("Point"));
+	key(K_MOUSE1, 1);
+	key(K_MOUSE1, 0);
+	CHECK(Selected()->id != mine && !shows("Point"));
+
+	// A cone counts too, and not only the camera itself.
+	Command("bxt_camera_add", { "side" });
+	Selected()->place = Place{ ahead(30, 300), { 0, 22, 0 } };
+	Command("bxt_camera_select", { "far" });
+	see();
+	move_to(320 - static_cast<float>(320 * std::tan(30 * 3.14159265 / 180)) + 25, 240);
+	CHECK(shows("Camera \"side\""));
+	key(K_MOUSE1, 1);
+	key(K_MOUSE1, 0);
+	CHECK(Selected()->name == "side");
+	// Cameras that aren't drawn can't be clicked.
+	Command("bxt_camera_select", { "mine" });
+	cvars["bxt_camera_cones"] = "0";
+	see();
+	key(K_MOUSE1, 1);
+	key(K_MOUSE1, 0);
+	CHECK(Selected()->id == mine && !shows("Camera \"near\""));
+
+
+	// The camera's view on the whole screen has the points too, but the grid has no lines, so it only selects views.
+	RemoveCameras();
+	cvars["bxt_camera_buttons_position"] = "";
+	cvars["bxt_camera_path_show_in_picture"] = "1";
+	Command("bxt_camera_add", { "left" });
+	Selected()->place = Place{ ahead(0, 0), { 0, 22, 0 } };
+	Selected()->path.points = { PathPoint{ Place{ ahead(0, 100), {} }, 90, 0 } };
+	Command("bxt_camera_add", { "right" });
+	Command("bxt_camera_grid");
+	see();
+	move_to(160, 240);
+	for (int i = 0; i < 2; ++i) {
+		CHECK(!shows("Point 1"));
+		key(K_MOUSE1, 1);
+		CHECK(!click::Holds());
+		key(K_MOUSE1, 0);
+		CHECK(Selected()->name == "left");
+	}
+	Command("bxt_camera_grid");
+	key(K_ALT, 0);
+	cvars["bxt_camera_buttons_position"] = "1 0";
+	Command("bxt_camera_switch");
+	see();
+	key(K_ALT, 1);
+	move_to(320, 240);
+	CHECK(shows("Point 1"));
+	key(K_MOUSE1, 1);
+	CHECK(click::Holds());
+	point(-160, 0);
+	key(K_MOUSE1, 0);
+	CHECK(length(Selected()->path.points[0].place.origin, ahead(26.565, 111.8)) < 1);
+	Command("bxt_camera_switch");
+	key(K_ALT, 0);
+	RemoveCameras();
+	fake.client.pfnGetCvarFloat = old_setting;
+	game_turns = old_turns;
+	for (const auto& cvar : old_cvars)
+		cvars[cvar.first] = cvar.second;
+	DrawFrame();
+}
+
+// A demo from the plugin goes on after loading a save, in another file.
+static void TestKeptRecording()
+{
+	const auto frames = [](int count = 6) {
+		for (int i = 0; i < count; ++i)
+			DrawFrame();
+	};
+	const auto load = [&] {
+		fake.recording_demo = false;
+		fake.events[BXT_EVENT_MAP](nullptr, "c1a0", nullptr);
+	};
+	const auto recorded = [] { return fake.ran.compare(0, 6, "record") == 0; };
+	const auto old_ran = fake.ran;
+	const auto player = game->LocalPlayer();
+	const auto old_message = player->curstate.messagenum;
+	player->curstate.messagenum = 1;
+	const auto old_time = std::exchange(client_time, 5);
+	const auto start = [&] {
+		Command("bxt_camera_demo_record", { "kept run" });
+		CHECK(fake.ran == "record \"demos/kept run\"");
+		frames(1);
+		fake.recording_demo = true;
+		frames();
+		fake.ran.clear();
+	};
+	start();
+	// A level change doesn't end it.
+	fake.events[BXT_EVENT_MAP](nullptr, "c1a0", nullptr);
+	frames();
+	CHECK(fake.ran.empty());
+	load();
+	player->curstate.messagenum = 0;
+	frames();
+	CHECK(fake.ran.empty());
+	player->curstate.messagenum = 1;
+	frames();
+	CHECK(fake.ran == "record \"demos/kept run_2\"");
+	fake.recording_demo = true;
+	frames();
+	// The file is there now, so the next one gets another number.
+	const auto file = demo::GameFolder() / "demos" / "kept run_2.dem";
+	std::filesystem::create_directories(file.parent_path());
+	std::ofstream(file) << "demo";
+	fake.ran.clear();
+	load();
+	frames();
+	CHECK(fake.ran == "record \"demos/kept run_3\"");
+	fake.recording_demo = true;
+	frames();
+	// Stopped with the button, and after that with the command of the game.
+	Command("bxt_camera_demo_record");
+	CHECK(fake.ran == "stop");
+	fake.recording_demo = false;
+	fake.ran.clear();
+	load();
+	frames();
+	CHECK(!recorded());
+	start();
+	fake.recording_demo = false;
+	frames();
+	load();
+	frames();
+	CHECK(!recorded());
+	// The button also stops it while it waits for the level.
+	start();
+	load();
+	Command("bxt_camera_demo_record");
+	frames();
+	CHECK(!recorded());
+	// One that the player started with the game's own command isn't the plugin's.
+	fake.recording_demo = true;
+	frames();
+	load();
+	frames();
+	CHECK(!recorded());
+	std::filesystem::remove(file);
+	std::error_code ignored;
+	std::filesystem::remove(file.parent_path(), ignored);
+	player->curstate.messagenum = old_message;
+	client_time = old_time;
+	fake.ran = old_ran;
+}
+
 static void TestDemo()
 {
 	const auto send = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");
@@ -8718,6 +8983,8 @@ int main(int, char** argv)
 	Run("TestFollow", [&] { TestFollow(); });
 	Run("TestFollowPresets", [&] { TestFollowPresets(); });
 	Run("TestDemo", [&] { TestDemo(); });
+	Run("TestKeptRecording", [&] { TestKeptRecording(); });
+	Run("TestClicks", [&] { TestClicks(); });
 	Run("TestClockFinder", [&] { TestClockFinder(); });
 	Run("TestTimes", [&] { TestTimes(); });
 	Run("TestPlayback", [&] { TestPlayback(); });

@@ -17,6 +17,70 @@ namespace camera
 			bool tried_messages = false;
 			bool started = false; // Whether the sounds go into the demo.
 
+			// The demo that the player started here. Loading a save ends it for the engine, so it goes on in another file.
+			struct Kept
+			{
+				std::string path; // Without a number, or empty if there's none.
+				bool runs = false; // The engine started to record it.
+				bool loads = false; // A map was loaded after that.
+				double since = 0; // When it was started, or when the map was loaded.
+				int missing = 0; // For how many frames the engine doesn't record.
+				int ready = 0; // For how many frames the player has been in the new level.
+				int tries = 0;
+				double tried = 0;
+			} kept;
+
+			// "demos/run" goes on in "demos/run_2".
+			std::string NextPart(const std::string& path)
+			{
+				std::error_code error;
+				for (int part = 2;; ++part) {
+					const auto next = path + "_" + std::to_string(part);
+					if (!std::filesystem::exists(GameFolder() / (next + ".dem"), error))
+						return next;
+				}
+			}
+
+			void KeepRecording()
+			{
+				constexpr double START_SECONDS = 2, LOAD_SECONDS = 60, TRY_SECONDS = 1;
+				constexpr int LOAD_FRAMES = 3, READY_FRAMES = 3, MOST_TRIES = 5;
+				if (kept.path.empty())
+					return;
+				if (Recording()) {
+					// It also comes here after a level change, which doesn't end a demo.
+					kept.runs = true;
+					kept.loads = false;
+					kept.missing = 0;
+					return;
+				}
+				// Without a map that loads, the player stopped it in another way.
+				const bool over = game->PlayingDemo() || (kept.loads ? Now() - kept.since > LOAD_SECONDS
+					: kept.runs ? ++kept.missing > LOAD_FRAMES : Now() - kept.since > START_SECONDS);
+				if (over) {
+					kept = {};
+					return;
+				}
+				if (!kept.loads)
+					return;
+				// The engine only records when the player is in the level.
+				const auto client = game->Client();
+				const auto player = game->LocalPlayer();
+				kept.ready = client && player && player->curstate.messagenum > 0 && client->GetClientTime() > 0 ? kept.ready + 1 : 0;
+				if (kept.ready < READY_FRAMES || (kept.tries > 0 && Now() - kept.tried < TRY_SECONDS))
+					return;
+				if (kept.tries++ >= MOST_TRIES) {
+					Print("The demo couldn't go on after loading. Run bxt_camera_demo_record to record a new one.");
+					kept = {};
+					return;
+				}
+				kept.tried = Now();
+				const auto path = NextPart(kept.path);
+				api->run(plugin, ("record \"" + path + "\"").c_str());
+				if (kept.tries == 1)
+					Print("The recording goes on in the demo " + path + ".");
+			}
+
 			// The game only puts the sounds near the player there, so these are extra data for the client library, which ignores what
 			// it doesn't know. That way they also play without this plugin.
 			void WriteData(std::vector<unsigned char> data)
@@ -52,6 +116,7 @@ namespace camera
 
 		void UpdateRecording()
 		{
+			KeepRecording();
 			const bool everything = Enabled(cvars.demo_everything);
 			view->SetDemoEverything(everything);
 			if (everything) {
@@ -87,6 +152,11 @@ namespace camera
 		void NewMap()
 		{
 			started = false;
+			if (kept.path.empty() || !kept.runs)
+				return;
+			kept.loads = true;
+			kept.since = Now();
+			kept.ready = kept.tries = 0;
 		}
 
 		std::filesystem::path GameFolder()
@@ -104,8 +174,10 @@ namespace camera
 
 		void BXT_CALL RecordCommand(bxt_plugin*, int argc, const char* const* argv, void*)
 		{
-			if (Recording()) {
-				api->run(plugin, "stop");
+			if (Recording() || kept.loads) {
+				if (Recording())
+					api->run(plugin, "stop");
+				kept = {};
 				Print("The demo is recorded.");
 				return;
 			}
@@ -137,6 +209,9 @@ namespace camera
 			}
 			const auto path = std::string(FOLDER) + "/" + name;
 			api->run(plugin, ("record \"" + path + "\"").c_str());
+			kept = {};
+			kept.path = path;
+			kept.since = Now();
 			Print("Recording the demo " + path + ". Run bxt_camera_demo_record again to stop.");
 		}
 	}
