@@ -5,6 +5,7 @@
 
 local game = require("game")
 local TASKS = require("tasks")
+local track = require("track")
 
 local STATE_NONE, STATE_COMBAT, STATE_PRONE, STATE_DEAD = 0, 2, 5, 8
 
@@ -23,7 +24,6 @@ local sounds = bxt.cvar("hli_sounds", "0")
 local sound_links = bxt.cvar("hli_sound_links", "0")
 local bigmomma = bxt.cvar("hli_bigmomma", "0")
 
-local tracked = {} -- Monsters with the text next to them.
 local radius_all = false
 local radius_shown = {} -- Scripted sequences with their radius.
 
@@ -65,7 +65,7 @@ local function draw_sounds(hud)
 	end
 end
 
-local function draw_monster(hud, entity)
+local function draw_monster(hud, entity, label)
 	local x, y = bxt.to_screen(entity.origin)
 	local monster = game.monster(entity)
 	if not x or not monster then
@@ -77,6 +77,7 @@ local function draw_monster(hud, entity)
 		y += hud.line_height
 	end
 
+	line(label, 255, 255, 255)
 	line("State: " .. (game.STATES[monster.state] or tostring(monster.state)), 0, 255, 0)
 	local schedule, task, data = game.schedule(monster)
 	if schedule then
@@ -98,9 +99,11 @@ local function draw_monster(hud, entity)
 end
 
 bxt.on("hud", function(hud)
-	remove_missing(tracked)
-	for _, entity in tracked do
-		draw_monster(hud, entity)
+	track.update()
+	for _, record in track.all() do
+		if record.entity then
+			draw_monster(hud, record.entity, track.label(record))
+		end
 	end
 	if sounds:bool() then
 		draw_sounds(hud)
@@ -225,7 +228,10 @@ bxt.on("world", function(world)
 	end
 end)
 
-bxt.on("map", game.forget_graph)
+bxt.on("map", function()
+	game.forget_graph()
+	track.loaded()
+end)
 
 -- Commands.
 
@@ -234,31 +240,50 @@ local function describe(entity)
 	return if entity.targetname then `{name} - {entity.targetname}` else name
 end
 
-bxt.command("hli_npc_track_add", function()
+local function aimed_monster()
 	local origin, angles = bxt.view()
 	local trace = bxt.trace(origin, origin + bxt.angle_vectors(angles) * 8192)
 	local entity = trace and trace.entity
 	if not entity or string.sub(entity.classname or "", 1, 8) ~= "monster_" then
 		bxt.print("Aim at a monster.")
+		return nil
+	end
+	return entity
+end
+
+bxt.command("hli_npc_track_add", function()
+	local entity = aimed_monster()
+	if entity then
+		local record = track.add(entity)
+		bxt.print(`Tracking {entity.index}: {track.label(record)}`)
+	end
+end)
+
+bxt.command("hli_npc_track_name", function(...)
+	local entity = aimed_monster()
+	if not entity then
 		return
 	end
-
-	if not index_of(tracked, entity) then
-		table.insert(tracked, entity)
-	end
-	bxt.print("Tracking " .. describe(entity))
+	local record = track.add(entity)
+	local name = table.concat({ ... }, " ")
+	record.name = if name ~= "" then name else nil
+	bxt.print(`Tracking {entity.index}: {track.label(record)}`)
 end)
 
 bxt.command("hli_npc_track_del", function()
-	table.clear(tracked)
+	track.clear()
 end)
 
 bxt.command("hli_npc_track_list", function()
-	remove_missing(tracked)
-	for _, entity in tracked do
-		bxt.print(describe(entity))
+	for _, record in track.all() do
+		local entity = record.entity
+		if entity and entity.valid then
+			bxt.print(`{entity.index}: {track.label(record)}`)
+		else
+			bxt.print(`{track.label(record)} (not here, last seen on {record.last.map})`)
+		end
 	end
-	if #tracked == 0 then
+	if #track.all() == 0 then
 		bxt.print("No monsters are tracked.")
 	end
 end)
