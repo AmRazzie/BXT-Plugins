@@ -7,6 +7,7 @@ local demo = require("demo")
 local filter = require("filter")
 local game = require("game")
 local scene = require("scene")
+local smooth = require("smooth")
 local TASKS = require("tasks")
 local track = require("track")
 
@@ -68,9 +69,25 @@ local function draw_sounds(hud)
 	end
 end
 
-local function draw_monster(hud, monster, label)
-	local x, y = bxt.to_screen(monster.origin)
-	if not x or not monster.state then
+-- Where the text of a monster starts, or nil if the view doesn't show the monster. That's at its feet, but a camera can see only
+-- the rest of it.
+local function text_place(hud, origin, mins, maxs)
+	local first_x, first_y
+	for _, height in if mins and maxs then { 0, (mins.z + maxs.z) / 2, maxs.z, mins.z } else { 0 } do
+		local x, y = bxt.to_screen(origin + vector.create(0, 0, height))
+		if x and x >= 0 and x < hud.width and y >= 0 and y < hud.height then
+			return x, y
+		end
+		if not first_x then
+			first_x, first_y = x, y
+		end
+	end
+	-- A part of the text can still be on the screen.
+	return first_x, first_y
+end
+
+local function draw_monster(hud, x, y, monster, label)
+	if not monster.state then
 		return
 	end
 
@@ -184,12 +201,26 @@ local function draw_labels(hud)
 	if hide:bool() then
 		return
 	end
+	local time = bxt.time()
 	for _, shown in shown_monsters() do
+		if not shown.origin then
+			continue
+		end
+		-- Monsters in demos have their own numbers, which stay the same.
+		local source = shown.monster or shown.entity
+		local id, step
+		if shown.monster then
+			id, step = shown.monster.id, shown.monster.step
+		else
+			id, step = shown.index, smooth.step(shown.entity)
+		end
+		local origin = smooth.origin(id, shown.origin, step, time)
+		local x, y = text_place(hud, origin, source.mins, source.maxs)
 		-- Reading what a monster thinks takes longer, so only for the ones on the screen.
-		if shown.origin and bxt.to_screen(shown.origin) then
+		if x then
 			local monster = shown.monster or scene.monster(shown.entity)
 			if monster then
-				draw_monster(hud, monster, shown.label)
+				draw_monster(hud, x, y, monster, shown.label)
 			end
 		end
 	end
@@ -329,8 +360,12 @@ end)
 
 bxt.on("map", function()
 	game.forget_graph()
+	smooth.forget()
 	track.loaded()
 end)
+
+bxt.on("demo_play", smooth.forget)
+bxt.on("demo_stop", smooth.forget)
 
 -- Commands.
 
