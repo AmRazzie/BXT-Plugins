@@ -682,11 +682,11 @@ namespace
 		cvars["hli_squads"] = "0";
 		cvars["hli_sound_range"] = "1";
 		Frame();
-		float far = 0;
+		float farthest = 0;
 		for (const auto& drawn : vertices)
 			for (const auto& point : drawn.second)
-				far = std::max(far, point.y);
-		Check(std::abs(far - 512) < 0.1f, "how far the sound is heard");
+				farthest = std::max(farthest, point.y);
+		Check(std::abs(farthest - 512) < 0.1f, "how far the sound is heard");
 		Check(Points(BXT_LINES) == 32 * 3 * 2, "the silent sound has no circles");
 		cvars["hli_sound_range"] = "0";
 		cvars["hli_npc_dead"] = "2";
