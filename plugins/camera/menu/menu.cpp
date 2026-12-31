@@ -1033,7 +1033,7 @@ namespace camera
 		};
 		add("When keybinds work", actions.KeysInGame() ? "Always" : "When you see their menu", { KeyRow::IN_GAME, tab, 0 });
 		settings.back().help = "For the keybinds of buttons, such as F for Freecam. They work while the button's menu is on your screen, or always, also without any menu."
-			+ (PointerKey() ? " You hold " + KeyName(PointerKey()) + " for them in both cases." : std::string());
+			+ (PointerKey() ? " You hold " + KeyName(PointerKey()) + " for them in both cases, except while a demo plays." : std::string());
 		for (const auto opened : { MenuTab::CAMERAS, MenuTab::PATH, MenuTab::DEMOS, MenuTab::SAVES, MenuTab::OPTIONS })
 			add(std::string("Open the tab ") + TabName(opened), OpenKeyName(opened), { KeyRow::OPEN, opened, 0 });
 		add("Open the last tab", OpenKeyName(LAST_TAB), { KeyRow::OPEN, LAST_TAB, 0 });
@@ -1909,7 +1909,7 @@ namespace camera
 		}
 		// The key for the next one.
 		const auto key = ButtonKey(MenuAction::TAB);
-		canvas.Text(x + 4, area.y + 4, key, Active() ? GRAY : DISABLED);
+		canvas.Text(x + 4, area.y + 4, key, KeysWork() ? GRAY : DISABLED);
 
 		close = { area.x + area.width - area.height, area.y, area.height, area.height };
 		const bool hover = close.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving;
@@ -1937,7 +1937,7 @@ namespace camera
 		}
 		const auto key = ButtonKey(MenuAction::SEARCH);
 		canvas.Text(area.x + GAP, area.y + 4, "Search", GRAY);
-		canvas.Text(area.x + area.width - GAP - canvas.TextWidth(key), area.y + 4, key, Active() ? GRAY : DISABLED);
+		canvas.Text(area.x + area.width - GAP - canvas.TextWidth(key), area.y + 4, key, KeysWork() ? GRAY : DISABLED);
 	}
 
 	void Menu::EndSearch()
@@ -2639,7 +2639,7 @@ namespace camera
 		}
 		const int y = place.y + (place.height - canvas.line) / 2;
 		canvas.Text(place.x + GAP, y, Fit(canvas, ButtonText(action), place.width - 3 * GAP - canvas.TextWidth(key)), enabled ? WHITE : DISABLED);
-		canvas.Text(place.x + place.width - GAP - canvas.TextWidth(key), y, key, enabled && Active() ? GRAY : DISABLED);
+		canvas.Text(place.x + place.width - GAP - canvas.TextWidth(key), y, key, enabled && KeysWork() ? GRAY : DISABLED);
 		if (GuideMarks(action))
 			DrawMark(canvas, place);
 		drawn.push_back({ action, place });

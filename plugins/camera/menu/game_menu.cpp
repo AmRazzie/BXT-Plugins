@@ -547,6 +547,11 @@ namespace camera
 				return camera::Enabled(cvars.game_keys);
 			}
 
+			bool KeysNeedPointer() override
+			{
+				return !game->PlayingDemo();
+			}
+
 			void SetKeysInGame(bool on) override
 			{
 				SetNumber(cvars.game_keys, on);
@@ -1224,7 +1229,9 @@ namespace camera
 					return true;
 				}
 			const std::string bound = binding ? binding : "";
-			if ((!open && !all && !detached) || (shares && !pointer_key) || (shares ? IsForWalking(bound) : IsForPlayer(bound))
+			// The keys work without the pointer in a demo, but not the ones that are for what it points at.
+			const bool needs_pointer = shares && !pointer_key && (!game->PlayingDemo() || IsFixed(key));
+			if ((!open && !all && !detached) || needs_pointer || (shares && pointer_key ? IsForWalking(bound) : IsForPlayer(bound))
 				|| std::find(std::begin(OPEN_COMMANDS), std::end(OPEN_COMMANDS), bound) != std::end(OPEN_COMMANDS))
 				return false;
 			if (open) {

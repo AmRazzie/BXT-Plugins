@@ -7844,6 +7844,61 @@ static void TestClicks()
 	DrawFrame();
 }
 
+// In demos, the keys of the buttons work without the key for the pointer.
+static void TestKeysInDemos()
+{
+	auto& cvars = fake.cvars;
+	const auto old_cvars = cvars;
+	RemoveCameras();
+	cvars["bxt_camera_menu_keys"] = "pointer=ALT";
+	cvars["bxt_camera_buttons_position"] = "1 0";
+	cvars["bxt_camera_controls_position"] = "beside";
+	cvars["bxt_camera_demos_position"] = cvars["bxt_camera_own_menus"] = "";
+	cvars["bxt_camera_game_keys"] = "0";
+	cvars["bxt_camera_guide_step"] = "-1";
+	cvars["bxt_camera"] = "1";
+	Command("bxt_camera_add", { "one" });
+	DrawFrame();
+	// Returns whether the game got the key.
+	const auto press = [&](int which, const char* binding = "") {
+		const auto event = Detour<int __cdecl(int, int, const char*)>("client:HUD_Key_Event");
+		const bool got = event(1, which, binding) != 0;
+		event(0, which, binding);
+		DrawFrame();
+		return got;
+	};
+	const auto shown = [&] { return cvars["bxt_camera"]; };
+	press('h');
+	CHECK(shown() == "1");
+	demo_playing = 1;
+	DrawFrame();
+	press('h');
+	CHECK(shown() == "0");
+	// A key for shooting does nothing in a demo, but others that are held stay.
+	press('h', "+attack");
+	CHECK(shown() == "1");
+	press('h', "+showscores");
+	CHECK(shown() == "1");
+	// The same with the open menu, where a click still needs the pointer.
+	Command("bxt_camera_menu");
+	DrawFrame();
+	press('h');
+	CHECK(MenuOpen() && shown() == "0");
+	press('h');
+	press(K_MOUSE1);
+	press(K_ENTER);
+	CHECK(MenuOpen() && !MenuHasMouse() && shown() == "1");
+	Command("bxt_camera_menu");
+	demo_playing = 0;
+	DrawFrame();
+	press('h');
+	CHECK(shown() == "1");
+	RemoveCameras();
+	for (const auto& cvar : old_cvars)
+		cvars[cvar.first] = cvar.second;
+	DrawFrame();
+}
+
 // A demo from the plugin goes on after loading a save, in another file.
 static void TestKeptRecording()
 {
@@ -8985,6 +9040,7 @@ int main(int, char** argv)
 	Run("TestDemo", [&] { TestDemo(); });
 	Run("TestKeptRecording", [&] { TestKeptRecording(); });
 	Run("TestClicks", [&] { TestClicks(); });
+	Run("TestKeysInDemos", [&] { TestKeysInDemos(); });
 	Run("TestClockFinder", [&] { TestClockFinder(); });
 	Run("TestTimes", [&] { TestTimes(); });
 	Run("TestPlayback", [&] { TestPlayback(); });
