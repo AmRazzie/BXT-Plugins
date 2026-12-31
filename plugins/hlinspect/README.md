@@ -28,7 +28,8 @@ The text of a monster starts at its feet, or higher up if the view doesn't show 
 | `hli_npc_track_list` | Lists the monsters that are shown, with their numbers, and the ones that are remembered but not shown or not on this map. |
 | `hli_npc_track_exclude <type or name>` | Leaves monsters out of `hli_npc_track_all`. |
 | `hli_npc_track_exclude_del <type or name>` | Removes one of these filters. |
-| `hli_npc_track_exclude_list`, `hli_npc_track_exclude_clear` | Lists or removes all filters. |
+| `hli_npc_track_exclude_list`, `hli_npc_track_exclude_clear` | Lists or removes all filters, also the ones that are there at first. |
+| `hli_npc_track_exclude_defaults` | Adds the filters that are there at first again, and keeps your own. |
 | `hli_cine_radius_nearest_add` | Shows the radius of the nearest scripted sequence. Needs `hli_cine 1`. |
 | `hli_cine_radius_nearest_del` | Hides the nearest of the shown ones. |
 | `hli_cine_radius_all`, `hli_cine_radius_clear` | Shows or hides all of them. |
@@ -42,9 +43,10 @@ Tracked monsters are remembered when you change the level or load a save, until 
 
 ```
 hli_npc_track_exclude monster_human_*
-hli_npc_track_exclude monster_cockroach
+hli_npc_track_exclude monster_zombie
 ```
 
+- Cockroaches, barnacles, satchels and turrets (`monster_turret`, `monster_miniturret` and `monster_sentry`) are left out at first. To see one of these types, remove its filter, such as `hli_npc_track_exclude_del monster_barnacle`. If you already had your own filters before version 1.5, add these with `hli_npc_track_exclude_defaults`.
 - Monsters that you track with `hli_npc_track_add` or `hli_npc_track_name` are shown even if a filter matches them.
 - The filters are remembered after restarting the game, in the variable `hli_npc_track_excluded`.
 

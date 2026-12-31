@@ -111,7 +111,7 @@ These need a running server, so they return `nil` or an empty list in demos and 
 | `bxt.entities([filter])` | An array of entities. The filter is a class name, or a table with any of `classname` (`"monster_*"` matches a prefix), `min`, `max`, `movetype`, `solid`, `not_solid` and `rotating`. It's faster than checking them in the script. |
 | `bxt.entity(number)`, `bxt.player_entity()` | |
 | `bxt.trace(from, to [, options])` | Options: `hull` (`"point"`, `"stand"`, `"duck"`, `"large"`), `entity` (use its size instead of a hull), `ignore` (the player by default), `ignore_monsters`. Returns `fraction`, `endpos`, `normal`, `entity`, `all_solid`, `start_solid`, `in_open`, `in_water`, `plane_distance` and `hitgroup`. |
-| `bxt.in_pvs(entity)` | Whether the entity's eyes are in the area potentially visible from the camera. |
+| `bxt.in_pvs(entity)` | Whether the entity's eyes are in the area potentially visible from the camera. Use it only in `"hud"`, `"labels"` and `"world"`: in `"frame"` it can crash the game while a level loads. |
 | `bxt.move()` | The player movement state: `on_ground`, `count`, and `physents` with `index`, `name`, `info`, `active` and `entity`. |
 
 Entities have the fields of `entvars_t`, such as `entity.classname`, `entity.origin`, `entity.health` or `entity.groundentity`, and also `index`, `valid`, `private_data` and `entvars`. Fields that aren't set are `nil`, and so are all fields after the entity is removed. Entities can't be changed from scripts.

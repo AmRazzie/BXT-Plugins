@@ -383,7 +383,9 @@ bxt.on("demo_record", function()
 	recording = false
 end)
 
-bxt.on("frame", function()
+-- Call from "hud" and not from "frame". While a level loads, frames go on and the server already has the new monsters, but the
+-- game crashes if it's asked what the player can see, because the client doesn't have the new map yet.
+function demo.record()
 	if not bxt.demo.recording() then
 		recording = false
 		return
@@ -413,7 +415,7 @@ bxt.on("frame", function()
 	if not write(sample(player)) then
 		recording = false
 	end
-end)
+end
 
 -- Playing.
 
