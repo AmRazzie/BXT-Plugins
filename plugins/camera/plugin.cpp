@@ -354,13 +354,16 @@ namespace camera
 			bxt_screen screen;
 			api->screen(plugin, &screen);
 			// Without the HUD, there's only what the player sees in the level.
-			if ((demo::Moving() || demo::Paused()) && (MenuOpen() || !Enabled(cvars.hide_hud)))
-				api->draw_text(plugin, MARGIN, screen.height - 2 * MARGIN - screen.line_height,
-					demo::Moving() ? "Moving in the demo" : demo::AtEnd() ? "This is the end of the demo" : "The demo is paused", nullptr);
+			std::vector<std::string> info;
+			if ((demo::Moving() || demo::Paused()) && (MenuOpen() || !Enabled(cvars.hide_hud) || MenuShowsHud()))
+				info.push_back(demo::Moving() ? "Moving in the demo" : demo::AtEnd() ? "This is the end of the demo" : "The demo is paused");
 			if (!recording->HasHud())
 				DrawGridNames();
-			const auto picture = DrawView(screen);
-			DrawMenu(screen, { picture.x, picture.y, picture.width, picture.height });
+			const auto view_place = DrawView(screen, info);
+			const Area picture{ view_place.x, view_place.y, view_place.width, view_place.height };
+			DrawMenu(screen, picture);
+			// Below the names in the grid.
+			DrawInfo(screen, picture, view->HasGrid() ? MARGIN + screen.line_height : MARGIN, std::move(info));
 		}
 
 		void BXT_CALL World(bxt_plugin*, const char*, void*)

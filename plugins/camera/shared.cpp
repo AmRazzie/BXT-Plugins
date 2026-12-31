@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <ctime>
 
+#include "game_menu.hpp"
+
 namespace camera
 {
 	const bxt_api* api;
@@ -41,7 +43,13 @@ namespace camera
 
 	bool NoHud()
 	{
-		return Enabled(cvars.hide_hud) || PluginHidden();
+		return (Enabled(cvars.hide_hud) && !MenuShowsHud()) || PluginHidden();
+	}
+
+	bool GameHudHidden()
+	{
+		// A video shouldn't have a HUD only because the player uses a pinned menu.
+		return Enabled(cvars.hide_hud) && (!MenuShowsHud() || recording->Active());
 	}
 
 	float Number(bxt_cvar* cvar, float min, float max)
@@ -118,6 +126,14 @@ namespace camera
 		if (map.empty())
 			Print("Load a map first.");
 		return map;
+	}
+
+	int TextWidth(const std::string& text)
+	{
+		int length = 0, height = 0;
+		if (const auto client = game->Client())
+			client->pfnDrawConsoleStringLen(text.c_str(), &length, &height);
+		return length;
 	}
 
 	bool HasFunction(const char* name)

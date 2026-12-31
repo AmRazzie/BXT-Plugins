@@ -273,7 +273,9 @@ If you only place one camera, you don't need any of this.
 
 `bxt_camera_grid`, or **Show several cameras** in the menu, splits your screen between the views of up to four cameras of the map. All of them show the same moment, while you play or while a demo plays, and each one follows and moves along its path on its own. Every view has the name of its camera, and the selected one is orange. All commands and settings are still for the selected camera.
 
-The grid has the first four cameras in the list. To leave one out, select it and turn off **This camera in it**.
+The grid has the first four cameras in the list. To leave one out, select it and turn off **This camera in it**. It needs at least two cameras. With fewer, you see the game with the picture in the corner, and the grid comes back when there are two again.
+
+`bxt_camera_switch` goes from the grid to the selected camera on the whole screen. When you turn the grid off, you see the game again.
 
 | Variable | Default | What it does |
 | --- | --- | --- |

@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <map>
 
+#include "game_menu.hpp"
 #include "menu.hpp"
 #include "scene.hpp"
 
@@ -63,7 +64,7 @@ namespace camera
 
 		bool MovesBxtCross()
 		{
-			return MovesCrosshair() && !Enabled(cvars.hide_hud) && GameNumber("bxt_cross") != 0 && GameNumber("bxt_hud") != 0;
+			return MovesCrosshair() && !GameHudHidden() && GameNumber("bxt_cross") != 0 && GameNumber("bxt_hud") != 0;
 		}
 
 		// Its middle is at that point, like the engine draws it.
@@ -90,7 +91,7 @@ namespace camera
 		{
 			crosshair_drawn = true;
 			// The crosshair of the player doesn't belong to any view of a grid.
-			if (Enabled(cvars.hide_hud) || view->HasGrid())
+			if (GameHudHidden() || view->HasGrid())
 				return;
 			if (MovesCrosshair()) {
 				bxt_screen screen;
@@ -121,7 +122,7 @@ namespace camera
 		return std::strtof(GameText(name).c_str(), nullptr);
 	}
 
-	HiddenHud::HiddenHud() : all(Enabled(cvars.hide_hud)), cross(MovesBxtCross())
+	HiddenHud::HiddenHud() : all(GameHudHidden()), cross(MovesBxtCross())
 	{
 		if (all) {
 			Change("bxt_disable_hud", 1);
@@ -153,7 +154,7 @@ namespace camera
 
 	void UpdateCrosshair()
 	{
-		if (!Enabled(cvars.hide_hud) && !MovesCrosshair()) {
+		if (!GameHudHidden() && !MovesCrosshair()) {
 			ShowCrosshair();
 			return;
 		}
@@ -176,7 +177,7 @@ namespace camera
 	{
 		huds_without = crosshair_drawn ? 0 : huds_without + 1;
 		crosshair_drawn = false;
-		if (Enabled(cvars.hide_hud) || !MovesCrosshair())
+		if (GameHudHidden() || !MovesCrosshair())
 			return;
 		const bool own = crosshair_hidden && GameNumber("crosshair") != 0, cross = MovesBxtCross();
 		float right, down;
@@ -207,6 +208,7 @@ namespace camera
 	{
 		const bool hide = !Enabled(cvars.hide_hud);
 		SetNumber(cvars.hide_hud, hide);
+		StopShowingHud();
 		Print(hide ? "The HUD is hidden." : "The HUD is shown.");
 	}
 

@@ -157,6 +157,8 @@ namespace camera
 	bool KeysOff();
 	// The same, or the player has hidden all HUDs with this plugin.
 	bool NoHud();
+	// The HUDs of the game and of Bunnymod XT are hidden now. They show for as long as the player holds the key for the pointer.
+	bool GameHudHidden();
 	// Also replaces values that aren't numbers.
 	float Number(bxt_cvar* cvar, float min, float max);
 	void SetNumber(bxt_cvar* cvar, float number);
@@ -172,6 +174,9 @@ namespace camera
 	std::string Map();
 	// The same, but it tells the player if there's none.
 	std::string LoadedMap();
+
+	// In the font that the plugin writes with, in pixels.
+	int TextWidth(const std::string& text);
 
 	bool HasFunction(const char* name);
 	// Without Bunnymod XT and other plugins.

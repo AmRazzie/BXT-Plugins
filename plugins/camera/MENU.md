@@ -105,7 +105,7 @@ The game goes on while the menu is open, and you can move and shoot like always.
 
 ## The keys in the game
 
-With **These keys work** in the options, or `bxt_camera_game_keys 1`, the keys of the menu also work while it's closed. For example, F starts the freecam and T turns the camera with your mouse. A text at the bottom of the screen tells what a key did.
+With **These keys work** in the options, or `bxt_camera_game_keys 1`, the keys of the menu also work while it's closed. For example, F starts the freecam and T turns the camera with your mouse. A text at the top of the screen tells what a key did.
 
 - With a [**Keybind to use the mouse**](#playing-while-the-menu-is-open), which is Alt at first, they only work while you hold it, and only your keys for moving stay as they are.
 - Your binds aren't changed. While this is on, a key of the menu does what the button does, and your bind for that key works again when you turn it off.
@@ -130,7 +130,7 @@ With **These keys work** in the options, or `bxt_camera_game_keys 1`, the keys o
 - Drag them by a free place to move them, and by an edge to change their size.
 - With buttons pinned and a key for the pointer, the keys for the tabs **Cameras** and **Path** change the tab of the pinned buttons. If that tab is already there, or if you hold the pointer's key too, they open the whole menu.
 - Buttons that need a list or a name open the menu, for example **New camera**.
-- **Hide HUD** also hides everything that is pinned, and its key brings it back. It's never in a video of the plugin.
+- **Hide HUD** also hides everything that is pinned. Hold Alt to see and click it again for that moment. During a video, only the menus come back and not the HUD of the game. It's never in a video of the plugin.
 
 The options have more for this, under **Menu** and **Pinned buttons**:
 

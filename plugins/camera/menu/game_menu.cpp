@@ -722,11 +722,12 @@ namespace camera
 
 		int pointer_key = 0; // The player holds it to use the menu, or a right click kept the pointer after that.
 		bool pointer_down = false, pointer_stays = false;
+		bool shows_hud = false; // The HUD was hidden when the player pressed that key.
 
 		void StopPointer()
 		{
 			pointer_key = 0;
-			pointer_stays = false;
+			pointer_stays = shows_hud = false;
 			control::StopTurning();
 			menu.Point(false);
 		}
@@ -744,6 +745,7 @@ namespace camera
 				return true;
 			}
 			pointer_key = key;
+			shows_hud = Enabled(cvars.hide_hud);
 			usage::Button(MenuAction::POINTER, "key");
 			control::mouse_started = false;
 			menu.Point(true);
@@ -870,6 +872,16 @@ namespace camera
 		if (menu.IsOpen())
 			return pointer_key || !menu.HasPointerKey();
 		return pointer_key && menu.Detached() && !NoHud();
+	}
+
+	bool MenuShowsHud()
+	{
+		return shows_hud && pointer_key;
+	}
+
+	void StopShowingHud()
+	{
+		shows_hud = false;
 	}
 
 	bool MenuSharesKeys()
@@ -1315,26 +1327,75 @@ namespace camera
 	{
 		menu_frames = 0;
 		GameCanvas canvas(screen);
-		if (!menu.IsOpen()) {
-			if (NoHud())
-				return;
+		if (menu.IsOpen())
+			menu.Draw(canvas, picture.width > 0 ? &picture : nullptr);
+		else if (!NoHud())
 			menu.Draw(canvas, nullptr);
-			constexpr double NOTICE_SECONDS = 3;
-			if (Now() - notice_time >= NOTICE_SECONDS)
-				return;
-			// Next to the detached buttons, if there are any.
-			const auto buttons = menu.Buttons();
-			int x = MARGIN, y = screen.height - 3 * MARGIN - 2 * screen.line_height;
-			if (buttons.height > 0) {
-				x = buttons.x;
-				y = buttons.y - screen.line_height - MARGIN / 2;
-				if (y < 0)
-					y = buttons.y + buttons.height + MARGIN / 2;
-			}
-			api->draw_text(plugin, x, y, notice.c_str(), nullptr);
+	}
+
+	void DrawInfo(const bxt_screen& screen, const Area& picture, int top, std::vector<std::string> lines)
+	{
+		constexpr double NOTICE_SECONDS = 3;
+		const bool menus = menu.IsOpen() || !NoHud();
+		if (!menu.IsOpen() && menus && Now() - notice_time < NOTICE_SECONDS)
+			lines.push_back(notice);
+		if (lines.empty())
 			return;
+
+		GameCanvas canvas(screen);
+		// A big picture is everywhere, so the text is on it then.
+		const bool avoids_picture = picture.width > 0 && picture.width <= screen.width / 2;
+		const auto free = [&](const Area& place) {
+			const Area text{ place.x - MARGIN / 2, place.y, place.width + MARGIN, place.height };
+			return !(menus && menu.Covers(text)) && !(avoids_picture && Shared(text, picture) > 0);
+		};
+		std::vector<std::string> split;
+		Area place;
+		const auto fold = [&](int widest) {
+			split.clear();
+			for (const auto& line : lines)
+				for (auto& part : SplitText(canvas, line, widest))
+					split.push_back(std::move(part));
+			place = { 0, top, 0, static_cast<int>(split.size()) * screen.line_height };
+			for (const auto& line : split)
+				place.width = std::max(place.width, canvas.TextWidth(line));
+			place.x = (screen.width - place.width) / 2;
+		};
+		const int step = std::max(screen.line_height / 2, 4);
+		// At the top, in the middle or next to what's in the way there.
+		const auto find_beside = [&] {
+			const auto middle = place;
+			for (int away = 0; middle.x - away >= MARGIN; away += step)
+				for (const int x : { middle.x - away, middle.x + away }) {
+					place.x = x;
+					if (free(place))
+						return true;
+				}
+			place = middle;
+			return false;
+		};
+		// Below it, but not on the crosshair and not as far down as the health.
+		const auto find_below = [&] {
+			const auto highest = place;
+			for (; place.y + place.height <= screen.height * 5 / 6; place.y += step) {
+				const bool on_crosshair = place.y < screen.height / 2 + 2 * MARGIN && place.y + place.height > screen.height / 2 - 2 * MARGIN;
+				if (!on_crosshair && free(place))
+					return true;
+			}
+			place = highest;
+			return false;
+		};
+		fold(screen.width / 2);
+		if (!find_beside()) {
+			fold(screen.width / 3);
+			if (!find_beside()) {
+				fold(screen.width / 2);
+				find_below();
+			}
 		}
-		menu.Draw(canvas, picture.width > 0 ? &picture : nullptr);
+		for (size_t i = 0; i < split.size(); ++i)
+			api->draw_text(plugin, place.x + (place.width - canvas.TextWidth(split[i])) / 2, place.y + static_cast<int>(i) * screen.line_height,
+				split[i].c_str(), nullptr);
 	}
 
 	void UpdateMenu()

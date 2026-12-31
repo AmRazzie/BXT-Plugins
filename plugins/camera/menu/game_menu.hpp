@@ -26,6 +26,9 @@ namespace camera
 	void BXT_CALL HelpCommand(bxt_plugin*, int, const char* const*, void*);
 	// The mouse is for the menu, or for the detached buttons.
 	bool MenuHasMouse();
+	// The player hid the HUD, and holds the key for the pointer to see everything again.
+	bool MenuShowsHud();
+	void StopShowingHud(); // Until the key is pressed again.
 	// The player chose a key for the pointer, so the game goes on normally while the menu is open and they don't hold it.
 	bool MenuSharesKeys();
 	// Whether a key with this command closes the menu that is open now.
@@ -36,6 +39,9 @@ namespace camera
 	void MoveMenuPointer(cl_enginefunc_t& client, const Vec3& turned);
 	// It stays away from the camera's picture, which can be empty.
 	void DrawMenu(const bxt_screen& screen, const Area& picture);
+	// What the plugin writes on the screen, at the top in the middle. After the menu, because it stays away from that and from
+	// the picture, and starts at that height. The game has its health and ammo at the bottom, and cl_showfps in a corner.
+	void DrawInfo(const bxt_screen& screen, const Area& picture, int top, std::vector<std::string> lines);
 	// In every frame, also without a HUD.
 	void UpdateMenu();
 

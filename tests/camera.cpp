@@ -39,6 +39,13 @@
 
 #include <GL/gl.h>
 
+// From plugin.hpp and game_menu.hpp, which have other things with the names of the ones here.
+namespace camera
+{
+	bool GameHudHidden();
+	void DrawInfo(const bxt_screen& screen, const Area& picture, int top, std::vector<std::string> lines);
+}
+
 using namespace camera;
 
 BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* api, bxt_plugin* plugin);
@@ -621,6 +628,8 @@ static void BXT_CALL DrawLabels(bxt_plugin*)
 	labels.push_back({ behind, { screen[0], screen[1] } });
 }
 
+static std::map<std::string, std::pair<int, int>> text_places; // Where each one was drawn the last time.
+
 static bxt_api MakeApi()
 {
 	bxt_api api{};
@@ -639,8 +648,9 @@ static bxt_api MakeApi()
 	};
 	api.cvar_float = [](bxt_plugin*, bxt_cvar* cvar) { return std::strtof(reinterpret_cast<std::string*>(cvar)->c_str(), nullptr); };
 	api.cvar_set = [](bxt_plugin*, bxt_cvar* cvar, const char* value) { *reinterpret_cast<std::string*>(cvar) = value; };
-	api.draw_text = [](bxt_plugin*, int x, int, const char* text, const float* color) {
+	api.draw_text = [](bxt_plugin*, int x, int y, const char* text, const float* color) {
 		fake.drawn += text;
+		text_places[text] = { x, y };
 		// Headers in lists have this color too, right after the line along their side. If they're selected, there's a wide
 		// rectangle in between.
 		if (color && color[1] > 0.68f && color[1] < 0.7f && fake_drawing.last_width != 3)
@@ -996,8 +1006,28 @@ static void TestPlugin()
 	// Only the ones that are meant to be in it.
 	fake.cvars["bxt_camera_in_grid"] = "0";
 	DrawFrame();
-	CHECK((DrawFrame() == 3 && drawn_origins[1] == 70 && viewports[1] == Rectangle{ 0, 0, 640, 480 }));
+	// One view alone isn't a grid, so the player sees the game with the picture in the corner. It has the labels of other plugins too.
+	CHECK(DrawFrame() == 3 && camera_viewport[2] < 640);
+	api.version = 8;
+	labels.clear();
+	DrawFrame();
+	CHECK(labels.size() == 1 && world_to_screen(ahead, screen) == 7);
+	api.version = 3;
+	Command("bxt_camera_grid");
+	fake.console.clear();
+	Command("bxt_camera_grid");
+	CHECK(Printed("it needs two cameras of this map"));
 	fake.cvars["bxt_camera_in_grid"] = "1";
+	DrawFrame();
+	CHECK(DrawFrame() == 4);
+	// From the grid to the selected camera on the whole screen, and then to the game.
+	Command("bxt_camera_switch");
+	DrawFrame();
+	CHECK(DrawFrame() == 3 && camera_viewport[2] == 640 && fake.cvars["bxt_camera_show_grid"] == "0");
+	// After the grid it's the game again, and not that camera.
+	Command("bxt_camera_grid");
+	DrawFrame();
+	CHECK(DrawFrame() == 4);
 	Command("bxt_camera_grid");
 	DrawFrame();
 	CHECK(DrawFrame() == 3 && camera_viewport[2] < 640);
@@ -6399,6 +6429,58 @@ static void TestFirstMenus()
 	Command("bxt_camera_add", { "two" });
 	Command("bxt_camera_add", { "three" });
 	CHECK(drawn("Next camera") && drawn("Previous camera"));
+	{
+		// What the plugin writes is at the top, and not under the pinned menus or the picture. These are all for a small screen.
+		const bxt_screen small = { 640, 480, 16 };
+		const std::string note = "The demo is paused", longer = "This is a long text with many words for a small screen like this one.";
+		const auto width = [](const std::string& text) { return static_cast<int>(text.size()) * 7; };
+		text_places.clear();
+		drawn("");
+		const int pins = std::min(text_places["Controls"].first, text_places["Cameras"].first) - 10;
+		CHECK(pins > 200 && pins < 320); // Both groups are there, so only a part of the screen is free.
+		const auto check = [&](const std::string& text, const Area& picture) {
+			text_places.clear();
+			DrawInfo(small, picture, 10, { text });
+			CHECK(!text_places.empty());
+			// If the picture is there too, it's below both.
+			const int left = picture.width > 0 ? 640 : pins;
+			for (const auto& line : text_places) {
+				const Area area{ line.second.first, line.second.second, width(line.first), 16 };
+				CHECK(area.x >= 10 && area.x + area.width <= left && !Overlap(area, picture) && !Overlap(area, { 300, 220, 40, 40 }) && area.y + 16 <= 400);
+			}
+		};
+		check(note, {});
+		CHECK(text_places[note].second == 10 && text_places[note].first > 100); // Away from cl_showfps.
+		check(longer, {});
+		CHECK(text_places.size() == 3);
+		check(note, { 10, 10, 320, 150 });
+		// A picture that covers everything has the text on it.
+		text_places.clear();
+		DrawInfo(small, { 0, 0, 640, 480 }, 10, { note });
+		CHECK(text_places[note].second == 10);
+		// Too long for one line.
+		std::string words;
+		for (int i = 0; i < 40; ++i)
+			words += "word" + std::to_string(i) + " ";
+		text_places.clear();
+		DrawInfo(small, {}, 10, { words });
+		CHECK(text_places.size() > 1);
+		for (const auto& line : text_places)
+			CHECK(line.second.first >= 10 && line.second.first + width(line.first) <= pins);
+		// The name in a picture at the top is at its lower edge, where neither cl_showfps nor the health is.
+		Command("bxt_camera_next");
+		cvars["bxt_camera_size"] = "0.25";
+		cvars["bxt_camera_position"] = "topleft";
+		text_places.clear();
+		DrawFrame();
+		CHECK(text_places.count("Camera: one") && text_places["Camera: one"].second == 10 + 120 - 5 - 16);
+		cvars["bxt_camera_position"] = "bottomright";
+		text_places.clear();
+		DrawFrame();
+		CHECK(text_places.count("Camera: one") && text_places["Camera: one"].second == 480 - 10 - 120 + 5);
+		cvars["bxt_camera_position"] = "topleft";
+		Command("bxt_camera_previous");
+	}
 	Command("bxt_camera_follow", { "player", "behind" });
 	CHECK(drawn("Turn with mouse") && !drawn("Rename") && !drawn("Save as new") && !drawn("Make default"));
 
@@ -6867,7 +6949,7 @@ static void TestRecording(const std::filesystem::path& folder)
 	fake.level = "maps/c1a1.bsp";
 	fake.drawn.clear(); fake.selected.clear();
 	DrawFrame();
-	CHECK(fake.drawn == "Recording waits, there's no camera on this map");
+	CHECK(fake.drawn.find("Recording waits, there's no camera") == 0);
 	CHECK(DrawFrame() == 1);
 	fake.level = "maps/c1a0.bsp";
 	DrawFrame();
@@ -7558,6 +7640,23 @@ static void TestKinds(const std::filesystem::path& file)
 	CHECK(game_key == 0 && cvars["bxt_camera_hide_hud"] == "1" && !drawn("Freecam"));
 	// The mouse is for the game again while they can't be seen, but the key brings them back.
 	CHECK(turns_player());
+	key('u');
+	CHECK(cvars["bxt_camera_hide_hud"] == "0" && drawn("Freecam"));
+	key(POINTER, 0);
+	// While the HUD is hidden, holding the key for the pointer shows everything, and a click on the button shows it for good.
+	key('u');
+	CHECK(cvars["bxt_camera_hide_hud"] == "0"); // That key is for the game now.
+	cvars["bxt_camera_hide_hud"] = "1";
+	CHECK(!drawn("Freecam") && GameHudHidden() && turns_player());
+	key(POINTER, 1);
+	CHECK(drawn("Freecam") && drawn("Show HUD") && !GameHudHidden() && !turns_player());
+	key(POINTER, 0);
+	CHECK(!drawn("Freecam") && GameHudHidden() && cvars["bxt_camera_hide_hud"] == "1");
+	key(POINTER, 1);
+	key('u');
+	CHECK(cvars["bxt_camera_hide_hud"] == "0" && drawn("Freecam"));
+	key('u');
+	CHECK(cvars["bxt_camera_hide_hud"] == "1" && !drawn("Freecam") && GameHudHidden());
 	key('u');
 	CHECK(cvars["bxt_camera_hide_hud"] == "0" && drawn("Freecam"));
 	// The game can miss that the mouse button is up, such as while a demo loads. The next click still counts.
