@@ -2,7 +2,7 @@
 
 Shows what the monsters are doing and why. It's a port of [HLInspect](https://github.com/hobokenn/hlinspect). Copy this folder to `bxt_plugins` next to the Bunnymod XT library and run `bxt_plugins_enable 1`, and then `bxt_plugins_load hlinspect`. You only need to do this once. It works with `sv_cheats 0`, and only shows things, without changing the game.
 
-It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chronicles and mods that didn't change the monster code much. `hli_status` shows what was found in your version of the game. On your own server only, not in demos.
+It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chronicles and mods that didn't change the monster code much. `hli_status` shows what was found in your version of the game. On your own server, and in [demos](#demos) that were recorded with the plugin. It needs a Bunnymod XT library with plugin API 7.
 
 | Variable | What it shows |
 | --- | --- |
@@ -13,6 +13,7 @@ It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chron
 | `hli_sound_links 1` | Blue lines from the monsters to the sound they hear. |
 | `hli_bbox 1` | Boxes of the monsters. |
 | `hli_bigmomma 1` | Nodes for Gonarch. |
+| `hli_demo 0` | Doesn't save the data in demos. It's on at first. |
 
 | Command | What it does |
 | --- | --- |
@@ -26,6 +27,22 @@ It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chron
 | `hli_status` | Shows what the plugin found in the game's library. |
 
 Tracked monsters are remembered when you change the level or load a save, until you quit the game or unload the plugin. The game makes all monsters anew then, so the plugin finds them by their type, names from the map, model and the places where it has seen them. Monsters with the same name are numbered. Identical monsters that stand or walk very close together can get each other's numbers.
+
+## Demos
+
+While the plugin is loaded, the demos you record also have its data: the monsters with their state, schedule, task, route and sound, and the scripted sequences, sounds and nodes. Everything is saved, also what you don't have turned on. `hli_demo 0` turns this off.
+
+When you play the demo, turn on the same variables as in the game. The monsters that you tracked while recording have their text and names again. To choose others:
+
+- `hli_npc_track_add` and `hli_npc_track_name` are for the monster in the middle of the screen, also behind a wall. If there are several, it's the one that looks the largest.
+- `hli_npc_track_del` also hides the ones that were tracked while recording.
+- `hli_cine_radius_nearest_add` and `hli_cine_radius_nearest_del` use the place where the player is in the demo.
+
+This doesn't change the demo, and it's forgotten when you quit the game. `hli_status` tells if the demo has data. The demo also plays without the plugin, and demos from before version 1.2 don't have the data.
+
+`In PVS` is about your view when you recorded the demo, not about the camera that you watch it with.
+
+## About
 
 Differences from the original:
 

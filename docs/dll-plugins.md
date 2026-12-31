@@ -51,7 +51,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* p
 }
 ```
 
-- Check `version` before using newer functions. `hook_bxt` and `game_function` need version 3, `offer` and `request` need version 5, and `measure`, `plugin_times` and `printing_plugin` need version 6. Also write it as `api` in `plugin.json`.
+- Check `version` before using newer functions. `hook_bxt` and `game_function` need version 3, `offer` and `request` need version 5, `measure`, `plugin_times` and `printing_plugin` need version 6, and `demo_write` and `demo_read` need version 7. Also write it as `api` in `plugin.json`.
 - Return 0 if the plugin can't work, after telling the player why with `print`.
 - The `argv` of a command only has its arguments, and not the name of the command. `argc` is 0 without arguments.
 - Only use the API from the game's main thread.
@@ -123,6 +123,10 @@ if (other)
 - `BXT_EVENT_PLUGIN_LOAD` tells when another plugin has been loaded.
 
 [offer-example](../examples/offer-example) and [request-example](../examples/request-example) are two small plugins that do all of this.
+
+## Saving data in demos
+
+`demo_write` saves any data of the plugin in the demo that is being recorded. When the demo is played, `BXT_EVENT_DEMO_DATA` comes at the same moment, and `demo_read` gives the data back. The demo also plays without the plugin. It works like in [Luau plugins](luau-plugins.md#demos), and the header explains the rest.
 
 ## Working in every version of the game
 
