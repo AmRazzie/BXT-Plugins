@@ -13,20 +13,40 @@ It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chron
 | `hli_sound_links 1` | Blue lines from the monsters to the sound they hear. |
 | `hli_bbox 1` | Boxes of the monsters. |
 | `hli_bigmomma 1` | Nodes for Gonarch. |
+| `hli_npc_track_all 1` | The name, state, schedule, task, position and more next to every monster, also the ones that appear later. See [Tracking all monsters](#tracking-all-monsters). |
+| `hli_hide 1` | Hides everything from this plugin. `hli_hide 0` brings back what you had on. Tracking and saving data in demos go on while it's hidden. |
 | `hli_demo 0` | Doesn't save the data in demos. It's on at first. |
 
 | Command | What it does |
 | --- | --- |
 | `hli_npc_track_add` | Shows the name, state, schedule, task, position and more next to the monster you aim at. |
 | `hli_npc_track_name <name>` | Gives the monster you aim at your own name, and tracks it. Without a name, removes it. |
-| `hli_npc_track_del` | Stops showing it for all monsters, and forgets them. |
-| `hli_npc_track_list` | Lists these monsters, also the ones that aren't on this map. |
+| `hli_npc_rename <number or name> <new name>` | Gives a monster your own name without aiming at it. Without a new name, removes it. |
+| `hli_npc_track_del` | Forgets all monsters that you tracked or named. |
+| `hli_npc_track_list` | Lists the monsters that are shown, with their numbers, and the ones that are remembered but not shown or not on this map. |
+| `hli_npc_track_exclude <type or name>` | Leaves monsters out of `hli_npc_track_all`. |
+| `hli_npc_track_exclude_del <type or name>` | Removes one of these filters. |
+| `hli_npc_track_exclude_list`, `hli_npc_track_exclude_clear` | Lists or removes all filters. |
 | `hli_cine_radius_nearest_add` | Shows the radius of the nearest scripted sequence. Needs `hli_cine 1`. |
 | `hli_cine_radius_nearest_del` | Hides the nearest of the shown ones. |
 | `hli_cine_radius_all`, `hli_cine_radius_clear` | Shows or hides all of them. |
 | `hli_status` | Shows what the plugin found in the game's library. |
 
 Tracked monsters are remembered when you change the level or load a save, until you quit the game or unload the plugin. The game makes all monsters anew then, so the plugin finds them by their type, names from the map, model and the places where it has seen them. Monsters with the same name are numbered. Identical monsters that stand or walk very close together can get each other's numbers.
+
+## Tracking all monsters
+
+`hli_npc_track_all 1` shows the text for all monsters, with their numbers in front. Filters leave some of them out, by their type, their name from the map or your own name. `*` is any text, and upper and lower case are the same:
+
+```
+hli_npc_track_exclude monster_human_*
+hli_npc_track_exclude monster_cockroach
+```
+
+- Monsters that you track with `hli_npc_track_add` or `hli_npc_track_name` are shown even if a filter matches them.
+- The filters are remembered after restarting the game, in the variable `hli_npc_track_excluded`.
+
+`hli_npc_rename 12 Bob` names the monster with the number 12. Instead of the number, you can use the text that is shown for it, your own name, its name from the map or its type, if only one monster has it. Put it in quotes if it has spaces: `hli_npc_rename "Big Bob" Tim`. The numbers can change when a level or save is loaded, but the names stay with the monsters. Naming a monster this way doesn't track it, so it's shown only with `hli_npc_track_all 1`.
 
 ## Demos
 
@@ -37,6 +57,8 @@ When you play the demo, turn on the same variables as in the game. The monsters 
 - `hli_npc_track_add` and `hli_npc_track_name` are for the monster in the middle of the screen, also behind a wall. If there are several, it's the one that looks the largest.
 - `hli_npc_track_del` also hides the ones that were tracked while recording.
 - `hli_cine_radius_nearest_add` and `hli_cine_radius_nearest_del` use the place where the player is in the demo.
+
+`hli_npc_track_all`, its filters and `hli_npc_rename` also work in demos. Names that you gave while recording are there too, with `hli_npc_rename` since version 1.4. Removing a name that was given while recording brings back the recorded one.
 
 This doesn't change the demo, and it's forgotten when you quit the game. `hli_status` tells if the demo has data. The demo also plays without the plugin, and demos from before version 1.2 don't have the data.
 

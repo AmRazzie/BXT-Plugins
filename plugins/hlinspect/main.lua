@@ -4,6 +4,7 @@
 -- HLInspect is licensed under the GNU GPL version 3, and so is this port. See LICENSE.txt.
 
 local demo = require("demo")
+local filter = require("filter")
 local game = require("game")
 local scene = require("scene")
 local TASKS = require("tasks")
@@ -13,6 +14,8 @@ local SOUND_NAMES = {
 	{ 1, "Combat" }, { 2, "World" }, { 4, "Player" }, { 8, "Carcass" }, { 16, "Meat" }, { 32, "Danger" }, { 64, "Garbage" },
 }
 
+local hide = bxt.cvar("hli_hide", "0")
+local track_all = bxt.cvar("hli_npc_track_all", "0")
 local nodes = bxt.cvar("hli_nodes", "0")
 local node_links = bxt.cvar("hli_node_links", "1")
 local cine = bxt.cvar("hli_cine", "0")
@@ -131,17 +134,62 @@ local function monster_in_middle(hud)
 	return best
 end
 
+-- The monsters that have the text, as a list of tables with index, label, origin, and either monster from a demo or entity.
+-- A monster that is tracked on its own is there also if a filter matches it.
+local function shown_monsters()
+	local list = {}
+	local everything = track_all:bool()
+	-- The commands take the number, so it's there to see when there are many monsters.
+	local function add(index, label, origin, monster, entity)
+		if everything then
+			label = `{index}: {label}`
+		end
+		table.insert(list, { index = index, label = label, origin = origin, monster = monster, entity = entity })
+	end
+
+	if in_demo() then
+		for _, monster in demo.monsters() do
+			if demo.is_tracked(monster) or (everything
+				and not filter.excludes(monster.classname, monster.targetname, demo.name(monster))) then
+				add(monster.index, demo.label(monster), monster.origin, monster, nil)
+			end
+		end
+		return list
+	end
+
+	local records = {}
+	for _, record in track.all() do
+		local entity = record.entity
+		if entity and entity.valid then
+			records[entity.index] = record
+			if record.shown then
+				add(entity.index, track.label(record), entity.origin, nil, entity)
+			end
+		end
+	end
+	if everything then
+		for _, entity in bxt.entities("monster_*") do
+			local record = records[entity.index]
+			if not (record and record.shown)
+				and not filter.excludes(entity.classname, entity.targetname, record and record.name) then
+				add(entity.index, track.entity_label(entity), entity.origin, nil, entity)
+			end
+		end
+	end
+	return list
+end
+
 -- What belongs to places in the level. Cameras show other views of it, and then this is drawn once for each of them.
 local function draw_labels(hud)
-	if in_demo() then
-		for _, monster in demo.tracked() do
-			draw_monster(hud, monster, demo.label(monster))
-		end
-	else
-		for _, record in track.all() do
-			local monster = if record.entity then scene.monster(record.entity) else nil
+	if hide:bool() then
+		return
+	end
+	for _, shown in shown_monsters() do
+		-- Reading what a monster thinks takes longer, so only for the ones on the screen.
+		if shown.origin and bxt.to_screen(shown.origin) then
+			local monster = shown.monster or scene.monster(shown.entity)
 			if monster then
-				draw_monster(hud, monster, track.label(record))
+				draw_monster(hud, monster, shown.label)
 			end
 		end
 	end
@@ -258,6 +306,9 @@ local function draw_monsters(world)
 end
 
 bxt.on("world", function(world)
+	if hide:bool() then
+		return
+	end
 	if nodes:bool() then
 		draw_nodes(world)
 	end
@@ -299,7 +350,10 @@ local function pick_in_demo(name)
 			bxt.print("Aim at a monster.")
 			return
 		end
-		demo.track(monster, name)
+		demo.track(monster)
+		if name then
+			demo.rename(monster, name)
+		end
 		bxt.print(`Tracking {monster.index}: {demo.label(monster)}`)
 	end
 end
@@ -342,8 +396,104 @@ bxt.command("hli_npc_track_name", function(...)
 		return
 	end
 	local record = track.add(entity)
-	record.name = if name ~= "" then name else nil
+	track.rename(record, name)
 	bxt.print(`Tracking {entity.index}: {track.label(record)}`)
+end)
+
+-- All monsters here, as tables with index, label, names, and either monster from a demo or entity.
+local function all_monsters()
+	local list = {}
+	if in_demo() then
+		for _, monster in demo.monsters() do
+			table.insert(list, {
+				index = monster.index, label = demo.label(monster), monster = monster,
+				names = { demo.name(monster) or "", monster.targetname or "", monster.classname },
+			})
+		end
+	else
+		for _, entity in bxt.entities("monster_*") do
+			local record = track.find(entity)
+			table.insert(list, {
+				index = entity.index, label = track.entity_label(entity), entity = entity,
+				names = { record and record.name or "", entity.targetname or "", entity.classname },
+			})
+		end
+	end
+	return list
+end
+
+-- By its number, or by its label, own name, name from the map or type, in this order.
+local function find_monsters(wanted)
+	local list = all_monsters()
+	local function having(test)
+		local found = {}
+		for _, one in list do
+			if test(one) then
+				table.insert(found, one)
+			end
+		end
+		return found
+	end
+
+	local number = if string.find(wanted, "^%d+$") then tonumber(wanted) else nil
+	local found = having(function(one)
+		return one.index == number
+	end)
+	wanted = string.lower(wanted)
+	if #found == 0 then
+		found = having(function(one)
+			return string.lower(one.label) == wanted
+		end)
+	end
+	for kind = 1, 3 do
+		if #found == 0 then
+			found = having(function(one)
+				return string.lower(one.names[kind]) == wanted
+			end)
+		end
+	end
+	return found
+end
+
+bxt.command("hli_npc_rename", function(wanted, ...)
+	local name = table.concat({ ... }, " ")
+	if not wanted or wanted == "" then
+		bxt.print("Usage: hli_npc_rename <number or name> <new name>")
+		bxt.print("Without a new name, removes the name. If the old name has spaces, put it in quotes.")
+		return
+	elseif no_data() then
+		return
+	end
+
+	local found = find_monsters(wanted)
+	if #found == 0 then
+		bxt.print(`There's no monster "{wanted}" here. hli_npc_track_all 1 and hli_npc_track_list show their numbers.`)
+		return
+	elseif #found > 1 then
+		bxt.print(`There are {#found} of "{wanted}". Use the number of one of them:`)
+		for _, one in found do
+			bxt.print(`{one.index}: {one.label}`)
+		end
+		return
+	end
+
+	local one = found[1]
+	local label
+	if one.monster then
+		demo.rename(one.monster, name)
+		label = demo.label(one.monster)
+	else
+		if name ~= "" then
+			track.rename(track.remember(one.entity), name)
+		else
+			local record = track.find(one.entity)
+			if record then
+				track.rename(record, name)
+			end
+		end
+		label = track.entity_label(one.entity)
+	end
+	bxt.print(`{one.index}: {one.label} is now {label}`)
 end)
 
 bxt.command("hli_npc_track_del", function()
@@ -352,32 +502,77 @@ bxt.command("hli_npc_track_del", function()
 	else
 		track.clear()
 	end
+	if track_all:bool() then
+		bxt.print("hli_npc_track_all is still 1, so the monsters are shown.")
+	end
 end)
 
 bxt.command("hli_npc_track_list", function()
 	if no_data() then
 		return
-	elseif in_demo() then
-		local tracked = demo.tracked()
-		for _, monster in tracked do
-			bxt.print(`{monster.index}: {demo.label(monster)}`)
-		end
-		if #tracked == 0 then
-			bxt.print("No monsters are tracked.")
-		end
-		return
 	end
-	for _, record in track.all() do
-		local entity = record.entity
-		if entity and entity.valid then
-			bxt.print(`{entity.index}: {track.label(record)}`)
-		else
-			bxt.print(`{track.label(record)} (not here, last seen on {record.last.map})`)
+	local shown = shown_monsters()
+	for _, one in shown do
+		bxt.print(if track_all:bool() then one.label else `{one.index}: {one.label}`)
+	end
+	local count = #shown
+	if not in_demo() then
+		for _, record in track.all() do
+			if not (record.entity and record.entity.valid) then
+				bxt.print(`{track.label(record)} (not here, last seen on {record.last.map})`)
+				count += 1
+			elseif not record.shown and not track_all:bool() then
+				bxt.print(`{record.entity.index}: {track.label(record)} (only named, not tracked)`)
+				count += 1
+			end
 		end
 	end
-	if #track.all() == 0 then
+	if count == 0 then
 		bxt.print("No monsters are tracked.")
 	end
+end)
+
+bxt.command("hli_npc_track_exclude", function(...)
+	local name = table.concat({ ... }, " ")
+	if not filter.valid(name) then
+		bxt.print("Usage: hli_npc_track_exclude <type or name>")
+		bxt.print("* is any text, such as monster_human_*. The name can't have | in it.")
+		return
+	end
+	if not filter.add(name) then
+		bxt.print(`"{name}" is already left out.`)
+		return
+	end
+	local count, pattern = 0, filter.pattern(name)
+	for _, one in all_monsters() do
+		if filter.matches(pattern, table.unpack(one.names)) then
+			count += 1
+		end
+	end
+	bxt.print(`hli_npc_track_all leaves out "{name}". Monsters like that here now: {count}`)
+end)
+
+bxt.command("hli_npc_track_exclude_del", function(...)
+	local name = table.concat({ ... }, " ")
+	if filter.remove(name) then
+		bxt.print(`hli_npc_track_all doesn't leave out "{name}" anymore.`)
+	else
+		bxt.print(`"{name}" isn't in the list. hli_npc_track_exclude_list shows it.`)
+	end
+end)
+
+bxt.command("hli_npc_track_exclude_list", function()
+	local names = filter.names()
+	for _, name in names do
+		bxt.print(name)
+	end
+	if #names == 0 then
+		bxt.print("Nothing is left out.")
+	end
+end)
+
+bxt.command("hli_npc_track_exclude_clear", function()
+	filter.clear()
 end)
 
 -- Of all scripted sequences, or only of the ones in shown.
@@ -439,6 +634,9 @@ bxt.command("hli_cine_radius_clear", function()
 end)
 
 bxt.command("hli_status", function()
+	if hide:bool() then
+		bxt.print("Everything is hidden. hli_hide 0 shows it again.")
+	end
 	if in_demo() then
 		bxt.print(if demo.has_data() then "This demo has data from hlinspect." else NO_DATA)
 		return
