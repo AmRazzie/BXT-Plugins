@@ -3,6 +3,9 @@
 #include "scene.hpp"
 
 #include <cmath>
+#include <vector>
+
+#include "HLSDK/common/triangleapi.h"
 
 namespace camera
 {
@@ -11,6 +14,19 @@ namespace camera
 		constexpr float FARTHEST = 8192; // How far bullets go.
 
 		float projection[16] = {};
+		// The same of the view that is in the video, and where it was looked from.
+		struct LabelView
+		{
+			CameraView view;
+			float matrix[16] = {};
+			bool from_engine = false; // Whether the engine's numbers are right for it.
+		};
+		LabelView video_view;
+		bool video_known = false;
+		std::vector<LabelView> label_views; // Of this frame.
+		const LabelView* labelled = nullptr; // Gets labels now.
+		bool in_video = false;
+		int (*original_WorldToScreen)(float*, float*);
 		// For bxt_camera_status.
 		float last_distance = 0;
 		bool projected = false;
@@ -21,10 +37,10 @@ namespace camera
 		}
 
 		// Where the engine draws a point, from -1 to 1 to the right and up. Returns how far in front of the camera it is.
-		float Project(const Vec3& point, float& right, float& up)
+		float Project(const Vec3& point, float& right, float& up, const float* matrix = projection)
 		{
 			const auto row = [&](int i) {
-				return projection[i] * point.x + projection[4 + i] * point.y + projection[8 + i] * point.z + projection[12 + i];
+				return matrix[i] * point.x + matrix[4 + i] * point.y + matrix[8 + i] * point.z + matrix[12 + i];
 			};
 			const float depth = row(3);
 			if (depth <= 0)
@@ -35,10 +51,10 @@ namespace camera
 		}
 
 		// Whether the engine's numbers are for this view. Something in front of the camera has to be in the middle of it.
-		bool CanProject(const Vec3& eye, const float* forward)
+		bool CanProject(const Vec3& eye, const float* forward, const float* matrix = projection)
 		{
 			float right, up;
-			const float depth = Project(Along(eye, forward, 100), right, up);
+			const float depth = Project(Along(eye, forward, 100), right, up, matrix);
 			return std::abs(depth - 100) < 5 && std::abs(right) < 0.02f && std::abs(up) < 0.02f;
 		}
 
@@ -64,15 +80,149 @@ namespace camera
 		}
 	}
 
+	namespace
+	{
+		void Keep(LabelView& kept, const CameraView& of)
+		{
+			kept.view = of;
+			game->GetProjection(kept.matrix);
+			const float looks[] = { of.angles.x, of.angles.y, of.angles.z };
+			float forward[3], right[3], up[3];
+			AngleVectors(looks, forward, right, up);
+			kept.from_engine = CanProject(of.origin, forward, kept.matrix);
+		}
+
+		// Where the view shows a point, from -1 to 1 to the right and up. Returns false if it's behind.
+		bool InView(const LabelView& kept, const Vec3& point, const bxt_screen& screen, float& right, float& up)
+		{
+			if (kept.from_engine)
+				return Project(point, right, up, kept.matrix) > 0;
+			const auto& of = kept.view;
+			const float looks[] = { of.angles.x, of.angles.y, of.angles.z };
+			float forward[3], to_right[3], to_up[3];
+			AngleVectors(looks, forward, to_right, to_up);
+			const float way[] = { point.x - of.origin.x, point.y - of.origin.y, point.z - of.origin.z };
+			const auto along = [&](const float* axis) { return way[0] * axis[0] + way[1] * axis[1] + way[2] * axis[2]; };
+			const float depth = along(forward);
+			if (depth <= 0 || screen.height <= 0)
+				return false;
+			const float scale = 1 / std::tan(of.fov / 2 / 57.29578f) / depth;
+			right = along(to_right) * scale;
+			up = along(to_up) * scale * screen.width / screen.height;
+			return true;
+		}
+
+		bool Covers(const CameraView& of, const bxt_screen& screen)
+		{
+			return of.width >= screen.width && of.height >= screen.height;
+		}
+
+		int WorldToScreen(float* world, float* screen)
+		{
+			bxt_screen size;
+			api->screen(plugin, &size);
+			const LabelView* from = labelled;
+			if (in_video) {
+				from = video_known ? &video_view : nullptr;
+			} else if (!from) {
+				// In the grid, there's no place on the screen for the player's own ones.
+				if (view && view->HasGrid())
+					return 1;
+				if (label_views.size() == 1 && Covers(label_views.front().view, size))
+					from = &label_views.front();
+			}
+			if (!from)
+				return original_WorldToScreen(world, screen);
+
+			float right, up;
+			if (!InView(*from, { world[0], world[1], world[2] }, size, right, up))
+				return 1;
+			if (in_video || size.width <= 0 || size.height <= 0) {
+				screen[0] = right;
+				screen[1] = up;
+				return 0;
+			}
+			// Into the rectangle of the view. What isn't in its picture has no place.
+			if (std::abs(right) > 1 || std::abs(up) > 1)
+				return 1;
+			const auto& of = from->view;
+			const float x = of.x + (1 + right) / 2 * of.width, y = of.y + (1 - up) / 2 * of.height;
+			screen[0] = x / size.width * 2 - 1;
+			screen[1] = 1 - y / size.height * 2;
+			return 0;
+		}
+	}
+
+	void ForgetLabelViews()
+	{
+		label_views.clear();
+	}
+
+	void KeepLabelView()
+	{
+		const auto& of = view->Drawn();
+		for (auto& kept : label_views)
+			if (kept.view.x == of.x && kept.view.y == of.y) {
+				Keep(kept, of);
+				return;
+			}
+		label_views.emplace_back();
+		Keep(label_views.back(), of);
+	}
+
+	void DrawViewLabels()
+	{
+		// Before API 8 there's only what's drawn over the whole screen.
+		if (api->version < 8)
+			return;
+		bxt_screen screen;
+		api->screen(plugin, &screen);
+		for (const auto& kept : label_views) {
+			if (Covers(kept.view, screen))
+				continue;
+			int rectangle[4];
+			view->Rectangle(kept.view, rectangle);
+			game->SetScissor(rectangle);
+			labelled = &kept;
+			api->draw_labels(plugin);
+			labelled = nullptr;
+			game->SetScissor(nullptr);
+		}
+	}
+
+	void HookWorldToScreen()
+	{
+		static bool tried = false;
+		const auto client = game->Client();
+		if (tried || !client || !client->pTriAPI || !client->pTriAPI->WorldToScreen)
+			return;
+		tried = true;
+		Hook(client->pTriAPI->WorldToScreen, WorldToScreen, &original_WorldToScreen);
+	}
+
+	HudInVideo::HudInVideo()
+	{
+		in_video = true;
+	}
+
+	HudInVideo::~HudInVideo()
+	{
+		in_video = false;
+	}
+
 	bool MovesCrosshair()
 	{
-		return Enabled(cvars.crosshair) && whole_screen && Enabled(cvars.show) && !control::enabled && !freecam::camera && shown && Selected();
+		return Enabled(cvars.crosshair) && whole_screen && !view->HasGrid() && Enabled(cvars.show) && !control::enabled && !freecam::camera && shown && Selected();
 	}
 
 	void KeepProjection()
 	{
 		if (MovesCrosshair())
 			game->GetProjection(projection);
+		if (view->DrawingVideo() && recording->HasCameraHud() && shown) {
+			Keep(video_view, view->Drawn());
+			video_known = true;
+		}
 	}
 
 	bool CrosshairOffset(int width, int height, float& x, float& y)

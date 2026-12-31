@@ -22,7 +22,10 @@ namespace camera
 		// Copies the camera's view, puts the player's view back and starts reading the picture from the graphics card. The
 		// count is what the picture gets from Fetch(). If there's an only_on_screen, it draws more into the view, which is in
 		// DrawPicture() but not in Fetch().
-		bool TakePicture(int count, const std::function<void()>& only_on_screen);
+		bool TakePicture(int count, const std::function<void()>& only_on_screen, bool wait_for_hud = false);
+		// After a TakePicture() that waits: puts the camera's view on the screen again, calls draw_hud, copies that and puts
+		// back what was there. Without draw_hud, the picture stays as it is.
+		bool AddHud(const std::function<void()>& draw_hud);
 		// Copies everything that is on the screen now, also for Fetch().
 		bool TakeScreen(const int window[4], const int size[2], int count);
 		// Draws the last picture with a black border. Does nothing if there isn't one.
@@ -49,6 +52,7 @@ namespace camera
 		void CopyForScreen(const std::function<void()>& draw);
 		// Starts reading the picture.
 		bool Read(int count);
+		bool Finish(int count);
 		void Draw(const Image& image, const int rectangle[4], int filter, int border);
 		bool Fail(const std::string& text);
 
@@ -63,6 +67,7 @@ namespace camera
 		unsigned buffers[BUFFERS] = {};
 		int counts[BUFFERS] = {};
 		int next = 0, waiting = 0;
+		int waiting_count = 0; // For the picture that waits for the HUD.
 		std::string error;
 	};
 }

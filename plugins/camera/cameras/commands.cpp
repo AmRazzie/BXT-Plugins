@@ -30,6 +30,7 @@ namespace camera
 		{ "auto_lost", cvars.auto_lost, &cvars.default_auto_lost, &FollowSettings::auto_lost, 0, 3600, true },
 		{ "auto_random", cvars.auto_random, &cvars.default_auto_random, &FollowSettings::auto_random, 0, 1, true },
 		{ "glide", cvars.select_time, &cvars.default_select_time, &FollowSettings::glide, 0, 60, true },
+		{ "grid", cvars.in_grid, nullptr, &FollowSettings::in_grid, 0, 1 },
 		{ "path_start", cvars.path_start, nullptr, &FollowSettings::path_start, 0, 1, false, true },
 		{ "path_repeat", cvars.path_repeat, nullptr, &FollowSettings::path_repeat, 0, 1, false, true },
 		{ "path_speed", cvars.path_speed, nullptr, &FollowSettings::path_speed, 0.05f, 20, false, true },
@@ -409,6 +410,16 @@ namespace camera
 		orbit_at = Now();
 		control::mouse = control::Mouse::UNKNOWN;
 		Print("The mouse turns the camera now, and you can still move the player. Run bxt_camera_orbit again to stop.");
+	}
+
+	void BXT_CALL GridCommand(bxt_plugin*, int, const char* const*, void*)
+	{
+		const bool show = !Enabled(cvars.grid);
+		if (show && !FindCamera())
+			return;
+		SetNumber(cvars.grid, show);
+		Print(show ? "The screen shows up to four cameras of this map. Run bxt_camera_grid again for the game."
+			: "The grid of cameras is off.");
 	}
 
 	void BXT_CALL SwitchCommand(bxt_plugin*, int, const char* const*, void*)

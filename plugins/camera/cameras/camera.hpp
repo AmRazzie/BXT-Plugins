@@ -85,10 +85,16 @@ namespace camera
 
 		// nullptr removes the camera.
 		void Set(const CameraView* view);
+		// Splits the screen between these views, in their rectangles, instead of the picture in the corner. A video of the
+		// camera is still made of the view from Set(). Empty for no grid.
+		void SetGrid(const std::vector<CameraView>& cells) { grid = cells; }
+		bool HasGrid() const { return !grid.empty(); }
+		bool DrawingGrid() const { return pass == Pass::CAMERA && cell >= 0; }
 
 		// Whether the next view will be the camera's one. Until it begins, Move() can still change where it is.
 		bool IsCameraNext(const ref_params_s& params) const;
 		void Move(const Vec3& origin, const Vec3& angles, float fov);
+		void MoveCell(size_t number, const Vec3& origin, const Vec3& angles, float fov);
 		// Called when the engine asks for the next view. Returns true if it's not the player's view, and then everything
 		// is already filled in.
 		bool BeginView(ref_params_s& params, bool third_person);
@@ -110,6 +116,10 @@ namespace camera
 
 		// Where the picture is in the window, in OpenGL coordinates. Returns false if it's not shown.
 		bool CornerRectangle(int rectangle[4]) const;
+		// The same for any of the views.
+		void Rectangle(const CameraView& of, int rectangle[4]) const;
+		// The view that is drawn now, while DrawingCamera().
+		const CameraView& Drawn() const { return cell >= 0 ? drawn_grid[cell] : drawn; }
 
 		static constexpr int BORDER = 2;
 
@@ -155,10 +165,21 @@ namespace camera
 
 		void BeginCamera(ref_params_s& params, bool third_person);
 		void BeginCorner(ref_params_s& params);
+		void BeginCell(ref_params_s& params, int number);
+		void Look(ref_params_s& params, const CameraView& from);
+		// Puts the player's view back after the view for a video.
+		void EndVideo();
 		void BeginRestore(ref_params_s& params);
 		void RestoreFov();
 		void SavePlayer(const ref_params_s& params);
 		void BeginPacket(unsigned char* player_set);
+		bool HasTarget() const
+		{
+			for (const auto& one : grid)
+				if (one.target)
+					return true;
+			return view.target != 0;
+		}
 
 		static constexpr int MAX_ENTITIES = 4096;
 
@@ -179,6 +200,9 @@ namespace camera
 			bool old_next_view, old_only_client, game_has_views, requested, replaced, camera_view, restored;
 		} last_frame = {};
 		CameraView drawn; // Doesn't change in the middle of a frame.
+		std::vector<CameraView> grid, drawn_grid;
+		int cell = -1; // Of the grid that is drawn now, or -1 for another view.
+		float current_fov = 90; // Of the view that is drawn now.
 		struct
 		{
 			float origin[3], angles[3], forward[3], right[3], up[3];

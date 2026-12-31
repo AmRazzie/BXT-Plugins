@@ -188,6 +188,10 @@ namespace camera
 							return std::string();
 						} }, "In which corner of your screen the picture is."),
 				});
+				AddPart(rows, "Camera grid", {
+					With(Switch("Show several cameras", cvars.grid), "Splits your screen between the views of up to four cameras on this map.", Show::ALL),
+					With(Switch("This camera in it", cvars.in_grid, "No", "Yes"), "Whether the grid shows the selected camera.", Show::ALL),
+				});
 				Row cones{ "Show cameras in the map", cvars.cones, 0, 0, 1, { "Hidden", "The selected one", "All" }, static_cast<int>(Number(cvars.cones, 0, 2)), [](int value) {
 					SetNumber(cvars.cones, static_cast<float>(value));
 					return std::string();
@@ -233,6 +237,7 @@ namespace camera
 					cones,
 					cones_long,
 					ray,
+					With(Switch("Plugin drawings", cvars.drawings), "Whether cameras and the freecam show what other plugins draw, such as hlinspect's boxes and texts.", Show::ALL),
 					With(Switch("Show yourself", cvars.player), "Whether cameras show you in the level."),
 					With(Switch("Crosshair", cvars.crosshair, "In the middle", "Where you aim"),
 						"While a camera covers the whole screen, the crosshair can show where your shots really go.", Show::ALL),

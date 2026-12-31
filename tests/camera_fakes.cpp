@@ -45,15 +45,33 @@ namespace camera
 		return true;
 	}
 
-	bool Capture::TakePicture(int count, const std::function<void()>& only_on_screen)
+	bool Capture::TakePicture(int count, const std::function<void()>& only_on_screen, bool wait_for_hud)
 	{
 		fake_video.steps.push_back("take");
 		if (only_on_screen)
 			only_on_screen();
+		has_picture = true;
+		if (wait_for_hud) {
+			waiting_count = count;
+			return true;
+		}
+		return Finish(count);
+	}
+
+	bool Capture::AddHud(const std::function<void()>& draw_hud)
+	{
+		if (draw_hud) {
+			fake_video.steps.push_back("hud");
+			draw_hud();
+		}
+		return Finish(waiting_count);
+	}
+
+	bool Capture::Finish(int count)
+	{
 		counts[next] = count;
 		next = (next + 1) % BUFFERS;
 		++waiting;
-		has_picture = true;
 		return true;
 	}
 

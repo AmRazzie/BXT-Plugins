@@ -14,6 +14,7 @@
 
 #include <bxt_plugin.h>
 #include <hlsdk.hpp>
+#include "HLSDK/common/triangleapi.h"
 #include "HLSDK/common/pmtrace.h"
 #include "HLSDK/public/keydefs.h"
 
@@ -448,7 +449,14 @@ static int crosshair_x = 0, crosshair_y = 0;
 static void __cdecl GameCrosshair(int x, int y) { ++crosshairs; crosshair_x = x; crosshair_y = y; }
 static int set_crosshairs = 0;
 static void GameSetCrosshair(HSPRITE_HL, wrect_t, int, int, int) { ++set_crosshairs; }
-static void __cdecl GameRedraw(float, int) { huds += (game_cvars[1].value != 0) + (game_cvars[2].value == 0); crosses += game_cvars[3].value != 0; }
+static void RunHudEvent();
+static void __cdecl GameRedraw(float, int)
+{
+	huds += (game_cvars[1].value != 0) + (game_cvars[2].value == 0);
+	crosses += game_cvars[3].value != 0;
+	// Bunnymod XT tells the plugins to draw their HUD in here.
+	RunHudEvent();
+}
 static void __cdecl GameFrame(double) {}
 static int stopped_sounds = 0;
 static void __cdecl GameStopSounds() { ++stopped_sounds; }
@@ -602,6 +610,17 @@ static std::vector<uint8_t> MakeWave(int rate, int channels, int bits, const std
 	return out;
 }
 
+// What draw_labels() does in the tests: it asks where a point ahead of the second camera is on the screen.
+static std::vector<std::pair<int, std::array<float, 2>>> labels;
+static int (*world_to_screen)(float*, float*);
+static int GameWorldToScreen(float*, float*) { return 7; }
+static void BXT_CALL DrawLabels(bxt_plugin*)
+{
+	float world[] = { 170, 0, 0 }, screen[3] = {};
+	const int behind = world_to_screen(world, screen);
+	labels.push_back({ behind, { screen[0], screen[1] } });
+}
+
 static bxt_api MakeApi()
 {
 	bxt_api api{};
@@ -710,6 +729,14 @@ static bool params_on_stack;
 static int triangle_calls = 1;
 static std::vector<float> drawn_origins;
 static int camera_viewport[4];
+static std::vector<std::array<int, 4>> viewports; // Of every view in the frame.
+
+static void RunHudEvent()
+{
+	const auto event = fake.events.find(BXT_EVENT_HUD);
+	if (event != fake.events.end())
+		event->second(nullptr, "", nullptr);
+}
 
 static void GameRenderView()
 {
@@ -724,6 +751,7 @@ static void GameRenderView()
 			used.nextView = 0;
 		}
 		drawn_origins.push_back(used.vieworg[0]);
+		viewports.push_back({ used.viewport[0], used.viewport[1], used.viewport[2], used.viewport[3] });
 		if (views == 1)
 			std::copy(used.viewport, used.viewport + 4, camera_viewport);
 		if (!used.onlyClientDraw) {
@@ -747,10 +775,10 @@ static void __cdecl GameUpdateScreen()
 	params.viewport[3] = 480;
 	views = 0;
 	drawn_origins.clear();
+	viewports.clear();
 	GameRenderView();
 	if (draw_hud) {
 		Detour<void __cdecl(float, int)>("client:HUD_Redraw")(0, 0);
-		fake.events[BXT_EVENT_HUD](nullptr, "", nullptr);
 	}
 }
 
@@ -850,7 +878,7 @@ static void TestPlugin()
 	auto old = MakeApi();
 	old.version = 2;
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
-	static const auto api = MakeApi();
+	static auto api = MakeApi();
 	CHECK(bxt_plugin_main(&api, nullptr));
 	CHECK(fake.detours.size() == 22);
 	first_cvars = fake.cvars;
@@ -906,6 +934,77 @@ static void TestPlugin()
 	Command("bxt_camera_switch");
 	DrawFrame();
 	CHECK(DrawFrame() == 3 && camera_viewport[2] < 640);
+
+	// Two cameras split the screen, each with its own place, and the player's view is under them.
+	Command("bxt_camera_add", { "second" });
+	Command("bxt_camera_set", { "70", "0", "0", "0", "0" });
+	Command("bxt_camera_grid");
+	static triangleapi_s triangle_api{};
+	triangle_api.WorldToScreen = GameWorldToScreen;
+	fake.client.pTriAPI = &triangle_api;
+	DrawFrame();
+	CHECK(DrawFrame() == 4);
+	// From API 8, the labels of other plugins are drawn once for every view, where that one sees their place.
+	world_to_screen = reinterpret_cast<decltype(world_to_screen)>(fake.hooks.at(reinterpret_cast<void*>(GameWorldToScreen)));
+	api.version = 8;
+	api.draw_labels = DrawLabels;
+	labels.clear();
+	DrawFrame();
+	CHECK(labels.size() == 2);
+	// The second camera looks right at it, so it's in the middle of its view.
+	CHECK(labels.size() == 2 && labels[1].first == 0 && std::abs(labels[1].second[0] - 0.5f) < 0.01f && std::abs(labels[1].second[1]) < 0.01f);
+	// The player's own ones have no place in the grid.
+	float ahead[] = { 170, 0, 0 }, screen[3] = {};
+	CHECK(world_to_screen(ahead, screen) == 1);
+	// Over the whole screen, the HUD itself already uses the camera.
+	Command("bxt_camera_grid");
+	Command("bxt_camera_switch");
+	DrawFrame();
+	labels.clear();
+	DrawFrame();
+	CHECK(labels.empty());
+	CHECK(world_to_screen(ahead, screen) == 0 && std::abs(screen[0]) < 0.01f && std::abs(screen[1]) < 0.01f);
+	Command("bxt_camera_switch");
+	// In the corner, they're drawn into the picture.
+	DrawFrame();
+	labels.clear();
+	DrawFrame();
+	CHECK(labels.size() == 1 && world_to_screen(ahead, screen) == 7);
+	api.version = 3;
+	Command("bxt_camera_grid");
+	DrawFrame();
+	CHECK(DrawFrame() == 4);
+	using Rectangle = std::array<int, 4>;
+	CHECK((viewports[1] == Rectangle{ 1, 121, 318, 238 } && viewports[2] == Rectangle{ 321, 121, 318, 238 } && viewports[3] == Rectangle{ 0, 0, 640, 480 }));
+	CHECK(drawn_origins[1] == 11 && drawn_origins[2] == 70 && params.vieworg[0] == 11 && !gl_scissor);
+	fake.drawn.clear();
+	DrawFrame();
+	CHECK(fake.drawn.find("second") != std::string::npos);
+	// Another selected one doesn't change which is where.
+	Command("bxt_camera_previous");
+	DrawFrame();
+	CHECK(DrawFrame() == 4 && drawn_origins[1] == 11 && drawn_origins[2] == 70);
+	// A video of the camera is the selected one in the whole window, and the screen still has the grid.
+	Command("bxt_camera_record", { "grid" });
+	CHECK(Printed("Recording the camera's view."));
+	params.frametime = 0.1f;
+	fake_video.steps.clear();
+	CHECK(DrawFrame() == 5);
+	CHECK((viewports[1] == Rectangle{ 0, 0, 640, 480 } && viewports[2] == Rectangle{ 1, 121, 318, 238 }));
+	CHECK((fake_video.steps == std::vector<std::string>{ "save", "take", "hud" }));
+	Command("bxt_camera_record");
+	// Only the ones that are meant to be in it.
+	fake.cvars["bxt_camera_in_grid"] = "0";
+	DrawFrame();
+	CHECK((DrawFrame() == 3 && drawn_origins[1] == 70 && viewports[1] == Rectangle{ 0, 0, 640, 480 }));
+	fake.cvars["bxt_camera_in_grid"] = "1";
+	Command("bxt_camera_grid");
+	DrawFrame();
+	CHECK(DrawFrame() == 3 && camera_viewport[2] < 640);
+	Command("bxt_camera_next");
+	Command("bxt_camera_remove");
+	DrawFrame();
+	fake.drawn.clear();
 
 	// Entity 7 is only for the camera, and the player's set doesn't change.
 	const auto send = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");
@@ -6502,7 +6601,8 @@ static void TestRecording(const std::filesystem::path& folder)
 	auto& steps = fake_video.steps;
 	const std::string corner = "draw 10 230 320 240";
 	CHECK(DrawFrame() == 3);
-	CHECK((steps == std::vector<std::string>{ "save", "take", corner }));
+	// The HUD is drawn once more, on the camera's picture, and only after that the picture in the corner.
+	CHECK((steps == std::vector<std::string>{ "save", "take", "hud", corner }));
 	CHECK(fake.drawn == "Recording 0:00");
 	CHECK(params.vieworg[0] == 11 && fake.entities[2].model == &fake.model);
 	steps.clear();
@@ -6520,7 +6620,7 @@ static void TestRecording(const std::filesystem::path& folder)
 	steps.clear();
 	DrawFrame();
 	DrawFrame();
-	CHECK((steps == std::vector<std::string>{ "save", "take" }));
+	CHECK((steps == std::vector<std::string>{ "save", "take", "hud" }));
 	// Slower than the video.
 	params.frametime = 0.1f;
 	for (int i = 0; i < 10; ++i)
@@ -6530,6 +6630,17 @@ static void TestRecording(const std::filesystem::path& folder)
 	CHECK(Printed("Saved the video, 0:01: ") && Printed("test_camera.mp4"));
 	CHECK(fake_video.finished && std::abs(fake_video.frames - 63) <= 1 && fake_video.fps == 60);
 	CHECK(fake_video.width == 640 && fake_video.height == 480);
+
+	// Without the HUD, there's only the picture.
+	fake.cvars["bxt_camera_record_hud"] = "0";
+	Command("bxt_camera_record", { "no hud" });
+	steps.clear();
+	for (int j = 0; j < 3; ++j)
+		DrawFrame();
+	CHECK(std::count(steps.begin(), steps.end(), "take") > 0 && std::count(steps.begin(), steps.end(), "hud") == 0);
+	Command("bxt_camera_record");
+	std::filesystem::remove(videos / "no hud_camera.mp4");
+	fake.cvars["bxt_camera_record_hud"] = "1";
 	CHECK(fake_video.encoder == 0 && !fake_video.h265 && fake_video.quality == 0 && fake_video.bitrate == 20000000);
 	DrawFrame();
 	CHECK(DrawFrame() == 1);
@@ -6663,7 +6774,7 @@ static void TestRecording(const std::filesystem::path& folder)
 	CHECK(Printed("The videos are 640x480") && Printed("Saved the folder, ") && Printed("views_camera.mp4, ") && Printed("views_player.mp4"));
 	CHECK(files.size() == 2 && files["views_camera.mp4"].frames >= 20 && files["views_camera.mp4"].frames == files["views_player.mp4"].frames
 		&& files["views_camera.mp4"].sound == files["views_player.mp4"].sound && files["views_camera.mp4"].sound > 0);
-	CHECK((record_views("2", "1", "1", 20) == Steps{ "save", "take", "lines", "screen", both_corner }));
+	CHECK((record_views("2", "1", "1", 20) == Steps{ "save", "take", "lines", "screen", "hud", both_corner }));
 	CHECK(files["views_camera.mp4"].sound == 0 && fake_video.sound_rate == 0 && Printed("views_camera.wav") && !Printed("views_player.wav"));
 	const auto wave_seconds = [&](const char* name) {
 		std::ifstream file(videos / "views" / name, std::ios::binary);
