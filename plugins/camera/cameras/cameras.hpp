@@ -145,6 +145,8 @@ namespace camera
 		float fov;
 		FollowSettings settings = {};
 		Follow follow = {};
+		// The entity that it followed last, also while it follows something else. It isn't saved.
+		Follow picked = {};
 		Shot shot = {}; // Only for Follow::What::PROJECTILES.
 		// If it follows now, and where it was before that.
 		enum class State { NEW, FOLLOWS, LOST } state = State::NEW;

@@ -45,7 +45,7 @@ At first, the menu only shows the settings that most people need. **All settings
 | Part | What's there |
 | --- | --- |
 | **View** | The field of view. |
-| **Following** | What the camera follows and how, see [Following](#following). **Follow** goes from nothing to you, then to the monster or object in the middle of your screen, and then to [your projectiles](#following-projectiles). If there is no monster or object, the camera waits until you aim at one. |
+| **Following** | What the camera follows and how, see [Following](#following). **Follow** goes from nothing to you, then to the last entity that you [picked](#picking-an-entity) for this camera, and then to [your projectiles](#following-projectiles). If there is none yet, it follows nothing until you pick one. |
 | **Starting and stopping** | When the camera starts to follow, and what it does when its target is out of view: it keeps following, stays where it is, or goes back to where it started. |
 | **Automatic switching** | When the [next camera](#switching-by-itself) comes. |
 
@@ -400,7 +400,9 @@ There are three ways to choose what a camera follows:
 
 - **With the mouse:** Choose **Pick an entity** in the settings of the camera, one of the presets **Follow an entity** and **Watch an entity** in the menu, or `bxt_camera_follow pick`. The menu closes, and everything that you can pick gets a frame. The one that a click takes has an orange frame with its name. You don't have to be exactly on it.
 - **With the mouse wheel:** If several are close together, turn the wheel while you pick. It goes from the one at the pointer to all others on the screen, also to doors and other parts of the level below the pointer. Then click, wherever the pointer is.
-- **By aiming:** Set **Follow** to **What you aim at**, or use `bxt_camera_follow aim`. The presets do this too if you use them with a keybind or in the console while the menu is closed.
+- **By aiming:** Choose **Aim at an entity** in the settings of the camera, or use `bxt_camera_follow aim`. The presets do this too if you use them with a keybind or in the console while the menu is closed.
+
+Every camera remembers its last entity until you close the game or load a save of your cameras, so **Follow** goes back to that one. If you never picked one for this camera, it follows nothing there until you do. Only the entity that a camera follows is saved with it.
 
 A right click or Esc stops picking and changes nothing. You can still walk in the meantime. If the menu was open before, it comes back after that.
 

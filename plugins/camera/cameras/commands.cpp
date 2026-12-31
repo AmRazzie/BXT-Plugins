@@ -158,8 +158,11 @@ namespace camera
 			if (setting.first.rfind(MOMENT, 0) == 0 && setting.second >= 0 && camera.moments.size() < auto_switch::MOST_MOMENTS)
 				camera.moments.push_back(setting.second);
 		std::sort(camera.moments.begin(), camera.moments.end());
-		if (from.follow)
+		if (from.follow) {
 			camera.follow = from.follow->what == Follow::What::AIMED ? Follow{} : *from.follow;
+			if (camera.follow.entity)
+				camera.picked = camera.follow;
+		}
 		camera.shot = {};
 		camera.state = PlacedCamera::State::NEW;
 		camera.orbit = {};

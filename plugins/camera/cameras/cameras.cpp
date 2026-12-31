@@ -42,6 +42,8 @@ namespace camera
 		// It waits where it is now.
 		state = State::NEW;
 		follow = new_follow;
+		if (follow.entity)
+			picked = follow;
 		shot = {};
 		behind = place;
 		orbit = {};

@@ -1728,12 +1728,14 @@ static void TestFollow()
 	press(K_UPARROW);
 	CHECK(drawn("Follow") && IsSelected("Follow"));
 	press(K_RIGHTARROW);
-	CHECK(drawn("Aim at an entity now"));
+	CHECK(drawn("An entity, none picked yet") && Selected()->follow.mode == Follow::Mode::OFF);
 	press(K_RIGHTARROW);
-	CHECK(drawn("Your projectiles") && !drawn("Aim at an entity now"));
+	CHECK(drawn("Your projectiles") && !drawn("none picked yet"));
 	press(K_RIGHTARROW);
 	CHECK(drawn("Nothing") && !drawn("Your projectiles"));
 	press(K_RIGHTARROW);
+	drawn("");
+	GoToName(press, [&](const std::string& name) { drawn(""); return IsSelected(name); }, "Aim at an entity");
 	press(K_RIGHTARROW);
 	CHECK(drawn("Aim at an entity now"));
 	Command("bxt_camera_menu");
@@ -5623,11 +5625,11 @@ static void TestMenu()
 	fake.console.clear();
 	Command("bxt_camera_list");
 	CHECK(Printed("1. 1") && Printed("(selected), moves behind the player"));
-	// There's no monster to choose, so it would wait for one. After that it goes back to the start.
+	// It follows nothing until the player picks an entity. After that it goes back to the start.
 	key(K_UPARROW);
 	key(K_RIGHTARROW);
 	draw();
-	CHECK(drawn("Aim at a monster") && drawn("Aim at an entity now"));
+	CHECK(drawn("It follows no entity yet.") && drawn("An entity, none picked yet"));
 	key(K_RIGHTARROW);
 	draw();
 	CHECK(drawn("The camera moves behind your projectiles.") && drawn("Your projectiles") && drawn("Follow style"));
@@ -5639,6 +5641,7 @@ static void TestMenu()
 	Command("bxt_camera_follow", { "player", "behind" });
 	draw();
 	CHECK(drawn("Follow style") && drawn("Distance"));
+	key(K_DOWNARROW);
 	key(K_DOWNARROW);
 	key(K_DOWNARROW);
 	key(K_DOWNARROW);
@@ -5689,11 +5692,11 @@ static void TestMenu()
 	keys.forwardmove = 100;
 	Command("bxt_camera_follow", { "player", "behind" });
 	draw();
-	// To the top left corner of the screen, and then to the slider of the distance, which is in the seventh row with the folders.
+	// To the top left corner of the screen, and then to the slider of the distance, which is in the eighth row with the folders.
 	point(-1000, -1000);
 	CHECK(fake.angles[0] == 7 && fake.angles[1] == 8 && cmd.viewangles[1] == 8 && cmd.forwardmove == 100 && mouse_look.state == 4);
 	// The picture is at the top left, so the menu is at the bottom right: 624 x 462, from 8 10.
-	point(400, 50 + 6 * 24 + 12);
+	point(400, 50 + 7 * 24 + 12);
 	key(K_MWHEELUP);
 	CHECK(cvars["bxt_camera_follow_distance"] == "155");
 	// The name is next to the slider: a click there is one step up, and a right click one step down.
@@ -7605,6 +7608,24 @@ static void TestFollowPresets()
 	// The click isn't the key of the menu.
 	press(K_MOUSE1);
 	CHECK(MenuOpen());
+	// The list goes back to the entity that the camera had, but only for this camera.
+	const auto selected = [&](const std::string& name) { shows(""); return IsSelected(name); };
+	fake.selected.clear();
+	GoToName(press, [&](const std::string& name) { fake.selected.clear(); return selected(name); }, "Follow");
+	press(K_RIGHTARROW);
+	CHECK(Selected()->follow.what == Follow::What::PROJECTILES);
+	press(K_RIGHTARROW);
+	CHECK(Selected()->follow.mode == Follow::Mode::OFF);
+	press(K_RIGHTARROW);
+	CHECK(Selected()->follow.mode != Follow::Mode::OFF && Selected()->follow.Player());
+	press(K_RIGHTARROW);
+	CHECK(Selected()->follow.entity == 8 && shows("Entity 8, zombie"));
+	command("bxt_camera_add", { "another" });
+	see();
+	GoToName(press, [&](const std::string& name) { fake.selected.clear(); return selected(name); }, "Follow");
+	press(K_RIGHTARROW);
+	press(K_RIGHTARROW);
+	CHECK(Selected()->name == "another" && Selected()->follow.mode == Follow::Mode::OFF && shows("An entity, none picked yet"));
 	Command("bxt_camera_menu");
 	// It works in the camera's own view too, which is looked from the other side here.
 	RemoveCameras();
