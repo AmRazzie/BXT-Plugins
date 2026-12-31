@@ -29,6 +29,21 @@ namespace camera
 		return api->cvar_float(plugin, cvar) != 0;
 	}
 
+	bool PluginHidden()
+	{
+		return api->version >= 9 && api->hud_hidden(plugin);
+	}
+
+	bool KeysOff()
+	{
+		return api->version >= 9 && api->keys_off(plugin);
+	}
+
+	bool NoHud()
+	{
+		return Enabled(cvars.hide_hud) || PluginHidden();
+	}
+
 	float Number(bxt_cvar* cvar, float min, float max)
 	{
 		const float value = api->cvar_float(plugin, cvar);

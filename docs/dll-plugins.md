@@ -51,7 +51,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* p
 }
 ```
 
-- Check `version` before using newer functions. `hook_bxt` and `game_function` need version 3, `offer` and `request` need version 5, and `measure`, `plugin_times` and `printing_plugin` need version 6. Also write it as `api` in `plugin.json`.
+- Check `version` before using newer functions. `hook_bxt` and `game_function` need version 3, `offer` and `request` need version 5, and `measure`, `plugin_times` and `printing_plugin` need version 6. `hud_hidden`, `keys_off` and `always_get_keys` need version 9. Also write it as `api` in `plugin.json`.
 - Return 0 if the plugin can't work, after telling the player why with `print`.
 - The `argv` of a command only has its arguments, and not the name of the command. `argc` is 0 without arguments.
 - Only use the API from the game's main thread.
@@ -123,6 +123,14 @@ if (other)
 - `BXT_EVENT_PLUGIN_LOAD` tells when another plugin has been loaded.
 
 [offer-example](../examples/offer-example) and [request-example](../examples/request-example) are two small plugins that do all of this.
+
+## Hidden HUDs and turned off keybinds
+
+From version 9, players can hide everything that a plugin draws with `bxt_plugins_hud`, and turn off the keybinds of all plugins with `bxt_plugins_keys`. Most plugins don't have to do anything for this.
+
+- The events for drawing don't come while your plugin is hidden, so do everything else in `BXT_EVENT_FRAME`. If you also draw in a detour, check `hud_hidden` there.
+- While the keybinds are off, detours of `engine:Key_Event` and `client:HUD_Key_Event` only hear about released keys, and keys don't run your commands. If your plugin needs those detours for something else, call `always_get_keys` once and check `keys_off` in them.
+- Close an open menu in both cases, so that it doesn't keep the mouse.
 
 ## Working in every version of the game
 

@@ -487,6 +487,9 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 			return 0;
 		}
 
+	// The game also needs its keys while a demo plays, when the keybinds are off.
+	if (api->version >= 9)
+		api->always_get_keys(plugin);
 	api->on(plugin, BXT_EVENT_HUD, Hud, nullptr);
 	api->on(plugin, BXT_EVENT_WORLD, World, nullptr);
 	api->on(plugin, BXT_EVENT_MAP, MapLoaded, nullptr);

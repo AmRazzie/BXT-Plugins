@@ -152,6 +152,11 @@ namespace camera
 	extern std::string* printed;
 
 	bool Enabled(bxt_cvar* cvar);
+	// The player has hidden everything of this plugin, or turned off the keybinds of all plugins. From plugin API 9.
+	bool PluginHidden();
+	bool KeysOff();
+	// The same, or the player has hidden all HUDs with this plugin.
+	bool NoHud();
 	// Also replaces values that aren't numbers.
 	float Number(bxt_cvar* cvar, float min, float max);
 	void SetNumber(bxt_cvar* cvar, float number);

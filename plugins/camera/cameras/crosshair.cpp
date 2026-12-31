@@ -212,7 +212,8 @@ namespace camera
 
 	bool MovesCrosshair()
 	{
-		return Enabled(cvars.crosshair) && whole_screen && !view->HasGrid() && Enabled(cvars.show) && !control::enabled && !freecam::camera && shown && Selected();
+		// While the plugin is hidden, it can't draw the crosshair itself.
+		return Enabled(cvars.crosshair) && !PluginHidden() && whole_screen && !view->HasGrid() && Enabled(cvars.show) && !control::enabled && !freecam::camera && shown && Selected();
 	}
 
 	void KeepProjection()
