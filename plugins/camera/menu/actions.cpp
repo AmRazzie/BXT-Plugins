@@ -14,6 +14,7 @@ namespace camera
 	const std::vector<ActionInfo> COMMON_ACTIONS = {
 		{ MenuAction::FREECAM, "Freecam", "fly", 'f' },
 		{ MenuAction::SWITCH, "Switch view", "view", 'c' },
+		{ MenuAction::GRID, "Camera grid", "grid", 0 },
 		{ MenuAction::PREVIOUS, "Previous camera", "previous", 0 },
 		{ MenuAction::NEXT, "Next camera", "next", 'x' },
 		{ MenuAction::RECORD, "Record video", "record", 'v' },
@@ -99,7 +100,7 @@ namespace camera
 	};
 
 	const std::vector<MenuAction> COMMON_BUTTONS = {
-		MenuAction::FREECAM, MenuAction::SWITCH, MenuAction::PREVIOUS, MenuAction::NEXT, MenuAction::RECORD, MenuAction::PICTURE, MenuAction::HIDE_HUD,
+		MenuAction::FREECAM, MenuAction::SWITCH, MenuAction::GRID, MenuAction::PREVIOUS, MenuAction::NEXT, MenuAction::RECORD, MenuAction::PICTURE, MenuAction::HIDE_HUD,
 	};
 
 	std::vector<MenuAction> OwnButtons(MenuTab tab, MenuPage page)

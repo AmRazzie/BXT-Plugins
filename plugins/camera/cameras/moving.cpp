@@ -44,16 +44,37 @@ namespace camera
 			return game->Trace(above, below) < 1;
 		}
 
-		bool FindTarget(int entity, Target& target)
+		void FindPlayer(Target& target)
 		{
-			if (entity != 0)
-				return game->FindTarget(entity, target);
 			target = {};
 			target.center = player_head;
 			target.yaw = player_view.angles.y;
 			target.feet = player_feet;
 			target.on_ground = player_in_water || (player_ground.Unknown() ? StandsOnLevel() : player_ground.OnGround());
+		}
+
+		bool FindTarget(const PlacedCamera& camera, Target& target)
+		{
+			if (camera.follow.what == Follow::What::PROJECTILES)
+				return projectiles::Find(camera.shot, target);
+			const int entity = camera.follow.entity;
+			if (entity != 0)
+				return game->FindTarget(entity, target);
+			FindPlayer(target);
 			return true;
+		}
+
+		// The next projectile. The camera is there right away, because most of them don't fly for long.
+		void ChooseShot(PlacedCamera& camera)
+		{
+			if (!projectiles::Choose(camera.shot))
+				return;
+			using State = PlacedCamera::State;
+			if (camera.state != State::NEW)
+				camera.state = camera.settings.wait != 0 ? State::LOST : State::FOLLOWS;
+			camera.hidden_seconds = 0;
+			follower.Reset();
+			glide.Stop();
 		}
 
 		bool Sees(const PlacedCamera& camera, const Target& target)
@@ -116,8 +137,8 @@ namespace camera
 	bool SeesPlayer(const PlacedCamera& camera)
 	{
 		Target target;
-		FindTarget(0, target);
-		const bool looks = camera.follow.mode == Follow::Mode::LOOK && camera.follow.entity == 0;
+		FindPlayer(target);
+		const bool looks = camera.follow.mode == Follow::Mode::LOOK && camera.follow.Player();
 		const auto now = path::Now(camera);
 		return looks ? WouldSee(now, target) : Sees(now, target);
 	}
@@ -147,13 +168,16 @@ namespace camera
 				placed->flown = true;
 				follower_camera = 0;
 			} else if (follow.mode != Follow::Mode::OFF) {
+				const bool projectile = follow.what == Follow::What::PROJECTILES;
+				if (projectile)
+					ChooseShot(*placed);
 				if (follow.entity == 0 || last_visible.count(follow.entity))
 					follow.found = true;
 				if (std::exchange(follower_camera, placed->id) != placed->id)
 					follower.Reset();
 				Target target;
 				// If it's gone, the camera stays where it is.
-				const bool found = follow.found && FindTarget(follow.entity, target) && target.model == follow.model;
+				const bool found = follow.found && FindTarget(*placed, target) && (projectile || target.model == follow.model);
 				auto& orbit = placed->orbit;
 				const bool moves = found && StartsFollowing(*placed, target);
 				if (moves) {
@@ -182,6 +206,7 @@ namespace camera
 	{
 		movements.clear();
 		movement_owner = 0;
+		projectiles::Forget();
 	}
 
 	Glide::View ShownOf(const PlacedCamera& camera)
@@ -209,6 +234,7 @@ namespace camera
 		if (!Selected())
 			return;
 		UpdateSettings();
+		projectiles::Update(passed);
 		auto_switch::Update(passed);
 		const auto placed = Selected();
 		if (placed->away && !placed->Travels()) {

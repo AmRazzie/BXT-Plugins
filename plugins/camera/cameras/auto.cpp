@@ -52,7 +52,7 @@ namespace camera
 
 			bool MovesBehindPlayer(const PlacedCamera& camera)
 			{
-				return camera.follow.mode == Follow::Mode::BEHIND && camera.follow.entity == 0 && camera.settings.wait == 0;
+				return camera.follow.mode == Follow::Mode::BEHIND && camera.follow.Player() && camera.settings.wait == 0;
 			}
 
 			bool TakesPart(const PlacedCamera& camera)

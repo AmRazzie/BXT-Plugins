@@ -826,6 +826,13 @@ namespace camera
 		return piece && piece->what == Piece::DEMOS;
 	}
 
+	bool Menu::PointsBeside(float& x, float& y) const
+	{
+		x = mouse_x;
+		y = mouse_y;
+		return Active() && mouse_x >= 0 && !Busy() && !seeking && !guide.held && !guide_area.Has(x, y) && !PointedPiece() && !(open && panel.Has(x, y));
+	}
+
 	void Menu::Point(bool on)
 	{
 		if (!on) {
@@ -836,6 +843,11 @@ namespace camera
 			const auto area = Buttons();
 			mouse_x = area.x + area.width / 2.0f;
 			mouse_y = area.y + area.height / 2.0f;
+			// Nothing is pinned, so it's for the grid.
+			if (pieces.empty()) {
+				mouse_x = screen_width / 2.0f;
+				mouse_y = screen_height / 2.0f;
+			}
 		}
 		// The player may have new demos.
 		if (on && !pointing && !open && demos_detached) {
@@ -1578,8 +1590,16 @@ namespace camera
 
 	void Menu::Click()
 	{
+		float x, y;
+		const bool beside = PointsBeside(x, y);
 		if (ClickDetached())
 			return;
+		if (beside) {
+			actions.ClickScreen(x, y);
+			message.clear();
+			Refresh();
+			return;
+		}
 		if (done.Has(mouse_x, mouse_y)) {
 			ordering = false;
 			message.clear();
@@ -1709,12 +1729,16 @@ namespace camera
 				return;
 		}
 		if (!open) {
-			if (Active() && key == K_MOUSE1)
-				ClickDetached();
-			else if (key == K_MOUSE1 + 1)
+			float x, y;
+			const bool beside = PointsBeside(x, y);
+			if (Active() && key == K_MOUSE1) {
+				if (!ClickDetached() && beside)
+					actions.ClickScreen(x, y);
+			} else if (key == K_MOUSE1 + 1) {
 				RightClick();
-			else if (Active() && (key == K_MWHEELUP || key == K_MWHEELDOWN))
+			} else if (Active() && (key == K_MWHEELUP || key == K_MWHEELDOWN)) {
 				Wheel(key == K_MWHEELUP ? 1 : -1);
+			}
 			return;
 		}
 		points = key == K_MOUSE1 || key == K_MWHEELUP || key == K_MWHEELDOWN;
@@ -3117,6 +3141,8 @@ namespace camera
 		if (!open) {
 			if (!Detached()) {
 				pieces.clear();
+				if (pointing)
+					DrawPointer(canvas);
 				return;
 			}
 			timeline = {};

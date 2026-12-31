@@ -8,6 +8,7 @@ namespace camera
 		switch (action) {
 		case MenuAction::FREECAM: return "Fly around with a temporary camera. Your view comes back when you stop.";
 		case MenuAction::SWITCH: return "Switches the whole screen between your view and the view of the camera.";
+		case MenuAction::GRID: return "Splits your screen between up to four cameras. Click a view to select its camera.";
 		case MenuAction::NEXT: return "Selects the next camera in the list.";
 		case MenuAction::PREVIOUS: return "Selects the camera before this one in the list.";
 		case MenuAction::RECORD: return "Records what the camera sees to a video. Use it again to stop.";

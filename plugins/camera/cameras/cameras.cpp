@@ -34,7 +34,7 @@ namespace camera
 	bool PlacedCamera::Travels() const
 	{
 		// Other entities are only on one map.
-		return belongs.to != Belongs::To::MAP && follow.mode == Follow::Mode::BEHIND && follow.entity == 0;
+		return belongs.to != Belongs::To::MAP && follow.mode == Follow::Mode::BEHIND && follow.Player();
 	}
 
 	void PlacedCamera::SetFollow(const Follow& new_follow)
@@ -42,6 +42,7 @@ namespace camera
 		// It waits where it is now.
 		state = State::NEW;
 		follow = new_follow;
+		shot = {};
 		behind = place;
 		orbit = {};
 	}
@@ -84,6 +85,7 @@ namespace camera
 			Land();
 		flown = false;
 		state = State::NEW;
+		shot = {};
 	}
 
 	bool PlacedCamera::KeepsStart() const

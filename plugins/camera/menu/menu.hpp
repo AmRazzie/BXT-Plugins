@@ -106,7 +106,7 @@ namespace camera
 		GUIDE, // Starts the guide for the first start, or closes it.
 		SETTINGS, // Back to the main page.
 		// For cameras.
-		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, RENAME, REMOVE, LOCK, PICTURE, UNDO, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT,
+		FREECAM, ADD, PLACE, CONTROL, TURN, SWITCH, GRID, RENAME, REMOVE, LOCK, PICTURE, UNDO, DEFAULTS, MAKE_DEFAULT, RECORD, HIDE_HUD, NEXT,
 		PREVIOUS,
 		AUTO, // Only a key, which opens the settings for switching.
 		MOMENT,
@@ -145,6 +145,8 @@ namespace camera
 		virtual std::vector<std::string> Cameras() = 0;
 		virtual int Selected() = 0;
 		virtual void Select(int camera) = 0;
+		// A click next to all menus, such as on a view of the grid.
+		virtual void ClickScreen(float, float) {}
 		// The main pages have the settings of the selected camera, and the demos. The menu has the page with the keys
 		// itself. The page with the kinds has a row for each one, and choosing it adds a camera.
 		virtual std::vector<Setting> Settings(MenuTab tab, MenuPage page) = 0;
@@ -297,6 +299,8 @@ namespace camera
 		bool DemosDetached();
 		// The pointer is over that one, so the mouse wheel is for its list.
 		bool PointsAtDemos() const;
+		// Whether the player uses the pointer, but not for a menu. Then this is where it is.
+		bool PointsBeside(float& x, float& y) const;
 		// These return what to tell the player.
 		std::string Detach();
 		std::string DetachControls();

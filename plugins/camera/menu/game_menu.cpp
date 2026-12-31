@@ -178,6 +178,15 @@ namespace camera
 				SelectCamera(camera);
 			}
 
+			void ClickScreen(float x, float y) override
+			{
+				const auto camera = GridCameraAt(x, y);
+				if (!camera)
+					return;
+				usage::Other("Selecting a camera in the grid");
+				SelectCamera(static_cast<int>(camera - &cameras[Map()].At(0)));
+			}
+
 			std::vector<Setting> Settings(MenuTab tab, MenuPage page) override
 			{
 				std::vector<Setting> settings;
@@ -597,7 +606,7 @@ namespace camera
 				const auto placed = camera::Selected();
 				GuideFacts facts;
 				facts.cameras = static_cast<int>(cameras[Map()].All().size());
-				facts.follows = placed && placed->follow.mode != Follow::Mode::OFF && placed->follow.entity == 0;
+				facts.follows = placed && placed->follow.mode != Follow::Mode::OFF && placed->follow.Player();
 				facts.flies = freecam::Flies();
 				facts.demo = game->PlayingDemo();
 				return facts;
@@ -871,7 +880,12 @@ namespace camera
 	{
 		if (menu.IsOpen())
 			return pointer_key || !menu.HasPointerKey();
-		return pointer_key && menu.Detached() && !NoHud();
+		return pointer_key && (menu.Detached() || view->HasGrid()) && !NoHud();
+	}
+
+	bool PointsBesideMenus(float& x, float& y)
+	{
+		return MenuHasMouse() && menu.PointsBeside(x, y);
 	}
 
 	bool MenuShowsHud()
@@ -1124,7 +1138,7 @@ namespace camera
 				return false;
 			const bool open = MenuOpen(), detached = menu.Detached() && !PluginHidden(), all = Enabled(cvars.game_keys);
 			const bool shares = menu.HasPointerKey();
-			if ((open || detached || all) && PressPointer(key))
+			if ((open || detached || all || (view->HasGrid() && !PluginHidden())) && PressPointer(key))
 				return true;
 			const usage::Doing by(MenuOpen() ? "the menu with " + KeyName(key) : "a pinned menu or a key of the menu with " + KeyName(key));
 			if (key == K_MOUSE1 + 1 && pointer_key && MenuHasMouse()) {
@@ -1202,6 +1216,7 @@ namespace camera
 				opened_with = 0;
 			} else if (!menu_actions.Enabled(action)) {
 				text = action == MenuAction::UNDO ? "There's nothing to undo." : Selected() && (action == MenuAction::NEXT || action == MenuAction::PREVIOUS) ? "There's only one camera on this map."
+					: Selected() && action == MenuAction::GRID ? "The grid needs two cameras on this map."
 					: Selected() && action == MenuAction::TURN ? "Only a camera that moves behind something can be turned like that." : Selected() ? "The campath of this camera needs more points for that." : "There's no camera on this map.";
 			} else {
 				text = action == MenuAction::CONTROL ? RunCommand(ControlCommand)
@@ -1415,7 +1430,7 @@ namespace camera
 		if (!followed.empty())
 			menu.IsOpen() ? menu.Tell(followed) : Tell(followed);
 		// Nothing is left to click, or the player chose another key for it.
-		const bool shown = menu.IsOpen() || (menu.Detached() && !NoHud());
+		const bool shown = menu.IsOpen() || ((menu.Detached() || view->HasGrid()) && !NoHud());
 		if (control::Held() && !MenuHasMouse())
 			control::StopTurning();
 		if (pointer_key && ((pointer_stays && !shown) || !menu.IsPointerKey(pointer_key)))

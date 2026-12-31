@@ -36,12 +36,12 @@ namespace camera
 				return RunCommand(FollowCommand, { "off" });
 			if (target == 1)
 				return RunCommand(FollowCommand, { "player", how });
+			if (target == 3)
+				return RunCommand(FollowCommand, { "projectiles", how });
 			const auto placed = Selected();
 			if (!placed || FindAimed(Aim(*placed)))
 				return RunCommand(FollowCommand, { "aim", how });
-			waiting_camera = placed->id;
-			aimed_entity = 0;
-			return "Aim at a monster or another moving thing now, and the camera follows it. You can close the menu for that.";
+			return WaitForAim(*placed, follow_mode);
 		}
 
 		std::string SetFollowMode(int value)
@@ -131,6 +131,8 @@ namespace camera
 					targets.push_back("Entity " + std::to_string(entity) + ", " + ModelText(target.model));
 				else
 					targets.push_back("What you aim at");
+				targets.push_back("Your projectiles");
+				const bool projectiles = follow.what == Follow::What::PROJECTILES;
 				std::vector<Row> rows;
 				AddPart(rows, "View", {
 					With({ "Field of view", cvars.fov, MIN_FOV, MAX_FOV, 1 }, "How much the camera sees, in degrees. A smaller one zooms in."),
@@ -145,13 +147,13 @@ namespace camera
 						const bool used = only_behind ? behind : follows && (row.first != OUT_SECONDS || Number(cvars.follow_stop, FollowSettings::KEEP, FollowSettings::RETURN) != FollowSettings::KEEP);
 						const auto why = used ? "" : !follows ? " Now it does nothing, because the camera follows nothing."
 							: only_behind ? " Now it does nothing, because the camera only looks." : " Now it does nothing, because the camera keeps following.";
-						part.push_back(With(row.second, FollowingHelp(row.first, follow.entity != 0) + why, !used ? Show::SEARCH : simple ? Show::SIMPLE : Show::ALL));
+						part.push_back(With(row.second, FollowingHelp(row.first, !follow.Player()) + why, !used ? Show::SEARCH : simple ? Show::SIMPLE : Show::ALL));
 					}
 					AddPart(rows, name, part);
 				};
 				AddPart(rows, "Following", {
-					With({ "Follow", nullptr, 0, 0, 1, targets, waits ? 2 : !follows ? 0 : follow.entity ? 2 : 1, SetFollow },
-						"Nothing, you, or an entity: aim at a monster or another moving thing, before or after you choose that here."),
+					With({ "Follow", nullptr, 0, 0, 1, targets, waits ? 2 : !follows ? 0 : projectiles ? 3 : follow.entity ? 2 : 1, SetFollow },
+						"Nothing, you, an entity, or what you shoot and throw. For an entity, aim at a monster or another moving thing, before or after you choose that here."),
 					With({ "Follow style", nullptr, 0, 0, 1, { "Stays and watches", "Follows behind" }, follow_mode == Follow::Mode::BEHIND, SetFollowMode },
 						"It can stay at its place and only turn, or move behind it like in a third person game.", follows ? Show::SIMPLE : Show::SEARCH),
 				});
@@ -163,10 +165,10 @@ namespace camera
 					{ KEEP_ANGLE, Switch("After you turn it", cvars.follow_keep_angle, "Goes back", "Keeps the angle") },
 					{ SMOOTH, { "Smoothness", cvars.follow_smooth, 0, 2, 0.05f } },
 					{ STEADY, { "Steady in jumps", cvars.follow_steady, 0, 1, 0.1f } },
-					{ LEVEL, Switch("Up and down", cvars.follow_level, follow.entity ? "Follows entity" : "Follows you", "Locked") },
+					{ LEVEL, Switch("Up and down", cvars.follow_level, follow.Player() ? "Follows you" : "Follows entity", "Locked") },
 				});
 				add_part("Starting and stopping", {
-					{ STARTS, Switch("Start following", cvars.follow_wait, "Immediately", follow.entity ? "Once it's in view" : "Once you're in view") },
+					{ STARTS, Switch("Start following", cvars.follow_wait, "Immediately", follow.Player() ? "Once you're in view" : "Once it's in view") },
 					{ OUT_OF_VIEW, StopRow("When out of view", cvars.follow_stop) },
 					{ OUT_SECONDS, { "Wait before that (seconds)", cvars.follow_stop_time, 0, 10, 0.25f } },
 				});
@@ -189,7 +191,7 @@ namespace camera
 						} }, "In which corner of your screen the picture is."),
 				});
 				AddPart(rows, "Camera grid", {
-					With(Switch("Show several cameras", cvars.grid), "Splits your screen between the views of up to four cameras on this map.", Show::ALL),
+					With(Switch("Show several cameras", cvars.grid), "Splits your screen between the views of up to four cameras on this map. To select one, click its view. The button \"Camera grid\" does the same."),
 					With(Switch("This camera in it", cvars.in_grid, "No", "Yes"), "Whether the grid shows the selected camera.", Show::ALL),
 				});
 				Row cones{ "Show cameras in the map", cvars.cones, 0, 0, 1, { "Hidden", "The selected one", "All" }, static_cast<int>(Number(cvars.cones, 0, 2)), [](int value) {
@@ -458,6 +460,8 @@ namespace camera
 					return CanUndo();
 				case MenuAction::RECORD:
 					return Selected() || recording->Active();
+				case MenuAction::GRID:
+					return Selected() && (cameras[Map()].All().size() > 1 || camera::Enabled(cvars.grid));
 				case MenuAction::NEXT:
 				case MenuAction::PREVIOUS:
 					return cameras[Map()].All().size() > 1;
@@ -482,6 +486,8 @@ namespace camera
 					return "Stop turning";
 				if (action == MenuAction::PICTURE && !camera::Enabled(cvars.show))
 					return "Show picture";
+				if (action == MenuAction::GRID && camera::Enabled(cvars.grid))
+					return "Hide grid";
 				if (action == MenuAction::HIDE_HUD && camera::Enabled(cvars.hide_hud))
 					return "Show HUD";
 				if (action == MenuAction::LOCK && placed && placed->locked)
@@ -513,6 +519,7 @@ namespace camera
 					return text;
 				}
 				case MenuAction::SWITCH: return RunCommand(SwitchCommand);
+				case MenuAction::GRID: return RunCommand(GridCommand);
 				case MenuAction::NEXT: return RunCommand(NextCommand);
 				case MenuAction::PREVIOUS: return RunCommand(PreviousCommand);
 				case MenuAction::MOMENT: return RunCommand(auto_switch::MomentCommand);
@@ -533,6 +540,16 @@ namespace camera
 				}
 			}
 		};
+	}
+
+	std::string WaitForAim(const PlacedCamera& camera, Follow::Mode mode)
+	{
+		// So that the menu doesn't choose another style for a camera that follows nothing yet.
+		follow_camera = camera.id;
+		follow_mode = mode;
+		waiting_camera = camera.id;
+		aimed_entity = 0;
+		return "Aim at a monster or another moving thing now, and the camera follows it. You can close the menu for that.";
 	}
 
 	std::string UpdateAiming()

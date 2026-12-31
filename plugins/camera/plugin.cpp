@@ -361,6 +361,7 @@ namespace camera
 				DrawGridNames();
 			const auto view_place = DrawView(screen, info);
 			const Area picture{ view_place.x, view_place.y, view_place.width, view_place.height };
+			DrawGridPointed();
 			DrawMenu(screen, picture);
 			// Below the names in the grid.
 			DrawInfo(screen, picture, view->HasGrid() ? MARGIN + screen.line_height : MARGIN, std::move(info));

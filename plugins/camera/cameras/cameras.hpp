@@ -23,10 +23,25 @@ namespace camera
 			LOOK, // Turns towards it.
 			BEHIND, // Also moves behind it.
 		} mode = Mode::OFF;
+		enum class What
+		{
+			ONE, // The player or the entity below.
+			AIMED, // Only in presets: what the player aims at when they add the camera.
+			PROJECTILES, // What the player shoots or throws, one after the other. See PlacedCamera::shot.
+		} what = What::ONE;
 		int entity = 0; // 0 is the player.
 		std::string model; // Of the entity.
 		// The game had the entity since then. A number from a file could be too big for the engine.
 		bool found = false;
+
+		bool Player() const { return what == What::ONE && entity == 0; }
+	};
+
+	// The projectile that a camera follows now. It isn't saved.
+	struct Shot
+	{
+		int entity = 0; // Or 0 for none.
+		int number = 0; // Later ones have higher numbers.
 	};
 
 	// How a camera follows. Every camera has its own.
@@ -130,6 +145,7 @@ namespace camera
 		float fov;
 		FollowSettings settings = {};
 		Follow follow = {};
+		Shot shot = {}; // Only for Follow::What::PROJECTILES.
 		// If it follows now, and where it was before that.
 		enum class State { NEW, FOLLOWS, LOST } state = State::NEW;
 		Place start = {};
@@ -156,6 +172,8 @@ namespace camera
 
 		// Whether it's used on all maps of a demo.
 		bool Travels() const;
+		// The number of the entity that it follows now, or 0 for the player or nothing.
+		int Entity() const { return follow.mode == Follow::Mode::OFF ? 0 : follow.what == Follow::What::PROJECTILES ? shot.entity : follow.entity; }
 		// Follows this from now on.
 		void SetFollow(const Follow& new_follow);
 		// The player doesn't fly it anymore.

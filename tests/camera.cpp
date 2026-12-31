@@ -7,6 +7,7 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -39,9 +40,14 @@
 
 #include <GL/gl.h>
 
-// From plugin.hpp and game_menu.hpp, which have other things with the names of the ones here.
+// From plugin.hpp, scene.hpp and game_menu.hpp, which have other things with the names of the ones here.
 namespace camera
 {
+	extern std::unique_ptr<BxtGame> game;
+	extern std::set<int> last_visible;
+	PlacedCamera* Selected();
+	namespace projectiles { void Forget(); }
+	bool PointsBesideMenus(float& x, float& y);
 	bool GameHudHidden();
 	void DrawInfo(const bxt_screen& screen, const Area& picture, int top, std::vector<std::string> lines);
 }
@@ -1721,7 +1727,9 @@ static void TestFollow()
 	press(K_RIGHTARROW);
 	CHECK(drawn("Aim at an entity now"));
 	press(K_RIGHTARROW);
-	CHECK(drawn("Nothing") && !drawn("Aim at an entity now"));
+	CHECK(drawn("Your projectiles") && !drawn("Aim at an entity now"));
+	press(K_RIGHTARROW);
+	CHECK(drawn("Nothing") && !drawn("Your projectiles"));
 	press(K_RIGHTARROW);
 	press(K_RIGHTARROW);
 	CHECK(drawn("Aim at an entity now"));
@@ -4633,8 +4641,8 @@ static void TestLists()
 		}
 		return std::make_pair(static_cast<int>(y.size()), static_cast<int>(x.size()));
 	};
-	const std::vector<std::string> controls = { "Freecam", "Switch view", "Previous camera", "Next camera", "Record video", "Hide picture", "Hide HUD" };
-	for (const auto& shape : { std::make_pair(2, 4), std::make_pair(1, 7), std::make_pair(7, 1), std::make_pair(4, 2) }) {
+	const std::vector<std::string> controls = { "Freecam", "Switch view", "Camera grid", "Previous camera", "Next camera", "Record video", "Hide picture", "Hide HUD" };
+	for (const auto& shape : { std::make_pair(2, 4), std::make_pair(1, 8), std::make_pair(8, 1), std::make_pair(4, 2) }) {
 		actions.columns[1] = shape.second;
 		draw();
 		CHECK(rows_and_columns(controls) == shape && on_screen());
@@ -5619,6 +5627,9 @@ static void TestMenu()
 	CHECK(drawn("Aim at a monster") && drawn("Aim at an entity now"));
 	key(K_RIGHTARROW);
 	draw();
+	CHECK(drawn("The camera moves behind your projectiles.") && drawn("Your projectiles") && drawn("Follow style"));
+	key(K_RIGHTARROW);
+	draw();
 	CHECK(drawn("The camera doesn't follow anything now.") && drawn("Nothing"));
 	// How it follows and how far away it is does nothing now.
 	CHECK(!drawn("Follow style") && !drawn("Distance") && !drawn("Starting and stopping"));
@@ -5706,8 +5717,8 @@ static void TestMenu()
 	draw();
 	CHECK(IsSelected("Cameras") && IsSelected("1"));
 	// The last button.
-	point(1000, 1000);
-	point(-300, -70);
+	point(-1000, -1000);
+	point(static_cast<float>(text_places.at("Hide HUD").first + 4), static_cast<float>(text_places.at("Hide HUD").second + 4));
 	key(K_MOUSE1);
 	CHECK(cvars["bxt_camera_hide_hud"] == "1");
 	key(K_MOUSE1);
@@ -7300,6 +7311,227 @@ static void TestGameSounds()
 	fake_video = {};
 }
 
+// The presets that follow entities and projectiles, and a click on a view of the grid.
+static void TestFollowPresets()
+{
+	auto& cvars = fake.cvars;
+	const auto old_cvars = cvars;
+	const auto old_params = params;
+	const auto old_entities = fake.entities;
+	const auto command = [](const char* name, std::vector<const char*> args = {}) {
+		fake.console.clear();
+		Command(name, args);
+	};
+	RemoveCameras();
+	cvars["bxt_camera_select_time"] = cvars["bxt_camera_default_select_time"] = "0";
+	cvars["bxt_camera_default_smooth"] = "0";
+	cvars["bxt_camera_default_distance"] = "150";
+	cvars["bxt_camera_fov"] = "90";
+	const auto zombie = std::make_unique<model_t>(), rocket_model = std::make_unique<model_t>(), grenade_model = std::make_unique<model_t>();
+	std::strcpy(zombie->name, "models/zombie.mdl");
+	std::strcpy(rocket_model->name, "models/rpgrocket.mdl");
+	std::strcpy(grenade_model->name, "models/w_grenade.mdl");
+	for (const auto model : { zombie.get(), rocket_model.get(), grenade_model.get() })
+		model->type = mod_studio;
+	const auto put = [](int index, model_t* model, float x, float y, int movetype, int owner = 0) -> cl_entity_t& {
+		auto& entity = fake.entities[index];
+		entity = {};
+		entity.index = index;
+		entity.model = model;
+		entity.origin[0] = x;
+		entity.origin[1] = y;
+		entity.curstate.movetype = movetype;
+		entity.curstate.owner = owner;
+		return entity;
+	};
+	params.frametime = 0.1f;
+	// These entities are there in the next frames.
+	const auto draw = [](std::vector<int> indexes, int frames = 2) {
+		for (int i = 0; i < frames; ++i) {
+			const auto add = Detour<int __cdecl(int, cl_entity_t*, char*)>("client:HUD_AddEntity");
+			for (const int index : indexes)
+				add(ET_NORMAL, &fake.entities[index], fake.entities[index].model->name);
+			DrawFrame();
+		}
+	};
+	// The player looks along 22 degrees, and a zombie is there.
+	const double yaw = 22 * 3.14159265 / 180;
+	const float ahead_x = static_cast<float>(std::cos(yaw)), ahead_y = static_cast<float>(std::sin(yaw));
+	put(8, zombie.get(), view_x + 300 * ahead_x, 300 * ahead_y, MOVETYPE_FLY);
+	// Without a camera yet.
+	draw({ 8 });
+	command("bxt_camera_add_preset", { "follow an entity" });
+	CHECK(Printed("Added the camera \"Follow an entity\". It moves behind entity 8 (models/zombie.mdl)."));
+	command("bxt_camera_add_preset", { "watch an entity" });
+	CHECK(Printed("It looks at entity 8 (models/zombie.mdl)."));
+	// A saved one follows what the player aims at then, and not always the same entity.
+	command("bxt_camera_save_preset", { "my entity" });
+	command("bxt_camera_add_preset");
+	CHECK(Printed("my entity: Yours: Stands and looks at what you aim at") && Printed("Follow your projectiles: Follows behind what you shoot or throw"));
+	RemoveCameras();
+	// With nothing there, the camera waits for it.
+	fake.entities[8].origin[0] = -5000;
+	draw({ 8 });
+	command("bxt_camera_add_preset", { "follow an entity" });
+	CHECK(Printed("Aim at a monster") && Selected() && Selected()->follow.mode == Follow::Mode::OFF);
+	fake.entities[8].origin[0] = view_x + 300 * ahead_x;
+	draw({ 8 });
+	std::this_thread::sleep_for(std::chrono::milliseconds(350));
+	draw({ 8 });
+	CHECK(Selected()->follow.entity == 8 && Selected()->follow.mode == Follow::Mode::BEHIND);
+	command("bxt_camera_remove_preset", { "my entity" });
+	RemoveCameras();
+
+	// Projectiles. A grenade that lies there for picking it up isn't one.
+	put(12, grenade_model.get(), view_x + 50, 0, MOVETYPE_TOSS);
+	draw({ 12 });
+	command("bxt_camera_add_preset", { "follow your projectiles" });
+	CHECK(Selected() && Selected()->follow.what == Follow::What::PROJECTILES && !Selected()->orbit.on);
+	CHECK(cvars["bxt_camera_follow_distance"] == "80" && cvars["bxt_camera_follow_stop"] == "0");
+	cvars["bxt_camera_follow_smooth"] = "0";
+	cvars["bxt_camera_follow_height"] = "0";
+	fake.entities[12].origin[0] += 10;
+	draw({ 12 });
+	const float stood = drawn_origins[1];
+	CHECK(Near(stood, view_x) && Selected()->shot.entity == 0 && Selected()->Entity() == 0);
+	const int player = game->LocalPlayer()->index;
+	auto& rocket = put(13, rocket_model.get(), view_x, 40, MOVETYPE_FLY, player);
+	const auto fly = [&](cl_entity_t& entity, float x, float y, std::vector<int> indexes) {
+		for (int i = 0; i < 4; ++i) {
+			entity.origin[0] += x;
+			entity.origin[1] += y;
+			draw(indexes, 1);
+		}
+	};
+	draw({ 12, 13 });
+	// It flies along the y axis, and the camera is behind it and looks there. The model itself looks somewhere else.
+	rocket.angles[1] = 200;
+	fly(rocket, 0, 100, { 12, 13 });
+	CHECK(Selected()->shot.entity == 13 && Selected()->Entity() == 13);
+	CHECK(Near(Selected()->place.origin.x, view_x) && Near(Selected()->place.origin.y, rocket.origin[1] - 80) && Near(Selected()->place.angles.y, 90));
+	// One from somebody else, and a second one of the player, while the first one still flies.
+	auto& other = put(14, rocket_model.get(), view_x, 0, MOVETYPE_FLY);
+	auto& grenade = put(15, grenade_model.get(), view_x, 0, MOVETYPE_BOUNCE, player);
+	draw({ 12, 13, 14, 15 });
+	for (int i = 0; i < 4; ++i) {
+		rocket.origin[1] += 100;
+		fly(i % 2 ? other : grenade, 50, 0, { 12, 13, 14, 15 });
+	}
+	CHECK(Selected()->shot.entity == 13);
+	// The first one is gone, and the other one of the player still flies.
+	grenade.origin[0] += 100;
+	draw({ 12, 14, 15 }, 1);
+	fly(grenade, 100, 0, { 12, 14, 15 });
+	CHECK(Selected()->shot.entity == 15 && Near(Selected()->place.origin.x, grenade.origin[0] - 80) && Near(Selected()->place.angles.y, 0));
+	// While that lies still, the camera stays with it, until there's a new one.
+	draw({ 12, 15 }, 8);
+	CHECK(Selected()->shot.entity == 15);
+	auto& second = put(13, rocket_model.get(), view_x, 40, MOVETYPE_FLY, player);
+	draw({ 12, 13, 15 });
+	fly(second, 0, 100, { 12, 13, 15 });
+	CHECK(Selected()->shot.entity == 13);
+	// It stays where the last one was. The grenade comes into view again, but it isn't new.
+	const auto last = Selected()->place;
+	draw({ 12 }, 3);
+	draw({ 12, 15 }, 3);
+	CHECK(Selected()->shot.entity == 0 && Near(Selected()->place.origin.y, last.origin.y));
+	command("bxt_camera_list");
+	CHECK(Printed("moves behind your projectiles"));
+	command("bxt_camera_follow", { "projectiles" });
+	CHECK(Printed("The camera looks at your projectiles. It waits for your next one."));
+	command("bxt_camera_save_preset", { "my shots" });
+	command("bxt_camera_add_preset", { "my shots" });
+	CHECK(Selected()->follow.what == Follow::What::PROJECTILES && Selected()->follow.mode == Follow::Mode::LOOK);
+	command("bxt_camera_remove_preset", { "my shots" });
+	RemoveCameras();
+	SavedCamera read;
+	CHECK(ParseCamera("a b 1 2 3 4 5 60 follow behind projectiles \"\" demo \"some\"", read) && read.follow->what == Follow::What::PROJECTILES
+		&& read.belongs.owner == "some" && CameraLine(read).find("follow behind projectiles \"\" demo") != std::string::npos);
+
+	// The grid. Two views are next to each other in the middle, and nothing is pinned.
+	cvars["bxt_camera_buttons_position"] = cvars["bxt_camera_controls_position"] = cvars["bxt_camera_demos_position"] = cvars["bxt_camera_own_menus"] = "";
+	cvars["bxt_camera_guide_step"] = "-1";
+	cvars["bxt_camera_menu_keys"] = "pointer=ALT";
+	cvars["bxt_camera_game_keys"] = "0";
+	const auto key = [](int key, int down) {
+		game_key = 0;
+		Detour<void __cdecl(int, int)>("engine:Key_Event")(key, down);
+	};
+	const auto click = [&] {
+		key(K_MOUSE1, 1);
+		const int got = game_key;
+		key(K_MOUSE1, 0);
+		draw({});
+		return got;
+	};
+	usercmd_t cmd = {};
+	const float* const old_turn = game_turns_by;
+	const auto point = [&](float x, float y) {
+		float turn[2] = { y * 0.02f * 3, -x * 0.022f * 3 };
+		game_turns_by = turn;
+		reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)])(0.01f, &cmd, 1);
+		game_turns_by = old_turn;
+	};
+	const bool old_turns = std::exchange(game_turns, false);
+	const auto old_setting = fake.client.pfnGetCvarFloat;
+	fake.client.pfnGetCvarFloat = [](char* name) { return std::string(name) == "m_yaw" ? 0.022f : std::string(name) == "m_pitch" ? 0.02f : 3.0f; };
+	command("bxt_camera_add", { "left" });
+	command("bxt_camera_add", { "right" });
+	draw({});
+	// Alt is only for the plugin while there's something to click.
+	key(K_ALT, 1);
+	CHECK(game_key == K_ALT);
+	key(K_ALT, 0);
+	command("bxt_camera_grid");
+	draw({});
+	CHECK(click() == K_MOUSE1 && Selected()->name == "right");
+	key(K_ALT, 1);
+	CHECK(game_key == 0);
+	draw({});
+	point(-100, 0);
+	const int rectangles = fake_drawing.rectangles;
+	draw({}, 1);
+	const int with_frame = fake_drawing.rectangles - rectangles;
+	CHECK(click() == 0 && Selected()->name == "left");
+	point(200, 0);
+	CHECK(click() == 0 && Selected()->name == "right");
+	// Above both views there's nothing.
+	point(-200, -200);
+	const int before = fake_drawing.rectangles;
+	draw({}, 1);
+	CHECK(with_frame == fake_drawing.rectangles - before + 4);
+	CHECK(click() == 0 && Selected()->name == "right");
+	key(K_ALT, 0);
+	CHECK(click() == K_MOUSE1);
+	// The open menu covers the views below it, but not the others.
+	cvars["bxt_camera_menu_keys"] = "pointer=NONE";
+	cvars["bxt_camera_menu_position"] = "1 1";
+	Command("bxt_camera_menu");
+	draw({});
+	float x, y;
+	point(2000, 2000);
+	point(-20, -20);
+	draw({});
+	CHECK(!PointsBesideMenus(x, y));
+	point(-2000, -2000);
+	draw({});
+	CHECK(PointsBesideMenus(x, y) && x == 0 && y == 0);
+	Command("bxt_camera_menu");
+	command("bxt_camera_grid");
+	draw({});
+	RemoveCameras();
+	params = old_params;
+	fake.entities = old_entities;
+	fake.client.pfnGetCvarFloat = old_setting;
+	game_turns = old_turns;
+	projectiles::Forget();
+	last_visible.clear();
+	// The plugin has pointers to these, so they have to stay where they are.
+	for (const auto& cvar : old_cvars)
+		cvars[cvar.first] = cvar.second;
+	DrawFrame();
+}
+
 static void TestDemo()
 {
 	const auto send = Detour<int __cdecl(entity_state_t*, int, edict_t*, edict_t*, int, int, unsigned char*)>("server:AddToFullPack");
@@ -7631,7 +7863,7 @@ static void TestKinds(const std::filesystem::path& file)
 	key('n');
 	CHECK(drawn("Search") && IsSelected("Cameras") && IsSelected("Third person 2") && drawn("Your mouse turns it while the"));
 	key('n');
-	key('5');
+	key('8');
 	CHECK(drawn("New name: ") && drawn("Enter saves the camera's settings as a preset"));
 	for (const char letter : std::string("mine"))
 		key(letter);
@@ -8352,6 +8584,7 @@ int main(int, char** argv)
 	Run("TestControlInGrid", [&] { TestControlInGrid(); });
 	Run("TestCameras", [&] { TestCameras(); });
 	Run("TestFollow", [&] { TestFollow(); });
+	Run("TestFollowPresets", [&] { TestFollowPresets(); });
 	Run("TestDemo", [&] { TestDemo(); });
 	Run("TestClockFinder", [&] { TestClockFinder(); });
 	Run("TestTimes", [&] { TestTimes(); });

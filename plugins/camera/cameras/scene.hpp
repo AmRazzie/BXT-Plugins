@@ -62,6 +62,9 @@ namespace camera
 	extern double selected_at; // For showing the name of the camera.
 	extern double orbit_at; // When the mouse started to turn it.
 
+	// This camera follows the next thing that the player aims at, while it's selected. Returns what to tell the player.
+	std::string WaitForAim(const PlacedCamera& camera, Follow::Mode mode);
+
 	// The player's view in the last frame.
 	extern Place player_view;
 	extern Vec3 player_head; // The same, but it's also right in third person.
@@ -127,6 +130,19 @@ namespace camera
 	// What the player sees on the screen.
 	Place Aim(const PlacedCamera& camera);
 
+	// What the player shoots and throws, such as rockets, bolts and grenades.
+	namespace projectiles
+	{
+		// Once in a frame, before the cameras move.
+		void Update(double passed);
+		void Forget();
+		// Changes it to the next one if this one is gone, or if it lies still and there's a newer one. It's empty if there's none.
+		// Returns true if it's another one now.
+		bool Choose(Shot& shot);
+		// Its yaw is where it flies, because some of them turn around on the way.
+		bool Find(const Shot& shot, Target& target);
+	}
+
 	// After all views of a frame.
 	void EndViews();
 	// Between two frames.
@@ -138,6 +154,10 @@ namespace camera
 	// The cameras of this map whose views split the screen, or none if there's no grid now. One view alone isn't a grid.
 	std::vector<PlacedCamera*> GridCameras();
 	void DrawGridNames();
+	// The camera whose view in the grid is at this place on the screen, or nullptr.
+	PlacedCamera* GridCameraAt(float x, float y);
+	// A frame around the view that a click would select.
+	void DrawGridPointed();
 	// The cameras of the grid start to move again, such as after loading a save.
 	void ForgetMovements();
 	// Where the grid sees this camera.
