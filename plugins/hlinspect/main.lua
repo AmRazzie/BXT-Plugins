@@ -209,6 +209,7 @@ bxt.on("hud", function(hud)
 	else
 		pick = nil
 		track.update()
+		demo.record()
 	end
 	-- Before API 8 there's no event for them.
 	if bxt.api < 8 then
@@ -573,6 +574,11 @@ end)
 
 bxt.command("hli_npc_track_exclude_clear", function()
 	filter.clear()
+end)
+
+bxt.command("hli_npc_track_exclude_defaults", function()
+	filter.add_defaults()
+	bxt.print("hli_npc_track_all leaves out: " .. table.concat(filter.names(), ", "))
 end)
 
 -- Of all scripted sequences, or only of the ones in shown.
