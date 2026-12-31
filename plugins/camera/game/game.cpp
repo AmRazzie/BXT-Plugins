@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 
 #include "game.hpp"
 
@@ -121,6 +122,29 @@ namespace camera
 		return true;
 	}
 
+	Place DrawnPlace(const cl_entity_t& entity, double time)
+	{
+		Place place{ { entity.origin[0], entity.origin[1], entity.origin[2] }, { entity.angles[0], entity.angles[1], entity.angles[2] } };
+		if (!entity.model || entity.model->type != mod_studio || entity.curstate.movetype != MOVETYPE_STEP)
+			return place;
+		// The same as the game does for drawing the model. It reaches the newest place only when the next one should come.
+		const auto& last = entity.latched;
+		const double between = entity.curstate.animtime - last.prevanimtime;
+		double part = -1;
+		if (between != 0 && time < entity.curstate.animtime + 1)
+			part += (time - entity.curstate.animtime) / between;
+		const auto move = [part](float& now, float before) { now += static_cast<float>((now - before) * part); };
+		move(place.origin.x, last.prevorigin[0]);
+		move(place.origin.y, last.prevorigin[1]);
+		move(place.origin.z, last.prevorigin[2]);
+		// The shorter way around.
+		const auto turn = [part](float& now, float before) { now += static_cast<float>(std::remainder(now - before, 360.0) * part); };
+		turn(place.angles.x, last.prevangles[0]);
+		turn(place.angles.y, last.prevangles[1]);
+		turn(place.angles.z, last.prevangles[2]);
+		return place;
+	}
+
 	bool BxtGame::EntityOrigin(int index, Vec3& origin)
 	{
 		const auto client = Client();
@@ -129,7 +153,7 @@ namespace camera
 		// Otherwise it wasn't in the last packet, and it can be somewhere else by now.
 		if (!player || !entity || !entity->model || entity->curstate.messagenum != player->curstate.messagenum)
 			return false;
-		origin = { entity->origin[0], entity->origin[1], entity->origin[2] };
+		origin = DrawnPlace(*entity, client->GetClientTime ? client->GetClientTime() : 0).origin;
 		// Doors and other parts of the level have their origin somewhere else.
 		if (entity->model->type == mod_brush) {
 			origin.x += (entity->model->mins[0] + entity->model->maxs[0]) / 2;
@@ -145,7 +169,8 @@ namespace camera
 		const auto entity = client ? client->GetEntityByIndex(index) : nullptr;
 		if (!EntityOrigin(index, target.center))
 			return false;
-		target.yaw = entity->angles[1];
+		const auto drawn = DrawnPlace(*entity, client->GetClientTime ? client->GetClientTime() : 0);
+		target.yaw = drawn.angles.y;
 		target.model.assign(entity->model->name, strnlen(entity->model->name, sizeof(entity->model->name)));
 		target.brush = entity->model->type == mod_brush;
 		const float* mins = entity->curstate.mins;
@@ -159,7 +184,7 @@ namespace camera
 		} else if (entity->curstate.movetype == MOVETYPE_STEP) {
 			target.center.z += 32;
 		}
-		target.feet = maxs[2] > mins[2] ? target.center.z - (maxs[2] - mins[2]) / 2 : entity->origin[2];
+		target.feet = maxs[2] > mins[2] ? target.center.z - (maxs[2] - mins[2]) / 2 : drawn.origin.z;
 		auto above = target.center, below = target.center;
 		above.z = target.feet + 8;
 		below.z = target.feet - 2;

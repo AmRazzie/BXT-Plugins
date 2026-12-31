@@ -1210,6 +1210,101 @@ static void TestControl()
 	CHECK(cmd.buttons == IN_JUMP);
 }
 
+static void RemoveCameras();
+
+// A monster gets a new place ten times in a second, and its model moves evenly in between.
+static void TestDrawnPlace()
+{
+	model_t model{};
+	model.type = mod_studio;
+	cl_entity_t entity{};
+	entity.model = &model;
+	entity.curstate.movetype = MOVETYPE_STEP;
+	const auto at = [&](double time) {
+		// The place that the server sent last, and the one before that.
+		const int step = static_cast<int>(time * 10 + 0.0001);
+		entity.curstate.animtime = step / 10.0f;
+		entity.latched.prevanimtime = (step - 1) / 10.0f;
+		entity.origin[0] = step * 11.0f;
+		entity.latched.prevorigin[0] = (step - 1) * 11.0f;
+		entity.angles[1] = step % 2 ? 175.0f : -175.0f;
+		entity.latched.prevangles[1] = step % 2 ? -175.0f : 175.0f;
+		return DrawnPlace(entity, time);
+	};
+	for (int i = 100; i < 200; ++i) {
+		const auto place = at(i / 100.0);
+		CHECK(std::abs(place.origin.x - (i / 100.0 - 0.1) * 110) < 0.02);
+		CHECK(std::abs(std::remainder(place.angles.y - 180, 360.0)) < 5.01);
+	}
+	// Others are already in the right place.
+	entity.curstate.movetype = MOVETYPE_FLY;
+	CHECK(at(1.55).origin.x == 165);
+	entity.curstate.movetype = MOVETYPE_STEP;
+	model.type = mod_brush;
+	CHECK(at(1.55).origin.x == 165);
+}
+
+// The player flies one camera of the grid, and the other one goes on following them.
+static void TestControlInGrid()
+{
+	const auto move = reinterpret_cast<decltype(&GameCreateMove)>(fake.hooks[reinterpret_cast<void*>(GameCreateMove)]);
+	const auto old_params = params;
+	const auto old_keys = keys;
+	const auto old_cvars = fake.cvars;
+	const float old_angles[] = { fake.angles[0], fake.angles[1], fake.angles[2] };
+	usercmd_t cmd;
+	RemoveCameras();
+	Command("bxt_camera_add", { "follows" });
+	Command("bxt_camera_follow", { "player", "behind" });
+	fake.cvars["bxt_camera_follow_smooth"] = "0";
+	fake.cvars["bxt_camera_size"] = "0.25";
+	Command("bxt_camera_add", { "flown" });
+	Command("bxt_camera_set", { "500", "0", "0", "0", "0" });
+	Command("bxt_camera_grid");
+	const auto draw = [] {
+		params.frametime = 0.1f;
+		for (int i = 0; i < 5; ++i)
+			DrawFrame();
+		return DrawFrame();
+	};
+	CHECK(draw() == 4 && drawn_origins[2] == 500);
+	const float before = drawn_origins[1];
+	Command("bxt_camera_control");
+	keys = {};
+	keys.forwardmove = 100;
+	move(0.1f, &cmd, 1);
+	CHECK(cmd.forwardmove == 0);
+	params.simorg[0] = view_x += 200;
+	fake.drawn.clear();
+	CHECK(draw() == 4 && drawn_origins[2] > 505);
+	CHECK(std::abs(drawn_origins[1] - before - 200) < 1);
+	CHECK(fake.drawn.find("Controlling the camera") != std::string::npos);
+	const float flown = drawn_origins[2];
+	Command("bxt_camera_control");
+	CHECK(draw() == 4 && drawn_origins[2] == flown && std::abs(drawn_origins[1] - before - 200) < 1);
+	// One that isn't in the grid is in the corner while it's flown, and then the grid is back.
+	Command("bxt_camera_add", { "other" });
+	Command("bxt_camera_set", { "900", "0", "0", "0", "0" });
+	fake.cvars["bxt_camera_in_grid"] = "0";
+	CHECK(draw() == 4 && drawn_origins[2] == flown);
+	Command("bxt_camera_control");
+	CHECK(draw() == 3 && camera_viewport[2] < 640);
+	Command("bxt_camera_control");
+	CHECK(draw() == 4);
+	fake.cvars["bxt_camera_in_grid"] = "1";
+	Command("bxt_camera_grid");
+	RemoveCameras();
+	params = old_params;
+	view_x -= 200;
+	keys = old_keys;
+	// The plugin has pointers to these, so they have to stay where they are.
+	for (const auto& one : old_cvars)
+		fake.cvars[one.first] = one.second;
+	std::copy(old_angles, old_angles + 3, fake.angles);
+	DrawFrame();
+	fake.drawn.clear();
+}
+
 static void TestCameras()
 {
 	auto& fov = fake.cvars["bxt_camera_fov"];
@@ -8253,6 +8348,8 @@ int main(int, char** argv)
 	Run("TestPlugin", [&] { TestPlugin(); });
 	Run("TestZoom", [&] { TestZoom(); });
 	Run("TestControl", [&] { TestControl(); });
+	Run("TestDrawnPlace", [&] { TestDrawnPlace(); });
+	Run("TestControlInGrid", [&] { TestControlInGrid(); });
 	Run("TestCameras", [&] { TestCameras(); });
 	Run("TestFollow", [&] { TestFollow(); });
 	Run("TestDemo", [&] { TestDemo(); });

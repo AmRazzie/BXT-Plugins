@@ -286,7 +286,8 @@ The grid has the first four cameras in the list. To leave one out, select it and
 - A demo only has what was near you while you recorded it. For cameras far away, record it with **Demo recording range** set to everything.
 - **The main view** in a video is the grid. **The camera** is still only the view of the selected camera, in the whole window.
 - Lines of paths, cones and your crosshair aren't shown in the grid.
-- While you fly a camera or use the freecam, there's no grid.
+- You can control the selected camera inside the grid, and the other ones go on following and moving. If the selected one isn't in the grid, you see its picture in the corner while you control it.
+- While you use the freecam, there's no grid.
 
 ## What other plugins draw
 

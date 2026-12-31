@@ -127,21 +127,23 @@ namespace camera
 		void MovePlaced(PlacedCamera& camera, bool selected, double passed, double real)
 		{
 			const auto placed = &camera;
+			// The others in the grid go on by themselves.
+			const bool controlled = selected && control::enabled;
 			auto& follow = placed->follow;
 			const bool turns = placed->orbit.on && follow.mode == Follow::Mode::BEHIND;
 			const bool same_camera = std::exchange(last_camera, placed->id) == placed->id;
 			const bool follows = follow.mode != Follow::Mode::OFF;
-			const bool was_on_path = placed->path.moves, on_path = path::Step(*placed, !same_camera, passed);
+			const bool was_on_path = placed->path.moves, on_path = path::Step(*placed, !same_camera, controlled, passed);
 			// After the player put it somewhere else, it goes back when the demo goes on.
 			if (on_path && !was_on_path && same_camera && shown && game->PlayingDemo())
 				glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
-			if (follows && placed->flown && !control::enabled) {
+			if (follows && placed->flown && !controlled) {
 				placed->Land();
 				follower.Reset();
 				if (shown && same_camera)
 					glide.Start(*shown, std::max(Number(cvars.select_time, 0, 60), START_SECONDS));
 			}
-			if (follows && control::enabled) {
+			if (follows && controlled) {
 				placed->flown = true;
 				follower_camera = 0;
 			} else if (follow.mode != Follow::Mode::OFF) {
