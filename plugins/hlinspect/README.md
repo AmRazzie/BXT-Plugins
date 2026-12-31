@@ -1,6 +1,8 @@
 # HLInspect as a plugin
 
-Shows what the monsters are doing and why. It's a port of [HLInspect](https://github.com/hobokenn/hlinspect). Copy this folder to `bxt_plugins` next to the Bunnymod XT library and run `bxt_plugins_enable 1`, and then `bxt_plugins_load hlinspect`. You only need to do this once. It works with `sv_cheats 0`, and only shows things, without changing the game.
+Shows what the monsters are doing and why, in the level and in a menu. It's a port of [HLInspect](https://github.com/hobokenn/hlinspect). Copy this folder to `bxt_plugins` next to the Bunnymod XT library and run `bxt_plugins_enable 1`, and then `bxt_plugins_load hlinspect`. You only need to do this once. It works with `sv_cheats 0`, and only shows things, without changing the game.
+
+Since version 3.0 it's a DLL. If you had an older version, delete its files that end with `.lua` first, because a folder can't have both. Your settings and demos stay.
 
 It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chronicles and mods that didn't change the monster code much. `hli_status` shows what was found in your version of the game. On your own server, and in [demos](#demos) that were recorded with the plugin. It needs a Bunnymod XT library with plugin API 7. With API 8 and camera 2.58 or newer, the texts next to monsters and sounds are also in every view of the camera plugin.
 
@@ -26,6 +28,7 @@ The text of a monster starts at its feet, or higher up if the view doesn't show 
 | Command | What it does |
 | --- | --- |
 | `hli_menu` | Opens and closes [the menu](#the-menu). |
+| `hli_pick` | Lets you [click a monster in the level](#clicking-monsters-in-the-level), and opens the menu with it. |
 | `hli_npc_track_add` | Shows the name, state, schedule, task, position and more next to the monster you aim at. |
 | `hli_npc_track_name <name>` | Gives the monster you aim at your own name, and tracks it. Without a name, removes it. |
 | `hli_npc_rename <number or name> <new name>` | Gives a monster your own name without aiming at it. Without a new name, removes it. |
@@ -44,19 +47,40 @@ Tracked monsters are remembered when you change the level or load a save, until 
 
 ## The menu
 
-`hli_menu` opens a menu with the mouse. It needs a Bunnymod XT library with plugin API 10, and a key, because it doesn't work while the console is open:
+`hli_menu` opens a menu that works like the one of the camera plugin. It needs a key, because it doesn't work while the console is open. Choose one in its options, or with `bind`:
 
 ```
 bind F9 "hli_menu"
 ```
 
-The same key or Esc closes it. The game goes on behind it, and you can walk but not look around. Drag the top to move it, and use the wheel in long lists.
+The same key or Esc closes it. The game goes on behind it, and you can play while it's open.
 
-- **Monsters** lists all monsters on the map. The ones in gray are left out by a filter. Click one to see what it's doing, its squad and its spawn flags, and to track it, name it or leave out its type. It has an orange box in the level while the menu is open. When you type a name, Enter saves it and Esc cancels.
+**Hold Alt to use the mouse and the keys of the menu.** Without it, they are for the game, and the keys that you walk with always are. A right click on a free place keeps the pointer until you press Alt again or Esc. In demos, the keys of the buttons work without Alt.
+
+- **Monsters** lists all monsters on the map. The ones in gray are left out by a filter. Click one to see what it's doing, its squad and its spawn flags. It has an orange box in the level while the menu is open. **Right click** one for a list of what you can do with it.
 - **Show** turns on and off everything that the variables above do.
 - **Filters** has the filters of `hli_npc_track_all`.
+- **Options** has the look of the menu and its keybinds. Click a keybind and press the new key. Holding Esc removes it. Without a key for the pointer, the menu always has the mouse and all keys while it's open.
 
-While a demo plays, the key for the menu needs `bxt_allow_keypresses_in_demo 1`. The pointer doesn't work on Linux yet.
+Click a tab or press Tab to change it. **Left click** a setting for its next value, and **right click** it for the one before. The arrow keys and Enter work too. The mouse wheel only scrolls lists. The text at the bottom explains what the pointer is on.
+
+**Search**, or I, finds monsters, settings and keys in all tabs. Enter or a click goes there, and Esc ends the search.
+
+Drag the top of the menu to move it, and an edge or a corner to change its size.
+
+### Clicking monsters in the level
+
+While the menu is open and you hold Alt, every monster that you can see has a frame, and the orange one is what a click selects. The mouse wheel goes to the next one, for monsters that are behind each other. This also works in demos, and in the views of the camera plugin.
+
+**Pick in the level**, P or the command `hli_pick` close the menu until you click a monster, so that nothing is in front of them. A right click or Esc cancels.
+
+| Variable | What it does |
+| --- | --- |
+| `hli_menu_speed 1` | How fast the mouse moves the pointer. |
+| `hli_menu_transparency 10` | How much you see through the menu, in percent. |
+| `hli_menu_position`, `hli_menu_size`, `hli_menu_keys` | Where it is, how big it is, and its keybinds. Set by the menu. Empty is how they are at first. |
+
+The menu doesn't have the pointer on Linux while a demo plays.
 
 Nihilanth has no schedules or tasks. Its text has its level, irritation and number of spheres instead, which decide what it does.
 
