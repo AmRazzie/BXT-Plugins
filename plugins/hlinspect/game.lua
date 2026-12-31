@@ -1,7 +1,11 @@
 -- Reads the monsters, scripted sequences, sounds and nodes from the memory of the game's server library.
 -- From HLInspect, licensed under the GNU GPL version 3. See LICENSE.txt.
 
+local flags = require("flags")
+
 local memory = bxt.memory
+local FIELD_EHANDLE, FIELD_INTEGER = 4, 10
+local EDICT_ENTVARS = 0x80 -- Where the variables of an entity are in edict_t.
 local NODE_LIMIT = 4096
 local LINK_LIMIT = 65536
 local ROUTE_SIZE = 8
@@ -130,21 +134,38 @@ local function find_sounds()
 	return nil
 end
 
+-- The game has a list of what it saves of every class, with the names and places of the variables. This returns the place of the
+-- first variable with this name, or nil.
+local function saved_field(name, kind)
+	local function pattern(bytes)
+		return (string.gsub(bytes, ".", function(byte)
+			return string.format("%02X ", string.byte(byte))
+		end))
+	end
+	local text = memory.find("server", pattern(`\0{name}\0`))
+	-- TYPEDESCRIPTION: kind, name, offset.
+	local field = text and memory.find("server", pattern(string.pack("<I4I4", kind, text + 1)))
+	local offset = field and read_u32(field + 8)
+	return if offset and offset < 0x2000 then offset else nil
+end
+
 -- Finding takes a while, so it's done once for every loaded server library.
-local library, library_size, layout, sounds
+local library, library_size, layout, sounds, squad, irritation
 
 local function update()
 	local base, size = memory.module("server")
 	if base == library and size == library_size then
 		return
 	end
-	library, library_size, layout, sounds = base, size, nil, nil
+	library, library_size, layout, sounds, squad, irritation = base, size, nil, nil, nil, nil
 	if not base then
 		return
 	end
 
 	layout = find_layout()
 	sounds = find_sounds()
+	squad = saved_field("m_hSquadLeader", FIELD_EHANDLE)
+	irritation = saved_field("m_irritation", FIELD_INTEGER)
 	if not layout then
 		bxt.print("hlinspect: this version of the game isn't supported, so monsters and scripts have no details.")
 	elseif not layout.route then
@@ -162,6 +183,8 @@ function game.describe()
 		monsters = if layout then string.format("%s, m_MonsterState at 0x%x", layout.name, layout.state) else "not found",
 		routes = if layout and layout.route then "found" else "not found",
 		sounds = if sounds then "found" else "not found",
+		squads = if squad then string.format("m_hSquadLeader at 0x%x", squad) else "not found",
+		nihilanth = if irritation then string.format("m_irritation at 0x%x", irritation) else "not found",
 		nodes = if memory.world_graph() then "found" else "not found, load a map first",
 	}
 end
@@ -188,6 +211,40 @@ function game.monster(entity)
 		state = buffer.readi32(data, 0),
 		cine = buffer.readu32(data, layout.cine),
 		audible = buffer.readi32(data, layout.audible),
+	}
+end
+
+-- The leader of the monster's squad, which can be the monster itself. Nil if it isn't in a squad.
+function game.leader(entity)
+	update()
+	local further, address = flags.SQUADS[entity.classname or ""], entity.private_data
+	if not squad or not further or not address then
+		return nil
+	end
+	-- EHANDLE: edict_t and its serial number, which changes when another entity takes the place.
+	local handle = memory.read(address + squad + further, 8)
+	local edict = if handle then buffer.readu32(handle, 0) else 0
+	if edict == 0 or read_u32(edict + 4) ~= buffer.readu32(handle, 4) then
+		return nil
+	end
+	local leader = bxt.entity_from_address(edict + EDICT_ENTVARS)
+	return if leader and flags.SQUADS[leader.classname or ""] then leader else nil
+end
+
+-- Nihilanth has no schedules or tasks, and does what these tell.
+function game.nihilanth(entity)
+	update()
+	local address = entity.private_data
+	if not irritation or not address or entity.classname ~= "monster_nihilanth" then
+		return nil
+	end
+	-- m_irritation, m_iLevel, m_iTeleport, m_hRecharger, m_hSphere[20], m_iActiveSpheres.
+	local data = memory.read(address + irritation, 0xb8)
+	if not data then
+		return nil
+	end
+	return {
+		irritation = buffer.readi32(data, 0), level = buffer.readi32(data, 4), spheres = buffer.readi32(data, 0xb4),
 	}
 end
 

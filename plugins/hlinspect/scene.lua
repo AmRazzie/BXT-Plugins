@@ -2,7 +2,7 @@
 --
 -- Monster: id, index, classname, targetname, origin, angles, mins, maxs, dead, and if the plugin knows this version of the game,
 -- also state, schedule, task, task_data, route, script (origin of its scripted sequence), interruptible, pvs and sound (origin
--- of the sound that it hears).
+-- of the sound that it hears). Also spawnflags, leader (index of the leader of its squad) and nihilanth.
 -- Script: id, index, targetname, origin, interruptible, radius.
 
 local game = require("game")
@@ -15,7 +15,7 @@ function scene.is_dead(entity)
 	return (entity.deadflag or 0) ~= 0
 end
 
--- The want table has what's needed, because reading everything takes longer: mind, route, script and sound.
+-- The want table has what's needed, because reading everything takes longer: mind, route, script, sound and squad.
 local function monster_from(entity, want, sound_position)
 	local origin = entity.origin
 	if not origin then
@@ -26,6 +26,14 @@ local function monster_from(entity, want, sound_position)
 		classname = entity.classname or "", targetname = entity.targetname,
 		origin = origin, mins = entity.mins, maxs = entity.maxs, dead = scene.is_dead(entity),
 	}
+	result.spawnflags = entity.spawnflags
+	if want.squad then
+		local leader = game.leader(entity)
+		result.leader = if leader then leader.index else nil
+	end
+	if want.mind then
+		result.nihilanth = game.nihilanth(entity)
+	end
 	local monster = if want.mind or want.route or want.script or want.sound then game.monster(entity) else nil
 	if not monster then
 		return result
@@ -66,7 +74,13 @@ end
 
 -- One monster with what the text next to it needs.
 function scene.monster(entity)
-	return monster_from(entity, { mind = true }, nil)
+	return monster_from(entity, { mind = true, squad = true }, nil)
+end
+
+-- Only the number of its state, which is faster.
+function scene.state(entity)
+	local monster = game.monster(entity)
+	return if monster then monster.state else nil
 end
 
 function scene.scripts()

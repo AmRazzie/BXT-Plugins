@@ -5,7 +5,10 @@
 
 local demo = require("demo")
 local filter = require("filter")
+local flags = require("flags")
 local game = require("game")
+local menu = require("menu")
+local pages = require("pages")
 local scene = require("scene")
 local smooth = require("smooth")
 local TASKS = require("tasks")
@@ -29,6 +32,10 @@ local sound_links = bxt.cvar("hli_sound_links", "0")
 local bigmomma = bxt.cvar("hli_bigmomma", "0")
 -- 0 shows no dead monsters, 1 the ones that died while playing, 2 also the ones that the map places dead.
 local dead = bxt.cvar("hli_npc_dead", "1")
+
+local spawnflags = bxt.cvar("hli_npc_spawnflags", "0")
+local squads = bxt.cvar("hli_squads", "0")
+local sound_range = bxt.cvar("hli_sound_range", "0")
 
 local radius_all = false
 local radius_shown = {} -- Scripted sequences with their radius, by index.
@@ -59,7 +66,7 @@ end
 local function draw_sounds(hud)
 	for _, sound in if in_demo() then demo.level().sounds or {} else game.sounds() do
 		local x, y = bxt.to_screen(sound.origin)
-		if x then
+		if x and not menu.covers(x, y, x + 60, y + hud.line_height) then
 			local names = {}
 			for _, entry in SOUND_NAMES do
 				if bit32.btest(sound.kind, entry[1]) then
@@ -98,12 +105,22 @@ local function draw_monster(hud, x, y, monster, label)
 		y += hud.line_height
 	end
 
+	-- The menu is in front of the texts, which are drawn after it.
+	local most_lines = 11
+	if menu.covers(x, y, x + math.max(hud:text_width(label), 200), y + most_lines * hud.line_height) then
+		return
+	end
+
 	line(label, 255, 255, 255)
 	line("State: " .. (game.STATES[monster.state] or tostring(monster.state)), 0, 255, 0)
-	if monster.schedule then
+	local nihilanth = monster.nihilanth
+	if nihilanth then
+		-- It has no schedules or tasks.
+		line(`Level: {nihilanth.level}, irritation: {nihilanth.irritation}, spheres: {nihilanth.spheres}`)
+	elseif monster.schedule then
 		line("Schedule: " .. monster.schedule)
 	end
-	if monster.task then
+	if monster.task and not nihilanth then
 		line(`Task: {TASKS[monster.task + 1] or "#" .. monster.task} ({number_or_none(monster.task_data)})`)
 	end
 
@@ -117,6 +134,16 @@ local function draw_monster(hud, x, y, monster, label)
 		line(if monster.interruptible then "Interruptible" else "Uninterruptible")
 	end
 	line(if monster.pvs then "In PVS" else "Not in PVS", 255, 255, 0)
+	if squads:bool() and monster.leader then
+		line(if monster.leader == monster.index then "Squad leader" else `Squad of {monster.leader}`, 255, 230, 80)
+	end
+	if spawnflags:bool() and monster.spawnflags then
+		local names = {}
+		for _, flag in flags.names(monster.classname, monster.spawnflags) do
+			table.insert(names, `{flag.value} {flag.name}`)
+		end
+		line("Spawn flags: " .. (if #names > 0 then table.concat(names, ", ") else "none"))
+	end
 end
 
 -- In a demo there are no entities to aim at, and the picture can be from any camera. So this finds the monster that is in the
@@ -255,6 +282,7 @@ bxt.on("hud", function(hud)
 		track.update()
 		demo.record()
 	end
+	menu.draw(hud)
 	-- Before API 8 there's no event for them.
 	if bxt.api < 8 then
 		draw_labels(hud)
@@ -310,6 +338,67 @@ local function draw_scripts(world)
 	end
 end
 
+-- Three circles around every sound, as far as monsters with normal hearing hear it.
+local CIRCLE = 32
+
+local function draw_sound_ranges(world)
+	local list, volumes
+	if in_demo() then
+		local level = demo.level()
+		list, volumes = level.sounds or {}, level.volumes or {}
+	else
+		list = game.sounds()
+	end
+	local points = {}
+	for i, sound in list do
+		local radius = if volumes then volumes[i] else sound.volume
+		if not radius or radius <= 0 then
+			continue
+		end
+		local before
+		for step = 0, CIRCLE do
+			local a = math.cos(step / CIRCLE * 2 * math.pi) * radius
+			local b = math.sin(step / CIRCLE * 2 * math.pi) * radius
+			local now = {
+				sound.origin + vector.create(a, b, 0),
+				sound.origin + vector.create(a, 0, b),
+				sound.origin + vector.create(0, a, b),
+			}
+			if before then
+				for circle = 1, 3 do
+					table.insert(points, before[circle])
+					table.insert(points, now[circle])
+				end
+			end
+			before = now
+		end
+	end
+	world:line_width(1)
+	world:color(255, 180, 30)
+	world:lines(points)
+end
+
+-- Yellow lines from the monsters to the leaders of their squads, and a pyramid above each leader.
+local function draw_squads(world, members, places)
+	local points = {}
+	world:color(255, 230, 80, 130)
+	for _, member in members do
+		local leader = places[member.leader]
+		if not leader then
+			continue
+		end
+		if member.index == member.leader then
+			world:pyramid(leader.origin + vector.create(0, 0, leader.maxs.z + 24), 10, -16)
+		else
+			table.insert(points, member.origin + (member.mins + member.maxs) * 0.5)
+			table.insert(points, leader.origin + (leader.mins + leader.maxs) * 0.5)
+		end
+	end
+	world:line_width(3)
+	world:lines(points)
+	world:line_width(1)
+end
+
 local function draw_monsters(world)
 	local playing = in_demo()
 	-- By index, the remembered monsters of the game.
@@ -321,11 +410,13 @@ local function draw_monsters(world)
 			end
 		end
 	end
-	local want = { route = routes:bool(), script = cine:bool() and cine_possess:bool(), sound = sound_links:bool() }
+	local want = { route = routes:bool(), script = cine:bool() and cine_possess:bool(), sound = sound_links:bool(), squad = squads:bool() }
 	local route_lines, script_lines, sound_lines = {}, {}, {}
+	local members, places = {}, {} -- For the squads. Places are by index.
 
 	for _, monster in if playing then demo.monsters() else scene.monsters(want) do
 		local origin = monster.origin
+		places[monster.index] = monster
 		local tracked, name
 		if playing then
 			tracked, name = demo.is_tracked(monster), demo.name(monster)
@@ -357,6 +448,9 @@ local function draw_monsters(world)
 			table.insert(script_lines, monster.script)
 			table.insert(script_lines, origin)
 		end
+		if want.squad and lines and monster.leader then
+			table.insert(members, monster)
+		end
 		if want.sound and lines and monster.sound then
 			table.insert(sound_lines, origin)
 			table.insert(sound_lines, monster.sound)
@@ -372,9 +466,22 @@ local function draw_monsters(world)
 	world:color(128, 204, 255)
 	world:lines(sound_lines)
 	world:line_width(1)
+	if want.squad then
+		draw_squads(world, members, places)
+	end
 end
 
+local host -- For the menu.
+
 bxt.on("world", function(world)
+	local selected = if menu.is_open() then pages.selected(host) else nil
+	if selected then
+		local thing = selected.monster or selected.entity
+		world:color(255, 176, 26)
+		world:line_width(3)
+		world:wirebox(thing.origin + thing.mins, thing.origin + thing.maxs)
+		world:line_width(1)
+	end
 	if hide:bool() then
 		return
 	end
@@ -384,8 +491,11 @@ bxt.on("world", function(world)
 	if cine:bool() then
 		draw_scripts(world)
 	end
-	if routes:bool() or bbox:bool() or sound_links:bool() or (cine:bool() and cine_possess:bool()) then
+	if routes:bool() or bbox:bool() or sound_links:bool() or squads:bool() or (cine:bool() and cine_possess:bool()) then
 		draw_monsters(world)
+	end
+	if sound_range:bool() then
+		draw_sound_ranges(world)
 	end
 	if bigmomma:bool() then
 		world:color(204, 102, 179)
@@ -552,18 +662,10 @@ bxt.command("hli_npc_rename", function(wanted, ...)
 
 	local one = found[1]
 	local label
+	host.rename(one, name)
 	if one.monster then
-		demo.rename(one.monster, name)
 		label = demo.label(one.monster)
 	else
-		if name ~= "" then
-			track.rename(track.remember(one.entity), name)
-		else
-			local record = track.find(one.entity)
-			if record then
-				track.rename(record, name)
-			end
-		end
 		label = track.entity_label(one.entity)
 	end
 	bxt.print(`{one.index}: {one.label} is now {label}`)
@@ -711,6 +813,94 @@ bxt.command("hli_cine_radius_clear", function()
 	table.clear(shown_radius())
 end)
 
+-- The menu.
+
+host = {
+	vars = {
+		hide = hide, track_all = track_all, spawnflags = spawnflags, dead = dead, squads = squads, routes = routes, bbox = bbox,
+		sounds = sounds, sound_range = sound_range, sound_links = sound_links, cine = cine, cine_possess = cine_possess,
+		nodes = nodes, node_links = node_links, bigmomma = bigmomma, demo = demo.enabled,
+	},
+	monsters = all_monsters,
+	thinking = function(one)
+		return one.monster or scene.monster(one.entity)
+	end,
+	state = function(one)
+		if one.monster then
+			return one.monster.state
+		end
+		return scene.state(one.entity)
+	end,
+	leader = function(one)
+		if one.monster then
+			return one.monster.leader
+		end
+		local leader = game.leader(one.entity)
+		return leader and leader.index
+	end,
+	tracked = function(one)
+		if one.monster then
+			return demo.is_tracked(one.monster)
+		end
+		local record = track.find(one.entity)
+		return record ~= nil and record.shown == true
+	end,
+	track = function(one, on)
+		if one.monster then
+			if on then
+				demo.track(one.monster)
+			else
+				demo.hide(one.monster)
+			end
+		elseif on then
+			track.add(one.entity)
+		else
+			local record = track.find(one.entity)
+			if record then
+				track.hide(record)
+			end
+		end
+	end,
+	name = function(one)
+		return if one.names[1] ~= "" then one.names[1] else nil
+	end,
+	-- Typing takes a while, and the monster can be gone after it.
+	rename = function(one, name)
+		if one.monster then
+			demo.rename(one.monster, name)
+		elseif one.entity.valid then
+			if name ~= "" then
+				track.rename(track.remember(one.entity), name)
+			else
+				local record = track.find(one.entity)
+				if record then
+					track.rename(record, name)
+				end
+			end
+		end
+	end,
+	radius_all = function()
+		return radius_all
+	end,
+	set_radius_all = function(on)
+		radius_all = on
+		if not on then
+			table.clear(shown_radius())
+		end
+	end,
+	problem = function()
+		if in_demo() then
+			return if demo.has_data() then nil else "This demo has no data from hlinspect."
+		end
+		return if bxt.player_entity() then nil else "There are no monsters to see on other servers."
+	end,
+}
+pages.add(host)
+bxt.command("hli_menu", menu.toggle)
+bxt.on("map", pages.forget)
+bxt.on("demo_play", pages.forget)
+bxt.on("demo_stop", pages.forget)
+
 bxt.command("hli_status", function()
 	if hide:bool() then
 		bxt.print("Everything is hidden. hli_hide 0 shows it again.")
@@ -725,4 +915,6 @@ bxt.command("hli_status", function()
 	bxt.print("Routes: " .. found.routes)
 	bxt.print("Sounds: " .. found.sounds)
 	bxt.print("Nodes: " .. found.nodes)
+	bxt.print("Squads: " .. found.squads)
+	bxt.print("Nihilanth: " .. found.nihilanth)
 end)

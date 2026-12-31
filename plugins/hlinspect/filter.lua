@@ -54,6 +54,10 @@ local function position(name)
 	return nil
 end
 
+function filter.has(name)
+	return position(name) ~= nil
+end
+
 -- Returns false if it's there already.
 function filter.add(name)
 	if position(name) then

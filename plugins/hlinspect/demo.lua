@@ -17,7 +17,7 @@ local START, SET, REMOVE = 1, 2, 3
 local MONSTER, SCRIPT, LEVEL = 1, 2, 3
 local INTERVAL = 0.05 -- Monsters think 10 times a second.
 local MESSAGE_SIZE = 256 * 1024 -- Longer messages are split between the changes.
-local EVERYTHING = { mind = true, route = true, script = true, sound = true }
+local EVERYTHING = { mind = true, route = true, script = true, sound = true, squad = true }
 local YES, NO = 1, 2
 
 local demo = {}
@@ -165,6 +165,36 @@ local PARTS = {
 				m.deadflag = data ~= ""
 			end,
 		},
+		-- Demos from before version 2.0 don't have the ones below.
+		{
+			pack = function(m)
+				return if m.spawnflags then string.pack("<I4", bit32.band(m.spawnflags, 0xffffffff)) else ""
+			end,
+			unpack = function(m, data)
+				m.spawnflags = if data ~= "" then string.unpack("<I4", data) else nil
+			end,
+		},
+		{ -- The number of the leader of its squad.
+			pack = function(m)
+				return if m.leader then string.pack("<I2", m.leader) else ""
+			end,
+			unpack = function(m, data)
+				m.leader = if data ~= "" then string.unpack("<I2", data) else nil
+			end,
+		},
+		{
+			pack = function(m)
+				local n = m.nihilanth
+				return if n then string.pack("<i4i4i4", n.irritation, n.level, n.spheres) else ""
+			end,
+			unpack = function(m, data)
+				m.nihilanth = nil
+				if data ~= "" then
+					local irritation, level, spheres = string.unpack("<i4i4i4", data)
+					m.nihilanth = { irritation = irritation, level = level, spheres = spheres }
+				end
+			end,
+		},
 	},
 	[SCRIPT] = {
 		{
@@ -255,12 +285,28 @@ local PARTS = {
 				level.links = game.links(level.nodes or {}, buffer.fromstring(data))
 			end,
 		},
+		{ -- How far the sounds are heard, in the same order. Demos from before version 2.0 don't have it.
+			pack = function(level)
+				local packed = {}
+				for i, sound in level.sounds do
+					packed[i] = string.pack("<i4", sound.volume)
+				end
+				return table.concat(packed)
+			end,
+			unpack = function(level, data)
+				level.volumes = {}
+				for at = 1, #data - 3, 4 do
+					table.insert(level.volumes, (string.unpack("<i4", data, at)))
+				end
+			end,
+		},
 	},
 }
 
 -- Recording.
 
 local enabled = bxt.cvar("hli_demo", "1")
+demo.enabled = enabled
 
 local recording = false -- The demo has a start.
 local starts = 0
@@ -594,11 +640,19 @@ end
 
 -- Whether it was tracked while recording, or chosen now.
 function demo.is_tracked(monster)
-	return choices.shown[monster.id] or (monster.label ~= nil and not choices.hide_recorded)
+	local chosen = choices.shown[monster.id]
+	if chosen ~= nil then
+		return chosen
+	end
+	return monster.label ~= nil and not choices.hide_recorded
 end
 
 function demo.track(monster)
 	choices.shown[monster.id] = true
+end
+
+function demo.hide(monster)
+	choices.shown[monster.id] = false
 end
 
 function demo.rename(monster, name)

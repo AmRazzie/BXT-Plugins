@@ -17,11 +17,15 @@ The text of a monster starts at its feet, or higher up if the view doesn't show 
 | `hli_bigmomma 1` | Nodes for Gonarch. |
 | `hli_npc_track_all 1` | The name, state, schedule, task, position and more next to every monster, also the ones that appear later. See [Tracking all monsters](#tracking-all-monsters). |
 | `hli_npc_dead 1` | Which dead monsters are shown. `0` shows none, `1` (at first) the ones that died while playing, and `2` also the ones that the map places dead, such as `monster_scientist_dead`. Monsters that you track on their own are always shown. |
+| `hli_npc_spawnflags 1` | The spawn flags in the text of the monsters, with their numbers and names. |
+| `hli_squads 1` | Yellow lines from the monsters to the leader of their squad, a yellow pyramid above each leader, and the squad in the text. |
+| `hli_sound_range 1` | Circles around the sounds, as far as monsters hear them. Tentacles hear twice as far. |
 | `hli_hide 1` | Hides everything from this plugin. `hli_hide 0` brings back what you had on. Tracking and saving data in demos go on while it's hidden. |
 | `hli_demo 0` | Doesn't save the data in demos. It's on at first. |
 
 | Command | What it does |
 | --- | --- |
+| `hli_menu` | Opens and closes [the menu](#the-menu). |
 | `hli_npc_track_add` | Shows the name, state, schedule, task, position and more next to the monster you aim at. |
 | `hli_npc_track_name <name>` | Gives the monster you aim at your own name, and tracks it. Without a name, removes it. |
 | `hli_npc_rename <number or name> <new name>` | Gives a monster your own name without aiming at it. Without a new name, removes it. |
@@ -37,6 +41,24 @@ The text of a monster starts at its feet, or higher up if the view doesn't show 
 | `hli_status` | Shows what the plugin found in the game's library. |
 
 Tracked monsters are remembered when you change the level or load a save, until you quit the game or unload the plugin. The game makes all monsters anew then, so the plugin finds them by their type, names from the map, model and the places where it has seen them. Monsters with the same name are numbered. Identical monsters that stand or walk very close together can get each other's numbers.
+
+## The menu
+
+`hli_menu` opens a menu with the mouse. It needs a Bunnymod XT library with plugin API 10, and a key, because it doesn't work while the console is open:
+
+```
+bind F9 "hli_menu"
+```
+
+The same key or Esc closes it. The game goes on behind it, and you can walk but not look around. Drag the top to move it, and use the wheel in long lists.
+
+- **Monsters** lists all monsters on the map. The ones in gray are left out by a filter. Click one to see what it's doing, its squad and its spawn flags, and to track it, name it or leave out its type. It has an orange box in the level while the menu is open. When you type a name, Enter saves it and Esc cancels.
+- **Show** turns on and off everything that the variables above do.
+- **Filters** has the filters of `hli_npc_track_all`.
+
+While a demo plays, the key for the menu needs `bxt_allow_keypresses_in_demo 1`. The pointer doesn't work on Linux yet.
+
+Nihilanth has no schedules or tasks. Its text has its level, irritation and number of spheres instead, which decide what it does.
 
 ## Tracking all monsters
 
@@ -66,6 +88,8 @@ When you play the demo, turn on the same variables as in the game. The monsters 
 `hli_npc_track_all`, its filters and `hli_npc_rename` also work in demos. Names that you gave while recording are there too, with `hli_npc_rename` since version 1.4. Removing a name that was given while recording brings back the recorded one.
 
 This doesn't change the demo, and it's forgotten when you quit the game. `hli_status` tells if the demo has data. The demo also plays without the plugin, and demos from before version 1.2 don't have the data.
+
+Demos from before version 2.0 don't have the spawn flags, squads, sound ranges and details of Nihilanth.
 
 `In PVS` is about your view when you recorded the demo, not about the camera that you watch it with.
 

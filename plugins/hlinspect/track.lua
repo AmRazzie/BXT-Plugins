@@ -213,6 +213,12 @@ function track.rename(record, name)
 	end
 end
 
+-- It's still remembered if it has a name.
+function track.hide(record)
+	record.shown = false
+	track.rename(record, record.name or "")
+end
+
 function track.clear()
 	table.clear(records)
 end
