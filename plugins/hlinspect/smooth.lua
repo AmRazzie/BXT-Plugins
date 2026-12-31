@@ -6,7 +6,7 @@
 
 local THINK = 0.1 -- Seconds between the moves of a monster.
 local LOST = 0.3 -- After this long without being shown, the old place is of no use.
-local FORGOTTEN = 1 -- The game doesn't look at older moves.
+local FORGOTTEN = 1 -- The game doesn't finish older moves.
 local FURTHEST = 2 -- The next move can come a bit late, and the model goes on until then.
 local JUMP = 128 -- Nothing walks this far at once, so it was teleported.
 local MOVETYPE_STEP = 4
@@ -43,7 +43,8 @@ function smooth.origin(id, origin, step, time)
 	end
 
 	if time - move.start >= FORGOTTEN then
-		return origin
+		-- The game then draws the model at the older place. It's the same one, unless the last thing it did was to move.
+		return if step then move.from else origin
 	end
 	-- Without the step it isn't known when the monster stops, so the text doesn't go further than it.
 	local part = math.clamp((time - move.start) / move.seconds, 0, if step then FURTHEST else 1)
