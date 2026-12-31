@@ -857,6 +857,15 @@ namespace camera
 		pointing = on;
 	}
 
+	void Menu::PointAtScreen(int width, int height)
+	{
+		screen_width = width;
+		screen_height = height;
+		mouse_x = width / 2.0f;
+		mouse_y = height / 2.0f;
+		pointing = true;
+	}
+
 	void Menu::ReadKeys()
 	{
 		for (int i = 0; i < TAB_COUNT; ++i) {

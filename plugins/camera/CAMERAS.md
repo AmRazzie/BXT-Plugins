@@ -129,6 +129,7 @@ The tab **Path** is for [moving a camera along a path](#moving-along-a-path). `b
 | --- | --- |
 | `bxt_camera_follow player` | The selected camera stays in its place, and turns to look at you. |
 | `bxt_camera_follow aim` | The same with the monster or object that you are looking at. |
+| `bxt_camera_follow pick` | The same with the one that you [pick with the mouse](#picking-an-entity). |
 | `bxt_camera_follow projectiles` | The same with [what you shoot and throw](#following-projectiles). |
 | `bxt_camera_follow <number>` | The same with the entity that has this number. |
 | `bxt_camera_follow <...> behind` | The camera also moves, and stays behind you, the entity or your projectiles. |
@@ -307,11 +308,11 @@ Texts that belong to a place in the level need plugin API 8, and a plugin that u
 | **Third person** | Follows behind you, and [your mouse turns it](#turning-it-with-the-mouse) right away. |
 | **Free camera** | Stays where you are, and you can [fly it](#freecam). |
 | **Free camera that follows** | The same, but it always looks at you. |
-| **Follow an entity** | Follows behind the monster or object that you aim at. If there is none, the camera waits until you aim at one. |
+| **Follow an entity** | Follows behind a monster or object that you [pick with the mouse](#picking-an-entity). |
 | **Watch an entity** | The same, but it stays where you are and only turns. |
 | **Follow your projectiles** | Follows behind [what you shoot and throw](#following-projectiles). |
 
-You can click a preset, or press its number in the list. To make your own, set up a camera the way you like it, and choose **Save as a preset** at the end of the list. It saves the zoom, what the camera follows and how, and its settings for following and switching, but not its place. If the camera follows a monster or an object, the preset is for whatever you aim at when you use it. Your presets are in `kinds.txt` in the plugin's folder, and **Remove preset** removes the selected one. The presets that come with the plugin don't have that button.
+You can click a preset, or press its number in the list. To make your own, set up a camera the way you like it, and choose **Save as a preset** at the end of the list. It saves the zoom, what the camera follows and how, and its settings for following and switching, but not its place. If the camera follows a monster or an object, the preset is for the one that you pick when you use it. Your presets are in `kinds.txt` in the plugin's folder, and **Remove preset** removes the selected one. The presets that come with the plugin don't have that button.
 
 Before version 2.54, these were called kinds of cameras. The commands `bxt_camera_add_kind`, `bxt_camera_save_kind` and `bxt_camera_remove_kind` still work.
 
@@ -392,6 +393,18 @@ Every camera can follow something else. `bxt_camera_list` shows what each one do
 - With `bxt_camera_follow_wait 1`, the camera starts when the middle of the target is in its picture and no wall is in between. Doors don't count as walls. After that it keeps following, also behind walls, unless `bxt_camera_follow_stop` changes that. When a level loads, also when a demo starts again or goes back, the camera returns to its place and waits again. That place is also the one that is saved.
 - With `bxt_camera_follow_stop 1` or `2`, the camera stops following when the target is behind a wall or outside of the picture for as long as `bxt_camera_follow_stop_time`. A short time behind a pillar doesn't stop it. With both, it follows again when the target gets back into its picture. A camera that went back only sees what's in front of its starting place.
 - What a camera follows is saved with it. For an entity, that's its number and model. After loading, the camera waits until that entity is there, so it may wait forever if the monster is gone.
+
+### Picking an entity
+
+There are three ways to choose what a camera follows:
+
+- **With the mouse:** Choose **Pick an entity** in the settings of the camera, one of the presets **Follow an entity** and **Watch an entity** in the menu, or `bxt_camera_follow pick`. The menu closes, and everything that you can pick gets a frame. The one that a click takes has an orange frame with its name. You don't have to be exactly on it.
+- **With the mouse wheel:** If several are close together, turn the wheel while you pick. It goes from the one at the pointer to all others on the screen, also to doors and other parts of the level below the pointer. Then click, wherever the pointer is.
+- **By aiming:** Set **Follow** to **What you aim at**, or use `bxt_camera_follow aim`. The presets do this too if you use them with a keybind or in the console while the menu is closed.
+
+A right click or Esc stops picking and changes nothing. You can still walk in the meantime. If the menu was open before, it comes back after that.
+
+Picking works in your own view, in a camera's view on the whole screen, in its picture in the corner, and in the grid. It doesn't work in a camera's view on the whole screen while that camera is recorded. What's behind a wall can't be picked.
 
 ### Following projectiles
 

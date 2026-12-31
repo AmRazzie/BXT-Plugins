@@ -48,6 +48,9 @@ namespace camera
 	PlacedCamera* Selected();
 	namespace projectiles { void Forget(); }
 	bool PointsBesideMenus(float& x, float& y);
+	bool MenuOpen();
+	bool MenuHasMouse();
+	namespace pick { bool Active(); }
 	bool GameHudHidden();
 	void DrawInfo(const bxt_screen& screen, const Area& picture, int top, std::vector<std::string> lines);
 }
@@ -5638,6 +5641,7 @@ static void TestMenu()
 	CHECK(drawn("Follow style") && drawn("Distance"));
 	key(K_DOWNARROW);
 	key(K_DOWNARROW);
+	key(K_DOWNARROW);
 	key(K_RIGHTARROW);
 	CHECK(cvars["bxt_camera_follow_distance"] == "155");
 	key('m');
@@ -5685,11 +5689,11 @@ static void TestMenu()
 	keys.forwardmove = 100;
 	Command("bxt_camera_follow", { "player", "behind" });
 	draw();
-	// To the top left corner of the screen, and then to the slider of the distance, which is in the sixth row with the folders.
+	// To the top left corner of the screen, and then to the slider of the distance, which is in the seventh row with the folders.
 	point(-1000, -1000);
 	CHECK(fake.angles[0] == 7 && fake.angles[1] == 8 && cmd.viewangles[1] == 8 && cmd.forwardmove == 100 && mouse_look.state == 4);
 	// The picture is at the top left, so the menu is at the bottom right: 624 x 462, from 8 10.
-	point(400, 50 + 5 * 24 + 12);
+	point(400, 50 + 6 * 24 + 12);
 	key(K_MWHEELUP);
 	CHECK(cvars["bxt_camera_follow_distance"] == "155");
 	// The name is next to the slider: a click there is one step up, and a right click one step down.
@@ -7519,6 +7523,111 @@ static void TestFollowPresets()
 	Command("bxt_camera_menu");
 	command("bxt_camera_grid");
 	draw({});
+
+	// Picking an entity with the pointer. The zombie is in the middle, and the others are at both sides of it.
+	cvars["bxt_camera_menu_position"] = "";
+	RemoveCameras();
+	draw({});
+	const auto barney = std::make_unique<model_t>(), glow = std::make_unique<model_t>();
+	std::strcpy(barney->name, "models/barney.mdl");
+	std::strcpy(glow->name, "sprites/glow.spr");
+	barney->type = mod_studio;
+	const auto beside = [&](int index, model_t* model, double degrees) {
+		const double way = yaw + degrees * 3.14159265 / 180;
+		put(index, model, static_cast<float>(view_x + 300 * std::cos(way)), static_cast<float>(300 * std::sin(way)), MOVETYPE_FLY);
+	};
+	beside(8, zombie.get(), 0);
+	beside(12, barney.get(), 20);
+	beside(13, barney.get(), -30);
+	beside(14, glow.get(), 0);
+	const std::vector<int> all = { 8, 12, 13, 14 };
+	const auto see = [&] {
+		draw(all, 1);
+		fake.events[BXT_EVENT_WORLD](nullptr, "", nullptr);
+		draw(all, 1);
+		fake.events[BXT_EVENT_WORLD](nullptr, "", nullptr);
+	};
+	const auto shows = [&](const std::string& text) {
+		fake.drawn.clear();
+		draw(all, 1);
+		return fake.drawn.find(text) != std::string::npos;
+	};
+	const auto press = [&](int which) {
+		key(which, 1);
+		const int got = game_key;
+		key(which, 0);
+		see();
+		return got;
+	};
+	// The pointer also works in the picture in the corner, so that has to be out of the way.
+	cvars["bxt_camera_size"] = "0.1";
+	command("bxt_camera_add", { "picks" });
+	command("bxt_camera_follow", { "pick", "behind" });
+	CHECK(Printed("Now click what the camera should follow."));
+	see();
+	see();
+	CHECK(pick::Active() && MenuHasMouse() && shows("zombie (entity 8)"));
+	// The player can still walk.
+	CHECK(press('w') == 'w' && pick::Active());
+	CHECK(press(K_MOUSE1) == 0 && !pick::Active() && !MenuHasMouse() && !MenuOpen());
+	CHECK(Selected()->follow.entity == 8 && Selected()->follow.mode == Follow::Mode::BEHIND);
+	// The wheel goes through all of them, but not to sprites.
+	command("bxt_camera_follow", { "off" });
+	command("bxt_camera_follow", { "pick" });
+	see();
+	see();
+	CHECK(press(K_MWHEELDOWN) == 0 && shows("barney (entity 12)"));
+	CHECK(press(K_MWHEELDOWN) == 0 && shows("barney (entity 13)"));
+	CHECK(press(K_MWHEELDOWN) == 0 && shows("zombie (entity 8)"));
+	CHECK(press(K_MWHEELUP) == 0 && shows("barney (entity 13)"));
+	// With the pointer somewhere else, it's what is there.
+	const float pixels = static_cast<float>(320 * std::tan(20 * 3.14159265 / 180));
+	point(-pixels, 0);
+	CHECK(shows("barney (entity 12)"));
+	point(0, -200);
+	CHECK(!shows("(entity") && press(K_MOUSE1) == 0 && pick::Active());
+	// A right click or Esc changes nothing.
+	CHECK(press(K_MOUSE1 + 1) == 0 && !pick::Active() && Selected()->follow.mode == Follow::Mode::OFF);
+	// The presets of the menu do the same, and the menu comes back after that.
+	Command("bxt_camera_menu");
+	see();
+	command("bxt_camera_add_preset", { "watch an entity" });
+	see();
+	see();
+	CHECK(pick::Active() && !MenuOpen() && Selected()->follow.mode == Follow::Mode::OFF);
+	press(K_ESCAPE);
+	CHECK(!pick::Active() && MenuOpen() && Selected()->follow.mode == Follow::Mode::OFF);
+	command("bxt_camera_follow", { "pick" });
+	see();
+	see();
+	press(K_MOUSE1);
+	CHECK(MenuOpen() && Selected()->follow.entity == 8 && Selected()->follow.mode == Follow::Mode::LOOK);
+	// The click isn't the key of the menu.
+	press(K_MOUSE1);
+	CHECK(MenuOpen());
+	Command("bxt_camera_menu");
+	// It works in the camera's own view too, which is looked from the other side here.
+	RemoveCameras();
+	command("bxt_camera_add", { "whole" });
+	Selected()->place.angles.y += 20;
+	cvars["bxt_camera_select_time"] = "0";
+	command("bxt_camera_switch");
+	see();
+	see();
+	command("bxt_camera_follow", { "pick" });
+	see();
+	see();
+	CHECK(shows("barney (entity 12)"));
+	press(K_MOUSE1);
+	CHECK(!pick::Active() && Selected()->follow.entity == 12);
+	command("bxt_camera_switch");
+	command("bxt_camera_follow", { "pick" });
+	see();
+	// It stops when the camera is gone.
+	RemoveCameras();
+	see();
+	see();
+	CHECK(!pick::Active() && !MenuHasMouse());
 	RemoveCameras();
 	params = old_params;
 	fake.entities = old_entities;

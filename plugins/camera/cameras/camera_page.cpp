@@ -60,13 +60,6 @@ namespace camera
 			return "";
 		}
 
-		// "models/zombie.mdl" is "zombie".
-		std::string ModelText(const std::string& model)
-		{
-			const auto start = model.rfind('/') + 1, end = model.rfind(".mdl");
-			return end == std::string::npos ? model : model.substr(start, end - start);
-		}
-
 		// In the same order as auto_switch::When.
 		const std::vector<std::string> NEXT_COMES = {
 			"Never", "After some seconds", "After it first sees you", "When it doesn't see you", "At the end of its campath"
@@ -156,6 +149,8 @@ namespace camera
 						"Nothing, you, an entity, or what you shoot and throw. For an entity, aim at a monster or another moving thing, before or after you choose that here."),
 					With({ "Follow style", nullptr, 0, 0, 1, { "Stays and watches", "Follows behind" }, follow_mode == Follow::Mode::BEHIND, SetFollowMode },
 						"It can stay at its place and only turn, or move behind it like in a third person game.", follows ? Show::SIMPLE : Show::SEARCH),
+					With({ "Pick an entity", nullptr, 0, 0, 1, { "With the mouse" }, 0, [](int) { return RunCommand(FollowCommand, { "pick", follow_mode == Follow::Mode::BEHIND ? "behind" : "look" }); } },
+						"Closes the menu until you click what the camera should follow. Everything that you can pick has a frame, and the mouse wheel goes through all of them."),
 				});
 				add_part("Following", {
 					{ DISTANCE, { "Distance", cvars.follow_distance, 0, 1000, 5 } },
@@ -544,11 +539,22 @@ namespace camera
 		};
 	}
 
-	std::string WaitForAim(const PlacedCamera& camera, Follow::Mode mode)
+	std::string ModelText(const std::string& model)
 	{
-		// So that the menu doesn't choose another style for a camera that follows nothing yet.
+		const auto start = model.rfind('/') + 1, end = model.rfind(".mdl");
+		return end == std::string::npos ? model : model.substr(start, end - start);
+	}
+
+	void KeepFollowMode(const PlacedCamera& camera, Follow::Mode mode)
+	{
 		follow_camera = camera.id;
 		follow_mode = mode;
+		waiting_camera = 0;
+	}
+
+	std::string WaitForAim(const PlacedCamera& camera, Follow::Mode mode)
+	{
+		KeepFollowMode(camera, mode);
 		waiting_camera = camera.id;
 		aimed_entity = 0;
 		return "Aim at a monster or another moving thing now, and the camera follows it. You can close the menu for that.";

@@ -342,6 +342,9 @@ namespace camera
 		bool HasPointerKey();
 		// The player holds it, or lets go of it.
 		void Point(bool on);
+		// The same in the middle of the screen, for something that isn't on a menu.
+		void PointAtScreen(int width, int height);
+		void DrawPointer(Canvas& canvas);
 		// Whether this key does something in the open menu now.
 		bool Uses(int key);
 		bool IsOpen() const { return open; }
@@ -650,7 +653,6 @@ namespace camera
 		// The time in the demo where the pointer is.
 		double PointedTime() const;
 		void DrawTimeline(Canvas& canvas, const Area& area);
-		void DrawPointer(Canvas& canvas);
 
 		MenuActions& actions;
 		bool open = false, typing = false;

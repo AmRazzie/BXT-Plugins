@@ -582,7 +582,7 @@ namespace camera
 		if (!placed)
 			return;
 		const auto usage = [&] {
-			Print("Usage: bxt_camera_follow <player | aim | projectiles | entity number> [look | behind], or bxt_camera_follow off");
+			Print("Usage: bxt_camera_follow <player | aim | pick | projectiles | entity number> [look | behind], or bxt_camera_follow off");
 			const auto text = FollowText(placed->follow);
 			Print(text.empty() ? "This camera doesn't follow anything." : "This camera " + text + ".");
 		};
@@ -595,13 +595,18 @@ namespace camera
 		char* end;
 		const long number = std::strtol(what.c_str(), &end, 10);
 		const bool is_number = !what.empty() && !*end && number > 0 && number < 4096;
-		if (argc < 1 || argc > 2 || (how != "look" && how != "behind") || (what != "player" && what != "aim" && what != "projectiles" && !is_number)) {
+		if (argc < 1 || argc > 2 || (how != "look" && how != "behind") || (what != "player" && what != "aim" && what != "pick" && what != "projectiles" && !is_number)) {
 			usage();
 			return;
 		}
 
 		if (how == "behind" && IsLocked(placed))
 			return;
+
+		if (what == "pick") {
+			Print(pick::Start(*placed, how == "look" ? Follow::Mode::LOOK : Follow::Mode::BEHIND));
+			return;
+		}
 
 		Follow follow;
 		follow.mode = how == "look" ? Follow::Mode::LOOK : Follow::Mode::BEHIND;

@@ -184,6 +184,37 @@ namespace camera
 	void DrawViewLabels();
 	std::string AimStatus();
 
+	// A view that the engine drew, and where it puts what's in the level.
+	struct LabelView
+	{
+		CameraView view;
+		float matrix[16] = {};
+		bool from_engine = false; // Whether the engine's numbers are right for it.
+	};
+	// While the engine draws the player's view.
+	void KeepPlayerView();
+	// What the player sees at this place on the screen, or nullptr if that's not known.
+	const LabelView* ViewAt(float x, float y);
+	// Where this point is on the screen, also outside of the view. Returns false if it's behind.
+	bool PlaceInView(const LabelView& from, const Vec3& point, float& x, float& y);
+
+	// The player chooses with the pointer what a camera follows. The menu is closed until then, and comes back.
+	namespace pick
+	{
+		constexpr const char* HINT = "click what the camera should follow. The mouse wheel goes to the next one, and a right click or Esc cancels.";
+		// Returns what to tell the player.
+		std::string Start(const PlacedCamera& camera, Follow::Mode mode);
+		bool Starts(); // From the next frame on.
+		bool Active();
+		void Begin();
+		void Stop();
+		bool Possible(); // False if the camera is gone, for example.
+		void Step(int direction);
+		// The camera follows the entity that has the frame now. Returns what to tell the player, or an empty text if there's none.
+		std::string Choose();
+		void Draw(Canvas& canvas);
+	}
+
 	// Whether the camera sees the player now, or would if it was selected.
 	bool SeesPlayer(const PlacedCamera& camera);
 

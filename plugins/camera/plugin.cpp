@@ -361,7 +361,10 @@ namespace camera
 				DrawGridNames();
 			const auto view_place = DrawView(screen, info);
 			const Area picture{ view_place.x, view_place.y, view_place.width, view_place.height };
-			DrawGridPointed();
+			if (pick::Active())
+				info.push_back(std::string("Now ") + pick::HINT);
+			else
+				DrawGridPointed();
 			DrawMenu(screen, picture);
 			// Below the names in the grid.
 			DrawInfo(screen, picture, view->HasGrid() ? MARGIN + screen.line_height : MARGIN, std::move(info));
@@ -369,6 +372,8 @@ namespace camera
 
 		void BXT_CALL World(bxt_plugin*, const char*, void*)
 		{
+			if (view->DrawingPlayer() && pick::Active())
+				KeepPlayerView();
 			// These are never in a video, so they aren't on the screen while it gets recorded.
 			if (view->DrawingPlayer() && !recording->HasMain())
 				path::Draw();

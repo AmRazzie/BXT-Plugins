@@ -190,6 +190,10 @@ namespace camera
 		below.z = target.feet - 2;
 		target.on_ground = target.brush || Trace(above, below) < 1;
 		target.radius = std::max({ (maxs[0] - mins[0]) / 2, (maxs[1] - mins[1]) / 2, (maxs[2] - mins[2]) / 2, 8.0f });
+		// Some have no size, and a monster is about as big as the player then.
+		const bool monster = maxs[2] <= mins[2] && entity->curstate.movetype == MOVETYPE_STEP;
+		const auto half = [&](int axis, float least) { return std::max((maxs[axis] - mins[axis]) / 2, least); };
+		target.half = { half(0, monster ? 16.0f : 4.0f), half(1, monster ? 16.0f : 4.0f), half(2, monster ? 32.0f : 4.0f) };
 		return true;
 	}
 

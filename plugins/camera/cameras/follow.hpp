@@ -14,6 +14,7 @@ namespace camera
 		Vec3 center;
 		float yaw = 0;
 		float radius = 0;
+		Vec3 half; // From its center to its sides.
 		float feet = 0; // The lowest z.
 		bool on_ground = true; // False if it's not known.
 		std::string model; // To notice when something else gets its number.

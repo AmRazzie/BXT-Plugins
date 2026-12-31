@@ -30,6 +30,8 @@ namespace camera
 	bool MenuShowsHud();
 	// The player uses the pointer, but it's not on a menu. Then this is where it is.
 	bool PointsBesideMenus(float& x, float& y);
+	// Where it is, on a menu or not.
+	void PointerPlace(float& x, float& y);
 	void StopShowingHud(); // Until the key is pressed again.
 	// The player chose a key for the pointer, so the game goes on normally while the menu is open and they don't hold it.
 	bool MenuSharesKeys();

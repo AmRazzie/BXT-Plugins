@@ -2,6 +2,8 @@
 
 #include "scene.hpp"
 
+#include "game_menu.hpp"
+
 namespace camera
 {
 	namespace
@@ -91,7 +93,9 @@ namespace camera
 			const int old_id = flies && old ? old->id : 0;
 			// What the player sees now, before the view is the one of the new camera.
 			const bool aims = kind.camera.follow && kind.camera.follow->what == Follow::What::AIMED;
-			const int aimed = !aims ? 0 : FindAimed(old ? Aim(*old) : freecam::camera ? freecam::camera->place : player_view);
+			// With the menu, the pointer is easier for choosing the right one.
+			const bool picks = aims && !flies && MenuOpen();
+			const int aimed = !aims || picks ? 0 : FindAimed(old ? Aim(*old) : freecam::camera ? freecam::camera->place : player_view);
 			auto free_name = kind.name;
 			for (int number = 2; cameras[map].HasName(free_name); ++number)
 				free_name = kind.name + ' ' + std::to_string(number);
@@ -112,6 +116,8 @@ namespace camera
 				follow.model = target.model;
 				placed->SetFollow(follow);
 				text += " It " + FollowText(follow) + ".";
+			} else if (picks) {
+				text += " " + pick::Start(*placed, kind.camera.follow->mode);
 			} else if (aims && flies) {
 				text += " It follows nothing, because there was nothing where you were looking.";
 			} else if (aims) {
