@@ -1,42 +1,53 @@
 -- Monsters move about 10 times a second, and the game draws their models smoothly between the last two places. This does the
--- same, so that texts stay with the models.
+-- same as the game's StudioSetUpTransform, so that texts stay with the models.
+--
+-- The step is the time of the monster's last move, from its animtime. Without it, such as in demos from before version 1.6.1,
+-- the time when the new place is seen has to do.
 
 local THINK = 0.1 -- Seconds between the moves of a monster.
-local EVERY_FRAME = 0.04 -- What moves more often than this is already smooth.
 local LOST = 0.3 -- After this long without being shown, the old place is of no use.
+local FORGOTTEN = 1 -- The game doesn't look at older moves.
+local FURTHEST = 2 -- The next move can come a bit late, and the model goes on until then.
 local JUMP = 128 -- Nothing walks this far at once, so it was teleported.
+local MOVETYPE_STEP = 4
 
 local smooth = {}
 
 local moves = {} -- By any number that stays with the monster.
 
-local function place(move, time)
-	if move.seconds <= 0 then
-		return move.to
-	end
-	local part = math.clamp((time - move.start) / move.seconds, 0, 1)
-	return move.from + (move.to - move.from) * part
+-- The step of an entity, or nil if the game doesn't move it in steps. Clients get this time in hundredths of a second.
+function smooth.step(entity)
+	local time = entity.animtime
+	return if entity.movetype == MOVETYPE_STEP and time then math.floor(time * 100) / 100 else nil
 end
 
--- Where the monster looks to be now. Can be called many times in a frame, such as once for each view.
-function smooth.origin(id, origin, time)
+-- Where the model of the monster is drawn now. Can be called many times in a frame, such as once for each view.
+function smooth.origin(id, origin, step, time)
 	local move = moves[id]
 	if not move or time < move.seen or time - move.seen > LOST then
-		moves[id] = { from = origin, to = origin, start = time, seconds = 0, changed = time, seen = time }
+		moves[id] = { from = origin, to = origin, start = step or time, seconds = THINK, step = step, seen = time }
 		return origin
 	end
 	move.seen = time
-	if origin ~= move.to then
-		local since = time - move.changed
-		if vector.magnitude(origin - move.to) > JUMP then
-			move.from, move.seconds = origin, 0
-		else
-			move.from = place(move, time)
-			move.seconds = if since < EVERY_FRAME then 0 else THINK
-		end
-		move.to, move.start, move.changed = origin, time, time
+
+	if (step and step ~= move.step) or (not step and origin ~= move.to) then
+		local start = step or time
+		local seconds = start - move.start
+		-- What stood still isn't slow now.
+		move.seconds = if seconds > 0 and seconds <= LOST then seconds else THINK
+		move.from = if vector.magnitude(origin - move.to) > JUMP then origin else move.to
+		move.to, move.start, move.step = origin, start, step
+	elseif origin ~= move.to then
+		-- Something else moved it, such as a teleporter.
+		move.from, move.to = origin, origin
 	end
-	return place(move, time)
+
+	if time - move.start >= FORGOTTEN then
+		return origin
+	end
+	-- Without the step it isn't known when the monster stops, so the text doesn't go further than it.
+	local part = math.clamp((time - move.start) / move.seconds, 0, if step then FURTHEST else 1)
+	return move.from + (move.to - move.from) * part
 end
 
 -- The numbers can belong to other monsters from now on.

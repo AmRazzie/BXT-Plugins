@@ -208,7 +208,13 @@ local function draw_labels(hud)
 		end
 		-- Monsters in demos have their own numbers, which stay the same.
 		local source = shown.monster or shown.entity
-		local origin = smooth.origin(if shown.monster then shown.monster.id else shown.index, shown.origin, time)
+		local id, step
+		if shown.monster then
+			id, step = shown.monster.id, shown.monster.step
+		else
+			id, step = shown.index, smooth.step(shown.entity)
+		end
+		local origin = smooth.origin(id, shown.origin, step, time)
 		local x, y = text_place(hud, origin, source.mins, source.maxs)
 		-- Reading what a monster thinks takes longer, so only for the ones on the screen.
 		if x then

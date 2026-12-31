@@ -4,7 +4,7 @@ Shows what the monsters are doing and why. It's a port of [HLInspect](https://gi
 
 It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chronicles and mods that didn't change the monster code much. `hli_status` shows what was found in your version of the game. On your own server, and in [demos](#demos) that were recorded with the plugin. It needs a Bunnymod XT library with plugin API 7. With API 8 and camera 2.58 or newer, the texts next to monsters and sounds are also in every view of the camera plugin.
 
-The text of a monster starts at its feet, or higher up if the view doesn't show them. Monsters move about 10 times a second, and since version 1.6 the text moves smoothly in between, like the game draws the models. The position in the text, the boxes and the lines are where the monster really is for the game.
+The text of a monster starts at its feet, or higher up if the view doesn't show them. Monsters move about 10 times a second, and since version 1.6 the text moves smoothly in between, like the game draws the models. Demos also have what's needed for this since version 1.6.1. In older ones the text can shake a little. The position in the text, the boxes and the lines are where the monster really is for the game.
 
 | Variable | What it shows |
 | --- | --- |

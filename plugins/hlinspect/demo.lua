@@ -9,6 +9,7 @@
 
 local game = require("game")
 local scene = require("scene")
+local smooth = require("smooth")
 local track = require("track")
 
 local VERSION = 1
@@ -148,6 +149,14 @@ local PARTS = {
 				m.name = if data ~= "" then data else nil
 			end,
 		},
+		{ -- When it moved, for smooth.lua. Demos from before version 1.6.1 don't have it.
+			pack = function(m)
+				return if m.step then string.pack("<d", m.step) else ""
+			end,
+			unpack = function(m, data)
+				m.step = if data ~= "" then string.unpack("<d", data) else nil
+			end,
+		},
 	},
 	[SCRIPT] = {
 		{
@@ -251,6 +260,7 @@ local last_sample
 local sent = {} -- The saved parts, by kind and number.
 local numbers = {} -- Entities get a new number when another one takes their place, so numbers are never used again.
 local next_number = 1
+local steps = {} -- By the index of the monster.
 local graph, packed_nodes, packed_pairs
 
 local function start_name()
@@ -262,6 +272,7 @@ local function forget_sent()
 	sent = { [MONSTER] = {}, [SCRIPT] = {}, [LEVEL] = {} }
 	numbers = {}
 	next_number = 1
+	steps = {}
 	graph = nil
 	last_sample = nil
 end
@@ -330,6 +341,25 @@ local function add_things(changes, kind, things)
 	end
 end
 
+-- When the monster last moved, or stopped. All monsters have a new step 10 times a second, also the ones that stand still, and
+-- saving all of them would make demos bigger for nothing.
+local function step_to_save(monster)
+	local step = smooth.step(monster.entity)
+	local known = steps[monster.index]
+	if not step or not known or not known.entity.valid then
+		steps[monster.index] = { entity = monster.entity, origin = monster.origin, step = step, saved = step, moves = false }
+		return step
+	end
+	if step ~= known.step then
+		local moved = monster.origin ~= known.origin
+		if moved or known.moves then
+			known.saved = step
+		end
+		known.origin, known.step, known.moves = monster.origin, step, moved
+	end
+	return known.saved
+end
+
 local function sample(player)
 	local changes = {}
 
@@ -341,6 +371,7 @@ local function sample(player)
 	end
 	local monsters = scene.monsters(EVERYTHING)
 	for _, monster in monsters do
+		monster.step = step_to_save(monster)
 		local record = records[monster.index]
 		if record then
 			monster.label = if record.shown then track.label(record) else nil
