@@ -131,19 +131,13 @@ local function monster_in_middle(hud)
 	return best
 end
 
-bxt.on("hud", function(hud)
+-- What belongs to places in the level. Cameras show other views of it, and then this is drawn once for each of them.
+local function draw_labels(hud)
 	if in_demo() then
-		if pick then
-			local found = pick
-			pick = nil
-			found(monster_in_middle(hud))
-		end
 		for _, monster in demo.tracked() do
 			draw_monster(hud, monster, demo.label(monster))
 		end
 	else
-		pick = nil
-		track.update()
 		for _, record in track.all() do
 			local monster = if record.entity then scene.monster(record.entity) else nil
 			if monster then
@@ -154,7 +148,29 @@ bxt.on("hud", function(hud)
 	if sounds:bool() then
 		draw_sounds(hud)
 	end
+end
+
+-- Only once in a frame, also with several views.
+bxt.on("hud", function(hud)
+	if in_demo() then
+		if pick then
+			local found = pick
+			pick = nil
+			found(monster_in_middle(hud))
+		end
+	else
+		pick = nil
+		track.update()
+	end
+	-- Before API 8 there's no event for them.
+	if bxt.api < 8 then
+		draw_labels(hud)
+	end
 end)
+
+if bxt.api >= 8 then
+	bxt.on("labels", draw_labels)
+end
 
 -- World.
 
