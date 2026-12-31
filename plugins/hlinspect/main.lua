@@ -27,6 +27,8 @@ local bbox = bxt.cvar("hli_bbox", "0")
 local sounds = bxt.cvar("hli_sounds", "0")
 local sound_links = bxt.cvar("hli_sound_links", "0")
 local bigmomma = bxt.cvar("hli_bigmomma", "0")
+-- 0 shows no dead monsters, 1 the ones that died while playing, 2 also the ones that the map places dead.
+local dead = bxt.cvar("hli_npc_dead", "1")
 
 local radius_all = false
 local radius_shown = {} -- Scripted sequences with their radius, by index.
@@ -151,6 +153,15 @@ local function monster_in_middle(hud)
 	return best
 end
 
+-- Whether hli_npc_dead leaves the monster out. This doesn't apply to monsters that are tracked on their own.
+local function hidden_as_dead(classname, is_dead)
+	local level = dead:number()
+	if string.find(classname, "^monster_.*_dead$") then
+		return level < 2
+	end
+	return is_dead and level < 1
+end
+
 -- The monsters that have the text, as a list of tables with index, label, origin, and either monster from a demo or entity.
 -- A monster that is tracked on its own is there also if a filter matches it.
 local function shown_monsters()
@@ -167,6 +178,7 @@ local function shown_monsters()
 	if in_demo() then
 		for _, monster in demo.monsters() do
 			if demo.is_tracked(monster) or (everything
+				and not hidden_as_dead(monster.classname, monster.dead)
 				and not filter.excludes(monster.classname, monster.targetname, demo.name(monster))) then
 				add(monster.index, demo.label(monster), monster.origin, monster, nil)
 			end
@@ -188,6 +200,7 @@ local function shown_monsters()
 		for _, entity in bxt.entities("monster_*") do
 			local record = records[entity.index]
 			if not (record and record.shown)
+				and not hidden_as_dead(entity.classname, scene.is_dead(entity))
 				and not filter.excludes(entity.classname, entity.targetname, record and record.name) then
 				add(entity.index, track.entity_label(entity), entity.origin, nil, entity)
 			end
@@ -298,18 +311,42 @@ local function draw_scripts(world)
 end
 
 local function draw_monsters(world)
+	local playing = in_demo()
+	-- By index, the remembered monsters of the game.
+	local records = {}
+	if not playing then
+		for _, record in track.all() do
+			if record.entity and record.entity.valid then
+				records[record.entity.index] = record
+			end
+		end
+	end
 	local want = { route = routes:bool(), script = cine:bool() and cine_possess:bool(), sound = sound_links:bool() }
 	local route_lines, script_lines, sound_lines = {}, {}, {}
 
-	for _, monster in if in_demo() then demo.monsters() else scene.monsters(want) do
+	for _, monster in if playing then demo.monsters() else scene.monsters(want) do
 		local origin = monster.origin
+		local tracked, name
+		if playing then
+			tracked, name = demo.is_tracked(monster), demo.name(monster)
+		else
+			local record = records[monster.index]
+			if record then
+				tracked, name = record.shown, record.name
+			end
+		end
+		if not tracked and hidden_as_dead(monster.classname, monster.dead) then
+			continue
+		end
+		-- The filters are only for the routes and the sound lines.
+		local lines = tracked or not filter.excludes(monster.classname, monster.targetname, name)
 		if bbox:bool() then
 			-- These are more accurate than absmin and absmax, for example for alien grunts.
 			world:color(0, 255, 0)
 			world:line_width(1)
 			world:wirebox(origin + monster.mins, origin + monster.maxs)
 		end
-		if want.route and monster.route then
+		if want.route and lines and monster.route then
 			local route = monster.route
 			for i = 2, #route do
 				table.insert(route_lines, route[i - 1])
@@ -320,7 +357,7 @@ local function draw_monsters(world)
 			table.insert(script_lines, monster.script)
 			table.insert(script_lines, origin)
 		end
-		if want.sound and monster.sound then
+		if want.sound and lines and monster.sound then
 			table.insert(sound_lines, origin)
 			table.insert(sound_lines, monster.sound)
 		end
@@ -585,13 +622,13 @@ bxt.command("hli_npc_track_exclude", function(...)
 			count += 1
 		end
 	end
-	bxt.print(`hli_npc_track_all leaves out "{name}". Monsters like that here now: {count}`)
+	bxt.print(`hli_npc_track_all, routes and sound lines leave out "{name}". Monsters like that here now: {count}`)
 end)
 
 bxt.command("hli_npc_track_exclude_del", function(...)
 	local name = table.concat({ ... }, " ")
 	if filter.remove(name) then
-		bxt.print(`hli_npc_track_all doesn't leave out "{name}" anymore.`)
+		bxt.print(`"{name}" isn't left out anymore.`)
 	else
 		bxt.print(`"{name}" isn't in the list. hli_npc_track_exclude_list shows it.`)
 	end
@@ -613,7 +650,7 @@ end)
 
 bxt.command("hli_npc_track_exclude_defaults", function()
 	filter.add_defaults()
-	bxt.print("hli_npc_track_all leaves out: " .. table.concat(filter.names(), ", "))
+	bxt.print("Left out: " .. table.concat(filter.names(), ", "))
 end)
 
 -- Of all scripted sequences, or only of the ones in shown.

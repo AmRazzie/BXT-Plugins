@@ -1,6 +1,6 @@
 -- What the plugin shows, as plain tables. They come from the running game here, and from a demo in demo.lua.
 --
--- Monster: id, index, classname, targetname, origin, angles, mins, maxs, and if the plugin knows this version of the game,
+-- Monster: id, index, classname, targetname, origin, angles, mins, maxs, dead, and if the plugin knows this version of the game,
 -- also state, schedule, task, task_data, route, script (origin of its scripted sequence), interruptible, pvs and sound (origin
 -- of the sound that it hears).
 -- Script: id, index, targetname, origin, interruptible, radius.
@@ -11,6 +11,10 @@ local STATE_NONE, STATE_COMBAT, STATE_PRONE, STATE_DEAD = 0, 2, 5, 8
 
 local scene = {}
 
+function scene.is_dead(entity)
+	return (entity.deadflag or 0) ~= 0
+end
+
 -- The want table has what's needed, because reading everything takes longer: mind, route, script and sound.
 local function monster_from(entity, want, sound_position)
 	local origin = entity.origin
@@ -20,7 +24,7 @@ local function monster_from(entity, want, sound_position)
 	local result = {
 		id = entity.index, index = entity.index, entity = entity,
 		classname = entity.classname or "", targetname = entity.targetname,
-		origin = origin, mins = entity.mins, maxs = entity.maxs,
+		origin = origin, mins = entity.mins, maxs = entity.maxs, dead = scene.is_dead(entity),
 	}
 	local monster = if want.mind or want.route or want.script or want.sound then game.monster(entity) else nil
 	if not monster then

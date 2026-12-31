@@ -16,6 +16,7 @@ The text of a monster starts at its feet, or higher up if the view doesn't show 
 | `hli_bbox 1` | Boxes of the monsters. |
 | `hli_bigmomma 1` | Nodes for Gonarch. |
 | `hli_npc_track_all 1` | The name, state, schedule, task, position and more next to every monster, also the ones that appear later. See [Tracking all monsters](#tracking-all-monsters). |
+| `hli_npc_dead 1` | Which dead monsters are shown. `0` shows none, `1` (at first) the ones that died while playing, and `2` also the ones that the map places dead, such as `monster_scientist_dead`. Monsters that you track on their own are always shown. |
 | `hli_hide 1` | Hides everything from this plugin. `hli_hide 0` brings back what you had on. Tracking and saving data in demos go on while it's hidden. |
 | `hli_demo 0` | Doesn't save the data in demos. It's on at first. |
 
@@ -39,7 +40,7 @@ Tracked monsters are remembered when you change the level or load a save, until 
 
 ## Tracking all monsters
 
-`hli_npc_track_all 1` shows the text for all monsters, with their numbers in front. Filters leave some of them out, by their type, their name from the map or your own name. `*` is any text, and upper and lower case are the same:
+`hli_npc_track_all 1` shows the text for all monsters, with their numbers in front. Filters leave some of them out, and also out of the lines of `hli_routes` and `hli_sound_links`, by their type, their name from the map or your own name. `*` is any text, and upper and lower case are the same:
 
 ```
 hli_npc_track_exclude monster_human_*
@@ -47,7 +48,7 @@ hli_npc_track_exclude monster_zombie
 ```
 
 - Cockroaches, barnacles, satchels and turrets (`monster_turret`, `monster_miniturret` and `monster_sentry`) are left out at first. To see one of these types, remove its filter, such as `hli_npc_track_exclude_del monster_barnacle`. If you already had your own filters before version 1.5, add these with `hli_npc_track_exclude_defaults`.
-- Monsters that you track with `hli_npc_track_add` or `hli_npc_track_name` are shown even if a filter matches them.
+- Monsters that you track with `hli_npc_track_add` or `hli_npc_track_name` are shown with their routes and sound lines even if a filter matches them.
 - The filters are remembered after restarting the game, in the variable `hli_npc_track_excluded`.
 
 `hli_npc_rename 12 Bob` names the monster with the number 12. Instead of the number, you can use the text that is shown for it, your own name, its name from the map or its type, if only one monster has it. Put it in quotes if it has spaces: `hli_npc_rename "Big Bob" Tim`. The numbers can change when a level or save is loaded, but the names stay with the monsters. Naming a monster this way doesn't track it, so it's shown only with `hli_npc_track_all 1`.

@@ -157,6 +157,14 @@ local PARTS = {
 				m.step = if data ~= "" then string.unpack("<d", data) else nil
 			end,
 		},
+		{ -- Whether it's dead. Demos from before version 1.7 don't have it.
+			pack = function(m)
+				return if m.dead then "1" else ""
+			end,
+			unpack = function(m, data)
+				m.deadflag = data ~= ""
+			end,
+		},
 	},
 	[SCRIPT] = {
 		{
@@ -551,6 +559,8 @@ end
 function demo.monsters()
 	local list = by_number(MONSTER)
 	for _, monster in list do
+		-- Older demos only have what it's thinking, where 8 is dead.
+		monster.dead = monster.deadflag or monster.state == 8
 		monster.route = if monster.waypoints then { monster.origin, table.unpack(monster.waypoints) } else nil
 	end
 	return list
