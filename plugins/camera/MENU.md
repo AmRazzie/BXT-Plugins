@@ -97,6 +97,7 @@ The keys are written on the buttons. To change them, go to **Keybinds** in the o
 The game goes on while the menu is open, and you can move and shoot like always. To use the menu, hold Alt. You can choose another key for **Keybind to use the mouse** in the options, under **Keybinds** and **Every tab**. If you [remove the key](#keys), the open menu always has your mouse and all keys.
 
 - Until you hold that key, the game has your mouse and your keys, and your binds work as always. The keys on the buttons are darker then.
+- **While a demo plays, the keys on the buttons work without holding it**, because your keys for moving and shooting do nothing there. For example, Space pauses the demo. While you fly a camera, the keys for moving fly it. You still hold it for the pointer, the arrows, Enter and the mouse wheel.
 - While you hold it, the mouse moves the pointer, and the keys on the buttons, the arrows, Enter, Esc and the mouse wheel are for the menu.
 - **To keep the pointer without holding the key**, right click a free place while you hold it. It stays until you press the key again or Esc.
 - Your keys for moving, jumping, ducking and walking slowly always move you. If a button has such a key, for example S for saving, it isn't shown. Click the button, or choose another key for it.
@@ -108,7 +109,7 @@ The game goes on while the menu is open, and you can move and shoot like always.
 
 With **These keys work** in the options, or `bxt_camera_game_keys 1`, the keys of the menu also work while it's closed. For example, F starts the freecam and T turns the camera with your mouse. A text at the top of the screen tells what a key did.
 
-- With a [**Keybind to use the mouse**](#playing-while-the-menu-is-open), which is Alt at first, they only work while you hold it, and only your keys for moving stay as they are.
+- With a [**Keybind to use the mouse**](#playing-while-the-menu-is-open), which is Alt at first, they only work while you hold it, and only your keys for moving stay as they are. In demos you don't have to hold it.
 - Your binds aren't changed. While this is on, a key of the menu does what the button does, and your bind for that key works again when you turn it off.
 - Keys for moving, shooting and other commands that start with `+` stay as they are. If a button has such a key, for example S for saving, choose another key for it.
 - The keys for the points of a [path](CAMERAS.md#moving-along-a-path) work too, unless a button on the tab **Cameras** has the same key.
@@ -125,7 +126,7 @@ With **These keys work** in the options, or `bxt_camera_game_keys 1`, the keys o
 | **Buttons** | The buttons of the tab for cameras or paths, with small tabs to change between them. |
 | **Demo menu** | A small menu with the list of demos, the timeline and the buttons for playing. This pin is on the tab **Demos**. |
 
-- To click them in the game, hold Alt, or the key that you chose for [**Keybind to use the mouse**](#playing-while-the-menu-is-open). While you hold it, your mouse moves the pointer and doesn't turn you, and the keys on the buttons work.
+- To click them in the game, hold Alt, or the key that you chose for [**Keybind to use the mouse**](#playing-while-the-menu-is-open). While you hold it, your mouse moves the pointer and doesn't turn you, and the keys on the buttons work. While a demo plays, the keys also work without holding it.
 - Without such a key, the keys on the buttons always work in the game, also if **These keys work** is only on for the menu. Keys for moving, shooting and other commands that start with `+` stay as they are then, so buttons with such a key don't show it.
 - They only have the buttons that can do something now. For example, there's no **Next camera** with only one camera.
 - Drag them by a free place to move them, and by an edge to change their size.

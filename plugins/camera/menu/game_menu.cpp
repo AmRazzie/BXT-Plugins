@@ -181,8 +181,10 @@ namespace camera
 			void ClickScreen(float x, float y) override
 			{
 				const auto camera = GridCameraAt(x, y);
-				if (!camera)
+				if (!camera) {
+					click::Press(x, y);
 					return;
+				}
 				usage::Other("Selecting a camera in the grid");
 				SelectCamera(static_cast<int>(camera - &cameras[Map()].At(0)));
 			}
@@ -543,6 +545,11 @@ namespace camera
 			bool KeysInGame() override
 			{
 				return camera::Enabled(cvars.game_keys);
+			}
+
+			bool KeysNeedPointer() override
+			{
+				return !game->PlayingDemo();
 			}
 
 			void SetKeysInGame(bool on) override
@@ -1004,7 +1011,9 @@ namespace camera
 		{
 			++menu_uses;
 			const usage::Doing by("the menu with " + (key == K_MOUSE1 ? "a left click" : key == K_MOUSE1 + 1 ? "a right click" : "the key " + KeyName(key)));
-			if (closes && !menu.Typing())
+			if (click::Holds() && (key == K_MWHEELUP || key == K_MWHEELDOWN))
+				click::Wheel(key == K_MWHEELUP ? 1 : -1);
+			else if (closes && !menu.Typing())
 				menu.Close();
 			else
 				menu.KeyDown(key, shift);
@@ -1012,6 +1021,8 @@ namespace camera
 
 		void Release(int key)
 		{
+			if (key == K_MOUSE1)
+				click::Release();
 			const usage::Doing by("the menu, when a key or button was let go");
 			menu.KeyUp(key);
 			pressed.erase(key);
@@ -1181,6 +1192,10 @@ namespace camera
 				return false;
 			if (pick::Active() && PressPick(key))
 				return true;
+			if (click::Holds() && (key == K_MWHEELUP || key == K_MWHEELDOWN)) {
+				click::Wheel(key == K_MWHEELUP ? 1 : -1);
+				return true;
+			}
 			const bool open = MenuOpen(), detached = menu.Detached() && !PluginHidden(), all = Enabled(cvars.game_keys);
 			const bool shares = menu.HasPointerKey();
 			if ((open || detached || all || (view->HasGrid() && !PluginHidden())) && PressPointer(key))
@@ -1214,7 +1229,9 @@ namespace camera
 					return true;
 				}
 			const std::string bound = binding ? binding : "";
-			if ((!open && !all && !detached) || (shares && !pointer_key) || (shares ? IsForWalking(bound) : IsForPlayer(bound))
+			// The keys work without the pointer in a demo, but not the ones that are for what it points at.
+			const bool needs_pointer = shares && !pointer_key && (!game->PlayingDemo() || IsFixed(key));
+			if ((!open && !all && !detached) || needs_pointer || (shares && pointer_key ? IsForWalking(bound) : IsForPlayer(bound))
 				|| std::find(std::begin(OPEN_COMMANDS), std::end(OPEN_COMMANDS), bound) != std::end(OPEN_COMMANDS))
 				return false;
 			if (open) {
@@ -1392,6 +1409,7 @@ namespace camera
 			menu.DrawPointer(canvas);
 			return;
 		}
+		click::Draw(canvas);
 		if (menu.IsOpen())
 			menu.Draw(canvas, picture.width > 0 ? &picture : nullptr);
 		else if (!NoHud())
@@ -1511,9 +1529,9 @@ namespace camera
 		if (menu.AsksForFfmpeg() && (HasFfmpeg() || !Enabled(cvars.record_ffmpeg)))
 			menu.ForgetFfmpeg();
 		UpdatePicking();
-		const auto followed = UpdateAiming();
-		if (!followed.empty())
-			menu.IsOpen() ? menu.Tell(followed) : Tell(followed);
+		for (const auto& text : { click::Update(), UpdateAiming() })
+			if (!text.empty())
+				menu.IsOpen() ? menu.Tell(text) : Tell(text);
 		// Nothing is left to click, or the player chose another key for it.
 		const bool shown = menu.IsOpen() || ((menu.Detached() || view->HasGrid()) && !NoHud());
 		if (control::Held() && !MenuHasMouse())

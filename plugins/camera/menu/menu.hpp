@@ -211,6 +211,8 @@ namespace camera
 		virtual void SetKeys(const std::string& keys) = 0;
 		// Whether they also work while the menu is closed.
 		virtual bool KeysInGame() = 0;
+		// Whether the player has to hold the key for the pointer, if there's one, to use the other keys. Not in demos.
+		virtual bool KeysNeedPointer() { return true; }
 		virtual void SetKeysInGame(bool on) = 0;
 		// The key that opens the menu with this tab, or an empty text. It can be LAST_TAB.
 		virtual std::string OpenKey(MenuTab tab) = 0;
@@ -541,6 +543,7 @@ namespace camera
 		int PointerKey() const { return Key(MenuTab::CAMERAS, MenuAction::POINTER); }
 		// Whether the mouse and the keys are for the menu or the detached buttons now.
 		bool Active() const { return pointing || (open && !PointerKey()); }
+		bool KeysWork() const { return Active() || !actions.KeysNeedPointer(); }
 		MenuAction FindAction(int key) const;
 		void ChangeKey(int key);
 		void RemoveKey();

@@ -365,6 +365,13 @@ A camera can move smoothly through points that you choose, like on rails. Every 
 
 To change a point, click it on the tab **Path**. The demo goes to its time and the camera to its place. Fly the camera somewhere else and press **Move point**. After you fly the camera or put it somewhere else, it stays there until the demo goes on.
 
+**To move a point with the mouse, drag it in the level.** That needs the [pointer](MENU.md#playing-while-the-menu-is-open): hold Alt while a menu is pinned or open. The point under the pointer gets an orange frame with its number.
+
+- It stays as far away from you as it is. While you hold it, the mouse wheel moves it farther away or closer.
+- Its angles, zoom and time stay the same. **Undo** takes the move back.
+- A click without moving the mouse only makes it the current point, which is the green one that **Move point** and **Remove point** are for.
+- This works in your view, with the freecam, and in the camera's view if that shows the campath. It doesn't work in the grid, which has no lines, or if the camera is locked.
+
 **In the game**, the camera needs the seconds between the points instead. Fly to a place, add a point, fly to the next one, and so on. **New point after** is for the points that you add next, and **Seconds to point** changes the last one that you added or clicked. **Play path** starts it.
 
 - It turns the shorter way around, and it starts and stops softly at the ends of the path.
@@ -482,6 +489,8 @@ Your cameras are drawn in the level with a cone that shows what they see. The se
 | **Show cameras in the map** | Shows none, only the selected one, or all of them. |
 | **Cones end** | **At the walls** draws the whole area that a camera sees, with a line around it on the walls and the floor. Doors and other moving things don't stop the lines. |
 | **Line from the middle** | A line to the point that the camera looks at, with a small cross at its end. |
+
+**To select a camera, click it or its cone in the level** with the [pointer](MENU.md#playing-while-the-menu-is-open), which needs a pinned or open menu. The one under the pointer gets an orange frame with its name.
 
 A camera on a path is drawn where it is now. One that moves behind something is only there while it's selected. Videos never have the cones and lines, and while you record the main view, they aren't on your screen either.
 

@@ -195,7 +195,7 @@ namespace camera
 			return;
 		watched_at = now;
 		// Flying a camera is one change, and so is what the player drags or types.
-		if ((control::enabled && !freecam::camera) || MenuBusy())
+		if ((control::enabled && !freecam::camera) || MenuBusy() || click::Holds())
 			return;
 		auto& history = Current();
 		const auto cameras = UsedCameras();

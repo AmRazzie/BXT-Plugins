@@ -17,6 +17,25 @@ namespace camera
 			bool tried_messages = false;
 			bool started = false; // Whether the sounds go into the demo.
 
+			// Bunnymod XT adds a number to the name. A demo that's already there would be lost.
+			bool Exists(const std::filesystem::path& folder, const std::string& name)
+			{
+				std::error_code error;
+				if (std::filesystem::exists(folder / (name + ".dem"), error))
+					return true;
+				for (std::filesystem::directory_iterator file(folder, error), end; !error && file != end; file.increment(error)) {
+					const auto other = file->path().filename().u8string();
+					const std::string text(other.begin(), other.end());
+					const auto same = name.size() + 1;
+					if (text.size() < same + 5 || text.compare(0, same, name + "_") != 0 || text.compare(text.size() - 4, 4, ".dem") != 0)
+						continue;
+					const auto number = text.substr(same, text.size() - same - 4);
+					if (number.find_first_not_of("0123456789") == std::string::npos)
+						return true;
+				}
+				return false;
+			}
+
 			// The game only puts the sounds near the player there, so these are extra data for the client library, which ignores what
 			// it doesn't know. That way they also play without this plugin.
 			void WriteData(std::vector<unsigned char> data)
@@ -105,6 +124,7 @@ namespace camera
 		void BXT_CALL RecordCommand(bxt_plugin*, int argc, const char* const* argv, void*)
 		{
 			if (Recording()) {
+				// Bunnymod XT also doesn't go on with a new demo after this.
 				api->run(plugin, "stop");
 				Print("The demo is recorded.");
 				return;
@@ -131,13 +151,14 @@ namespace camera
 				Print("This folder couldn't be made: " + demos.u8string());
 				return;
 			}
-			if (std::filesystem::exists(demos / (name + ".dem"), error)) {
+			if (Exists(demos, name)) {
 				Print("There's already a demo with this name.");
 				return;
 			}
 			const auto path = std::string(FOLDER) + "/" + name;
-			api->run(plugin, ("record \"" + path + "\"").c_str());
-			Print("Recording the demo " + path + ". Run bxt_camera_demo_record again to stop.");
+			// It records to run_1, and goes on in run_2 after loading a save, because the game ends a demo then.
+			api->run(plugin, ("bxt_autorecord \"" + path + "\"").c_str());
+			Print("Recording the demo " + path + "_1. Run bxt_camera_demo_record again to stop.");
 		}
 	}
 }

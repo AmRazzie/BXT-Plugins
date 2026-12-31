@@ -363,7 +363,7 @@ namespace camera
 			const Area picture{ view_place.x, view_place.y, view_place.width, view_place.height };
 			if (pick::Active())
 				info.push_back(std::string("Now ") + pick::HINT);
-			else
+			else if (!click::Holds())
 				DrawGridPointed();
 			DrawMenu(screen, picture);
 			// Below the names in the grid.
@@ -372,7 +372,7 @@ namespace camera
 
 		void BXT_CALL World(bxt_plugin*, const char*, void*)
 		{
-			if (view->DrawingPlayer() && pick::Active())
+			if (view->DrawingPlayer() && MenuHasMouse())
 				KeepPlayerView();
 			// These are never in a video, so they aren't on the screen while it gets recorded.
 			if (view->DrawingPlayer() && !recording->HasMain())

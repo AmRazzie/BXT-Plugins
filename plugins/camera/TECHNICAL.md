@@ -53,6 +53,7 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`path.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/path.cpp), [`paths.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/paths.cpp) | The way through the points of a path, and moving the cameras along it. |
 | [`crosshair.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/crosshair.cpp) | Where the player aims in the camera's view. |
 | [`pick.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/pick.cpp) | Choosing what a camera follows with the pointer. |
+| [`click.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/click.cpp) | Clicking cameras in the level, and dragging the points of a campath. |
 | [`control.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/control.cpp) | Flying a camera with the player's keys and mouse, and turning it in the menu. |
 | [`freecam.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/freecam.cpp) | The temporary camera. |
 | [`cones.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/cones.cpp) | The lines for the cameras in the level. |
@@ -233,6 +234,7 @@ The camera's position is calculated right before its view is drawn, in the secon
 - **Losing the target:** With `bxt_camera_follow_stop`, the same check runs after every movement of the camera, and the time in the game counts while the target isn't visible. After `bxt_camera_follow_stop_time`, the camera waits as described above, where it is or at the place where it started.
 - **Finding the target:** `aim` checks the entities that the game gave to the engine in the last frame. It takes the one closest to the middle of the view, if there's no wall in between. Parts of the level, such as doors, are only used if there's nothing else, because they can be very big.
 - **Picking with the pointer:** `ViewAt` gives the view below the pointer, with the engine's matrix from when it was drawn. `pick.cpp` puts the box of every entity from the last frame on the screen with that, and leaves out sprites and what's behind a wall. Those below the pointer come first, the nearest one before the others, then those near it, then parts of the level below it, and then the rest.
+- **Clicking in the level:** `click.cpp` uses the same view for the cameras and points that are drawn. Points come first, because they are small. A point that is dragged stays as far in front of the view as it was. To find its new place, the plugin puts three places at that distance on the screen and calculates back from them, so it doesn't need to know how the engine made its matrix.
 - **The right entity:** The game uses the number of a removed entity again. So the plugin also remembers the model of the target, and stops if it's another one.
 - **Projectiles:** In every frame, `projectiles::Update` looks for their models among the entities that the game gave to the engine. Hand grenades and satchel charges have the same model as the ones for picking up, but only the thrown ones have `MOVETYPE_BOUNCE`. Its `owner` tells if it's the player's. If no projectile ever had the player as its owner, one that starts within 300 units of them counts too. Some models turn around while they fly, so the direction comes from the way that the projectile moved. One that comes into view again while it lies still isn't new, because it has to move first.
 - **Far targets:** `AddToFullPack` gets a PVS with every leaf for the target, so the server always sends it.
@@ -323,6 +325,10 @@ The game only knows the time in the level, which starts at another number in eac
 - With every message is also the time in the level, from the parameters of `V_CalcRefdef`. The plugin keeps both times for every tenth of a second.
 
 With that, it can change one time into the other. To go somewhere, it finds the level and the time in it, and then does the same as for forward and back. The same times tell when the demo is about to end, so that it can pause there while the menu is open or the small demo menu is pinned. The game doesn't have to know anything about this, and the file isn't changed.
+
+### Going on after loading
+
+The engine ends a demo when a save is loaded. `recorder.cpp` starts demos with `bxt_autorecord`, and Bunnymod XT then records the next one as soon as the player is in the level again. The engine's `stop` also ends that.
 
 ### Recording the whole level
 
