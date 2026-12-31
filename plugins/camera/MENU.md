@@ -54,6 +54,7 @@ These buttons are on every tab:
 | --- | --- |
 | **Freecam** | Lets you [fly around](CAMERAS.md#freecam) with a temporary camera. |
 | **Switch view** | Shows the camera on the whole screen, and your own view again after that. |
+| **Camera grid** | Splits your screen between [several cameras](CAMERAS.md#several-cameras-at-once), and shows the game again after that. Click a view to select its camera. |
 | **Previous camera** and **Next camera** | Selects another camera of the map. |
 | **Record video** | [Records](CAMERAS.md#recording-videos) to a video. |
 | **Hide picture** | Hides the camera's picture. |

@@ -14,14 +14,8 @@ namespace camera
 		constexpr float FARTHEST = 8192; // How far bullets go.
 
 		float projection[16] = {};
-		// The same of the view that is in the video, and where it was looked from.
-		struct LabelView
-		{
-			CameraView view;
-			float matrix[16] = {};
-			bool from_engine = false; // Whether the engine's numbers are right for it.
-		};
-		LabelView video_view;
+		LabelView video_view; // The view that is in the video, and where it was looked from.
+		LabelView player_drawn;
 		bool video_known = false;
 		std::vector<LabelView> label_views; // Of this frame.
 		const LabelView* labelled = nullptr; // Gets labels now.
@@ -168,6 +162,47 @@ namespace camera
 			}
 		label_views.emplace_back();
 		Keep(label_views.back(), of);
+	}
+
+	void KeepPlayerView()
+	{
+		bxt_screen screen;
+		api->screen(plugin, &screen);
+		CameraView of;
+		of.width = screen.width;
+		of.height = screen.height;
+		of.origin = player_view.origin;
+		of.angles = player_view.angles;
+		if (const auto fov = static_cast<const float*>(api->get_interface(plugin, "engine:scr_fov_value")))
+			of.fov = *fov;
+		Keep(player_drawn, of);
+	}
+
+	const LabelView* ViewAt(float x, float y)
+	{
+		const LabelView* smallest = nullptr;
+		for (const auto& kept : label_views) {
+			const auto& of = kept.view;
+			if (x >= of.x && y >= of.y && x < of.x + of.width && y < of.y + of.height && (!smallest || of.width < smallest->view.width))
+				smallest = &kept;
+		}
+		if (smallest)
+			return smallest;
+		// Something else covers the player's view then.
+		return view->HasGrid() || whole_screen || freecam::camera || player_drawn.view.width == 0 ? nullptr : &player_drawn;
+	}
+
+	bool PlaceInView(const LabelView& from, const Vec3& point, float& x, float& y)
+	{
+		bxt_screen screen;
+		api->screen(plugin, &screen);
+		float right, up;
+		if (!InView(from, point, screen, right, up))
+			return false;
+		const auto& of = from.view;
+		x = of.x + (1 + right) / 2 * of.width;
+		y = of.y + (1 - up) / 2 * of.height;
+		return true;
 	}
 
 	void DrawViewLabels()

@@ -5,6 +5,8 @@
 #include <cmath>
 
 #include "demo.hpp"
+#include "game_menu.hpp"
+#include "menu.hpp"
 #include "times.hpp"
 
 namespace camera
@@ -276,8 +278,9 @@ namespace camera
 		struct CellName
 		{
 			std::string name;
-			int x, y, width;
+			Area area;
 			bool selected;
+			int id;
 		};
 		std::vector<CellName> cell_names;
 
@@ -319,7 +322,41 @@ namespace camera
 		// In the middle, because cl_showfps is in a corner of the first one.
 		if (view->HasGrid())
 			for (const auto& cell : cell_names)
-				api->draw_text(plugin, cell.x + std::max((cell.width - TextWidth(cell.name)) / 2, 5), cell.y + 5, cell.name.c_str(), cell.selected ? SELECTED : nullptr);
+				api->draw_text(plugin, cell.area.x + std::max((cell.area.width - TextWidth(cell.name)) / 2, 5), cell.area.y + 5, cell.name.c_str(), cell.selected ? SELECTED : nullptr);
+	}
+
+	PlacedCamera* GridCameraAt(float x, float y)
+	{
+		if (!view->HasGrid())
+			return nullptr;
+		const auto cell = std::find_if(cell_names.begin(), cell_names.end(), [&](const CellName& cell) { return cell.area.Has(x, y); });
+		if (cell == cell_names.end())
+			return nullptr;
+		// It may have been removed since then.
+		auto& list = cameras[Map()];
+		for (size_t i = 0; i < list.All().size(); ++i)
+			if (list.At(i).id == cell->id)
+				return &list.At(i);
+		return nullptr;
+	}
+
+	void DrawGridPointed()
+	{
+		constexpr int WIDTH = 2;
+		constexpr Color COLOR{ 1, 0.7f, 0.1f };
+		float x, y;
+		const auto camera = PointsBesideMenus(x, y) ? GridCameraAt(x, y) : nullptr;
+		if (!camera)
+			return;
+		for (const auto& cell : cell_names) {
+			if (cell.id != camera->id)
+				continue;
+			const auto& area = cell.area;
+			FillRectangle({ area.x, area.y, area.width, WIDTH }, COLOR);
+			FillRectangle({ area.x, area.y + area.height - WIDTH, area.width, WIDTH }, COLOR);
+			FillRectangle({ area.x, area.y + WIDTH, WIDTH, area.height - 2 * WIDTH }, COLOR);
+			FillRectangle({ area.x + area.width - WIDTH, area.y + WIDTH, WIDTH, area.height - 2 * WIDTH }, COLOR);
+		}
 	}
 
 	CameraView DrawView(const bxt_screen& screen, std::vector<std::string>& info)
@@ -346,8 +383,7 @@ namespace camera
 		// MoveCamera() changes these before they are drawn, but the server already needs to know what's near the camera.
 		if (!shown)
 			shown = Glide::View{ placed->place, placed->Fov() };
-		if (placed->follow.mode != Follow::Mode::OFF)
-			settings.target = placed->follow.entity;
+		settings.target = placed->Entity();
 		settings.origin = shown->place.origin;
 		settings.angles = shown->place.angles;
 
@@ -391,10 +427,10 @@ namespace camera
 			cell.origin = from.place.origin;
 			cell.angles = from.place.angles;
 			cell.fov = from.fov;
-			cell.target = camera.follow.mode != Follow::Mode::OFF ? camera.follow.entity : 0;
+			cell.target = camera.Entity();
 			PlaceCell(cell, screen, i, in_grid.size());
 			cells.push_back(cell);
-			cell_names.push_back({ camera.name, cell.x, cell.y, cell.width, &camera == Selected() });
+			cell_names.push_back({ camera.name, { cell.x, cell.y, cell.width, cell.height }, &camera == Selected(), camera.id });
 		}
 		view->SetGrid(cells);
 		const bool in_corner = settings.corner;

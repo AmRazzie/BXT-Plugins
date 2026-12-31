@@ -826,6 +826,13 @@ namespace camera
 		return piece && piece->what == Piece::DEMOS;
 	}
 
+	bool Menu::PointsBeside(float& x, float& y) const
+	{
+		x = mouse_x;
+		y = mouse_y;
+		return Active() && mouse_x >= 0 && !Busy() && !seeking && !guide.held && !guide_area.Has(x, y) && !PointedPiece() && !(open && panel.Has(x, y));
+	}
+
 	void Menu::Point(bool on)
 	{
 		if (!on) {
@@ -836,6 +843,11 @@ namespace camera
 			const auto area = Buttons();
 			mouse_x = area.x + area.width / 2.0f;
 			mouse_y = area.y + area.height / 2.0f;
+			// Nothing is pinned, so it's for the grid.
+			if (pieces.empty()) {
+				mouse_x = screen_width / 2.0f;
+				mouse_y = screen_height / 2.0f;
+			}
 		}
 		// The player may have new demos.
 		if (on && !pointing && !open && demos_detached) {
@@ -843,6 +855,15 @@ namespace camera
 			RefreshDemos(true);
 		}
 		pointing = on;
+	}
+
+	void Menu::PointAtScreen(int width, int height)
+	{
+		screen_width = width;
+		screen_height = height;
+		mouse_x = width / 2.0f;
+		mouse_y = height / 2.0f;
+		pointing = true;
 	}
 
 	void Menu::ReadKeys()
@@ -1189,7 +1210,7 @@ namespace camera
 		case MenuAction::DELETE_DEMO:
 			return SelectedDemo() && !SelectedDemo()->path.empty();
 		case MenuAction::REMOVE:
-			return page == MenuPage::KINDS || actions.Enabled(action);
+			return page == MenuPage::KINDS ? OwnPreset() : actions.Enabled(action);
 		case MenuAction::PLAY:
 			return (!ShowsDemos() && !demos_detached) || SelectedDemo();
 		case MenuAction::PLAY_FOLDER:
@@ -1578,8 +1599,16 @@ namespace camera
 
 	void Menu::Click()
 	{
+		float x, y;
+		const bool beside = PointsBeside(x, y);
 		if (ClickDetached())
 			return;
+		if (beside) {
+			actions.ClickScreen(x, y);
+			message.clear();
+			Refresh();
+			return;
+		}
 		if (done.Has(mouse_x, mouse_y)) {
 			ordering = false;
 			message.clear();
@@ -1709,12 +1738,16 @@ namespace camera
 				return;
 		}
 		if (!open) {
-			if (Active() && key == K_MOUSE1)
-				ClickDetached();
-			else if (key == K_MOUSE1 + 1)
+			float x, y;
+			const bool beside = PointsBeside(x, y);
+			if (Active() && key == K_MOUSE1) {
+				if (!ClickDetached() && beside)
+					actions.ClickScreen(x, y);
+			} else if (key == K_MOUSE1 + 1) {
 				RightClick();
-			else if (Active() && (key == K_MWHEELUP || key == K_MWHEELDOWN))
+			} else if (Active() && (key == K_MWHEELUP || key == K_MWHEELDOWN)) {
 				Wheel(key == K_MWHEELUP ? 1 : -1);
+			}
 			return;
 		}
 		points = key == K_MOUSE1 || key == K_MWHEELUP || key == K_MWHEELDOWN;
@@ -2570,14 +2603,19 @@ namespace camera
 		return some.empty() ? std::vector<MenuAction>{ first } : some;
 	}
 
+	bool Menu::Offers(MenuAction action) const
+	{
+		return action == MenuAction::TURN ? actions.Enabled(action) : action != MenuAction::REMOVE || page != MenuPage::KINDS || OwnPreset();
+	}
+
 	std::vector<MenuAction> Menu::ShownButtons() const
 	{
 		if (!tab_detached && (tab == MenuTab::OPTIONS || tab == MenuTab::DEMOS))
 			return {};
 		auto some = !tab_detached ? TabButtons(tab, page) : TabButtons(ButtonTab(), tab == ButtonTab() ? page : MenuPage::MAIN);
-		// Only some cameras have this, but the player can always change its place.
-		if (!ordering && !actions.Enabled(MenuAction::TURN))
-			some.erase(std::remove(some.begin(), some.end(), MenuAction::TURN), some.end());
+		// The player can always change the places of all of them.
+		if (!ordering)
+			some.erase(std::remove_if(some.begin(), some.end(), [&](MenuAction action) { return !Offers(action); }), some.end());
 		return tab_detached && !(tab == ButtonTab() && page == MenuPage::KINDS) ? Useful(some) : some;
 	}
 
@@ -3117,6 +3155,8 @@ namespace camera
 		if (!open) {
 			if (!Detached()) {
 				pieces.clear();
+				if (pointing)
+					DrawPointer(canvas);
 				return;
 			}
 			timeline = {};

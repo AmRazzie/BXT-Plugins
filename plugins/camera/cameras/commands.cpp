@@ -118,7 +118,7 @@ namespace camera
 		if (follow.mode == Follow::Mode::OFF)
 			return "";
 		return (follow.mode == Follow::Mode::LOOK ? "looks at " : "moves behind ")
-			+ (follow.entity ? "entity " + std::to_string(follow.entity) + " (" + follow.model + ")" : "the player");
+			+ (follow.what == Follow::What::PROJECTILES ? "your projectiles" : follow.entity ? "entity " + std::to_string(follow.entity) + " (" + follow.model + ")" : "the player");
 	}
 
 	SavedCamera ToSaved(const std::string& name, const PlacedCamera& camera, bool used)
@@ -158,8 +158,12 @@ namespace camera
 			if (setting.first.rfind(MOMENT, 0) == 0 && setting.second >= 0 && camera.moments.size() < auto_switch::MOST_MOMENTS)
 				camera.moments.push_back(setting.second);
 		std::sort(camera.moments.begin(), camera.moments.end());
-		if (from.follow)
-			camera.follow = *from.follow;
+		if (from.follow) {
+			camera.follow = from.follow->what == Follow::What::AIMED ? Follow{} : *from.follow;
+			if (camera.follow.entity)
+				camera.picked = camera.follow;
+		}
+		camera.shot = {};
 		camera.state = PlacedCamera::State::NEW;
 		camera.orbit = {};
 		const auto locked = from.settings.find("locked");
@@ -422,7 +426,7 @@ namespace camera
 			Print("The grid is on, but it needs two cameras of this map. Until then, you see the game.");
 			return;
 		}
-		Print(show ? "The screen shows up to four cameras of this map. Run bxt_camera_grid again for the game."
+		Print(show ? "The screen shows up to four cameras of this map. Click a view to select its camera, and run bxt_camera_grid again for the game."
 			: "The grid of cameras is off.");
 	}
 
@@ -581,7 +585,7 @@ namespace camera
 		if (!placed)
 			return;
 		const auto usage = [&] {
-			Print("Usage: bxt_camera_follow <player | aim | entity number> [look | behind], or bxt_camera_follow off");
+			Print("Usage: bxt_camera_follow <player | aim | pick | projectiles | entity number> [look | behind], or bxt_camera_follow off");
 			const auto text = FollowText(placed->follow);
 			Print(text.empty() ? "This camera doesn't follow anything." : "This camera " + text + ".");
 		};
@@ -594,7 +598,7 @@ namespace camera
 		char* end;
 		const long number = std::strtol(what.c_str(), &end, 10);
 		const bool is_number = !what.empty() && !*end && number > 0 && number < 4096;
-		if (argc < 1 || argc > 2 || (how != "look" && how != "behind") || (what != "player" && what != "aim" && !is_number)) {
+		if (argc < 1 || argc > 2 || (how != "look" && how != "behind") || (what != "player" && what != "aim" && what != "pick" && what != "projectiles" && !is_number)) {
 			usage();
 			return;
 		}
@@ -602,9 +606,16 @@ namespace camera
 		if (how == "behind" && IsLocked(placed))
 			return;
 
+		if (what == "pick") {
+			Print(pick::Start(*placed, how == "look" ? Follow::Mode::LOOK : Follow::Mode::BEHIND));
+			return;
+		}
+
 		Follow follow;
 		follow.mode = how == "look" ? Follow::Mode::LOOK : Follow::Mode::BEHIND;
-		if (what != "player") {
+		if (what == "projectiles") {
+			follow.what = Follow::What::PROJECTILES;
+		} else if (what != "player") {
 			follow.entity = is_number ? static_cast<int>(number) : FindAimed(Aim(*placed));
 			Target target;
 			if (follow.entity == 0) {
@@ -622,7 +633,7 @@ namespace camera
 		follower.Reset();
 		if (shown)
 			glide.Start(*shown, Number(cvars.select_time, 0, 60));
-		Print("The camera " + FollowText(follow) + ".");
+		Print("The camera " + FollowText(follow) + "." + (what == "projectiles" ? " It waits for your next one." : ""));
 	}
 
 	PlacedCamera FromFile(const SavedCamera& camera)

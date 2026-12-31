@@ -13,7 +13,9 @@ namespace camera
 {
 	namespace
 	{
-		// "off", or how and what: "look player", "behind 8 models/zombie.mdl".
+		const char AIMED[] = "aim", PROJECTILES[] = "projectiles";
+
+		// "off", or how and what: "look player", "behind 8 models/zombie.mdl", "behind projectiles".
 		void ParseFollow(std::istream& stream, SavedCamera& camera)
 		{
 			std::string how, what;
@@ -25,7 +27,9 @@ namespace camera
 				if (what != "player") {
 					follow.entity = std::atoi(what.c_str());
 					stream >> std::quoted(follow.model);
-					if (follow.entity <= 0)
+					if (what == PROJECTILES || what == AIMED)
+						follow.what = what == AIMED ? Follow::What::AIMED : Follow::What::PROJECTILES;
+					else if (follow.entity <= 0)
 						return;
 				}
 			} else if (how != "off") {
@@ -35,6 +39,7 @@ namespace camera
 				camera.follow = follow;
 		}
 
+		// Versions before 2.62 expect a model after every word that isn't "player", and then ignore what they don't know.
 		void WriteFollow(std::ostream& stream, const Follow& follow)
 		{
 			stream << " follow ";
@@ -43,7 +48,9 @@ namespace camera
 				return;
 			}
 			stream << (follow.mode == Follow::Mode::LOOK ? "look " : "behind ");
-			if (follow.entity)
+			if (follow.what != Follow::What::ONE)
+				stream << (follow.what == Follow::What::AIMED ? AIMED : PROJECTILES) << " \"\"";
+			else if (follow.entity)
 				stream << follow.entity << ' ' << std::quoted(follow.model);
 			else
 				stream << "player";

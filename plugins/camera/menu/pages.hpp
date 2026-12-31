@@ -32,6 +32,7 @@ namespace camera
 		std::string path = {}; // Of a demo, see Setting.
 		Show show = Show::SIMPLE;
 		bool info = false; // Only to read.
+		bool own = false; // See Setting.
 	};
 	// The same row with its explanation.
 	Row With(Row row, const std::string& help, Show show = Show::SIMPLE);
@@ -56,6 +57,10 @@ namespace camera
 		virtual std::string Run(MenuAction action) = 0;
 	};
 	MenuPart& CameraPart();
+	// The menu keeps this style for a camera that follows nothing yet.
+	void KeepFollowMode(const PlacedCamera& camera, Follow::Mode mode);
+	// "models/zombie.mdl" is "zombie".
+	std::string ModelText(const std::string& model);
 	// Every frame. A camera can wait until the player aims at what it should follow. Returns what to tell the player.
 	std::string UpdateAiming();
 	MenuPart& PathPart();

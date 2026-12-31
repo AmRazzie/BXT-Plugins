@@ -45,12 +45,14 @@ The plugin has two parts, the cameras and the demos, each in its own folder. The
 | [`follow.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/follow.cpp) | Turns and moves a camera with a target. |
 | [`view.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/view.cpp) | Draws the camera's view in the game. |
 | [`moving.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/moving.cpp) | Moves the cameras that follow something. |
+| [`projectiles.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/projectiles.cpp) | Finds what the player shoots and throws. |
 | [`setups.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/setups.cpp) | Loads the save for a map, a demo or a folder when it starts, and keeps changes in the automatic one. |
 | [`saves.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/saves.cpp) | The files with the saves, the copies of demos, and keeping the files by map in step. |
 | [`kinds.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/kinds.cpp) | The presets for new cameras, and `kinds.txt`. |
 | [`auto.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/auto.cpp) | Selects the next camera without the player. |
 | [`path.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/path.cpp), [`paths.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/paths.cpp) | The way through the points of a path, and moving the cameras along it. |
 | [`crosshair.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/crosshair.cpp) | Where the player aims in the camera's view. |
+| [`pick.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/pick.cpp) | Choosing what a camera follows with the pointer. |
 | [`control.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/control.cpp) | Flying a camera with the player's keys and mouse, and turning it in the menu. |
 | [`freecam.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/freecam.cpp) | The temporary camera. |
 | [`cones.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/cameras/cones.cpp) | The lines for the cameras in the level. |
@@ -230,7 +232,9 @@ The camera's position is calculated right before its view is drawn, in the secon
 - **Waiting:** With `bxt_camera_follow_wait`, the plugin checks in every frame if the target is inside the angles of the picture, and follows the same kind of line to find walls. The start is a short glide, because the target is still at the edge of the picture.
 - **Losing the target:** With `bxt_camera_follow_stop`, the same check runs after every movement of the camera, and the time in the game counts while the target isn't visible. After `bxt_camera_follow_stop_time`, the camera waits as described above, where it is or at the place where it started.
 - **Finding the target:** `aim` checks the entities that the game gave to the engine in the last frame. It takes the one closest to the middle of the view, if there's no wall in between. Parts of the level, such as doors, are only used if there's nothing else, because they can be very big.
+- **Picking with the pointer:** `ViewAt` gives the view below the pointer, with the engine's matrix from when it was drawn. `pick.cpp` puts the box of every entity from the last frame on the screen with that, and leaves out sprites and what's behind a wall. Those below the pointer come first, the nearest one before the others, then those near it, then parts of the level below it, and then the rest.
 - **The right entity:** The game uses the number of a removed entity again. So the plugin also remembers the model of the target, and stops if it's another one.
+- **Projectiles:** In every frame, `projectiles::Update` looks for their models among the entities that the game gave to the engine. Hand grenades and satchel charges have the same model as the ones for picking up, but only the thrown ones have `MOVETYPE_BOUNCE`. Its `owner` tells if it's the player's. If no projectile ever had the player as its owner, one that starts within 300 units of them counts too. Some models turn around while they fly, so the direction comes from the way that the projectile moved. One that comes into view again while it lies still isn't new, because it has to move first.
 - **Far targets:** `AddToFullPack` gets a PVS with every leaf for the target, so the server always sends it.
 
 ## Recording pictures
@@ -277,6 +281,8 @@ Both videos count their frames with the same clock, so they have the same length
 The views of the grid come after each other in the same way, with `nextView`, between the player's view and the one that restores it. A video of the camera is the first of them, over the whole window. Every camera of the grid has its own values for following and gliding, which are swapped in while it's moved.
 
 `GridCameras` gives no cameras if there's only one, because its view would cover the whole screen. The variable stays on, so the grid comes back with a second camera. `control::enabled` is only about the selected camera, so the code that moves the other ones must not look at it.
+
+A click that isn't on a menu goes to `MenuActions::ClickScreen`, and `GridCameraAt` finds the view at that place.
 
 ## Recording sound
 

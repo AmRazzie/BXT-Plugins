@@ -27,21 +27,47 @@ namespace camera
 		// This camera follows the next thing that the player aims at for a moment.
 		int waiting_camera = 0, aimed_entity = 0;
 		double aimed_at = 0;
+		// The player chose to follow an entity with this one, but not which.
+		int choosing_camera = 0;
 
 		std::string SetFollow(int target)
 		{
-			waiting_camera = 0;
+			waiting_camera = choosing_camera = 0;
 			const auto how = follow_mode == Follow::Mode::BEHIND ? "behind" : "look";
 			if (target == 0)
 				return RunCommand(FollowCommand, { "off" });
 			if (target == 1)
 				return RunCommand(FollowCommand, { "player", how });
+			if (target == 3)
+				return RunCommand(FollowCommand, { "projectiles", how });
 			const auto placed = Selected();
-			if (!placed || FindAimed(Aim(*placed)))
-				return RunCommand(FollowCommand, { "aim", how });
-			waiting_camera = placed->id;
-			aimed_entity = 0;
-			return "Aim at a monster or another moving thing now, and the camera follows it. You can close the menu for that.";
+			if (!placed)
+				return "";
+			if (!placed->picked.entity) {
+				placed->StopFollowing();
+				choosing_camera = placed->id;
+				return "It follows no entity yet. Choose one with \"Pick an entity\" or \"Aim at an entity\".";
+			}
+			// Also if it isn't there now. Then the camera waits for it.
+			auto again = placed->picked;
+			again.mode = follow_mode == Follow::Mode::BEHIND && !placed->locked ? Follow::Mode::BEHIND : Follow::Mode::LOOK;
+			again.found = false;
+			placed->SetFollow(again);
+			follower.Reset();
+			if (shown)
+				glide.Start(*shown, Number(cvars.select_time, 0, 60));
+			return "The camera " + FollowText(again) + ".";
+		}
+
+		std::string FollowAimed(int)
+		{
+			const auto placed = Selected();
+			if (!placed)
+				return "";
+			waiting_camera = 0;
+			if (FindAimed(Aim(*placed)))
+				return RunCommand(FollowCommand, { "aim", follow_mode == Follow::Mode::BEHIND ? "behind" : "look" });
+			return WaitForAim(*placed, follow_mode);
 		}
 
 		std::string SetFollowMode(int value)
@@ -58,13 +84,6 @@ namespace camera
 				follower.Reset();
 			}
 			return "";
-		}
-
-		// "models/zombie.mdl" is "zombie".
-		std::string ModelText(const std::string& model)
-		{
-			const auto start = model.rfind('/') + 1, end = model.rfind(".mdl");
-			return end == std::string::npos ? model : model.substr(start, end - start);
 		}
 
 		// In the same order as auto_switch::When.
@@ -120,17 +139,17 @@ namespace camera
 				follow_camera = placed->id;
 
 				std::vector<std::string> targets = { "Nothing", "You" };
-				Target target;
-				const bool waits = waiting_camera == placed->id;
-				const int entity = follow.entity ? follow.entity : FindAimed(Aim(*placed));
+				if (follows)
+					choosing_camera = 0;
+				const bool waits = waiting_camera == placed->id, chooses = choosing_camera == placed->id;
 				if (waits)
 					targets.push_back("Aim at an entity now");
-				else if (follow.entity)
-					targets.push_back("Entity " + std::to_string(entity) + ", " + ModelText(follow.model));
-				else if (entity && game->FindTarget(entity, target))
-					targets.push_back("Entity " + std::to_string(entity) + ", " + ModelText(target.model));
+				else if (placed->picked.entity)
+					targets.push_back("Entity " + std::to_string(placed->picked.entity) + ", " + ModelText(placed->picked.model));
 				else
-					targets.push_back("What you aim at");
+					targets.push_back("An entity, none picked yet");
+				targets.push_back("Your projectiles");
+				const bool projectiles = follow.what == Follow::What::PROJECTILES;
 				std::vector<Row> rows;
 				AddPart(rows, "View", {
 					With({ "Field of view", cvars.fov, MIN_FOV, MAX_FOV, 1 }, "How much the camera sees, in degrees. A smaller one zooms in."),
@@ -145,15 +164,19 @@ namespace camera
 						const bool used = only_behind ? behind : follows && (row.first != OUT_SECONDS || Number(cvars.follow_stop, FollowSettings::KEEP, FollowSettings::RETURN) != FollowSettings::KEEP);
 						const auto why = used ? "" : !follows ? " Now it does nothing, because the camera follows nothing."
 							: only_behind ? " Now it does nothing, because the camera only looks." : " Now it does nothing, because the camera keeps following.";
-						part.push_back(With(row.second, FollowingHelp(row.first, follow.entity != 0) + why, !used ? Show::SEARCH : simple ? Show::SIMPLE : Show::ALL));
+						part.push_back(With(row.second, FollowingHelp(row.first, !follow.Player()) + why, !used ? Show::SEARCH : simple ? Show::SIMPLE : Show::ALL));
 					}
 					AddPart(rows, name, part);
 				};
 				AddPart(rows, "Following", {
-					With({ "Follow", nullptr, 0, 0, 1, targets, waits ? 2 : !follows ? 0 : follow.entity ? 2 : 1, SetFollow },
-						"Nothing, you, or an entity: aim at a monster or another moving thing, before or after you choose that here."),
+					With({ "Follow", nullptr, 0, 0, 1, targets, waits || chooses ? 2 : !follows ? 0 : projectiles ? 3 : follow.entity ? 2 : 1, SetFollow },
+						"Nothing, you, an entity, or what you shoot and throw. For an entity, it's the last one that you picked for this camera."),
 					With({ "Follow style", nullptr, 0, 0, 1, { "Stays and watches", "Follows behind" }, follow_mode == Follow::Mode::BEHIND, SetFollowMode },
 						"It can stay at its place and only turn, or move behind it like in a third person game.", follows ? Show::SIMPLE : Show::SEARCH),
+					With({ "Pick an entity", nullptr, 0, 0, 1, { "With the mouse" }, 0, [](int) { return RunCommand(FollowCommand, { "pick", follow_mode == Follow::Mode::BEHIND ? "behind" : "look" }); } },
+						"Closes the menu until you click what the camera should follow. Everything that you can pick has a frame, and the mouse wheel goes through all of them."),
+					With({ "Aim at an entity", nullptr, 0, 0, 1, { "Follow what you aim at" }, 0, FollowAimed },
+						"Follows the monster or other thing in the middle of your screen. If there is none, the camera waits until you aim at one."),
 				});
 				add_part("Following", {
 					{ DISTANCE, { "Distance", cvars.follow_distance, 0, 1000, 5 } },
@@ -163,10 +186,10 @@ namespace camera
 					{ KEEP_ANGLE, Switch("After you turn it", cvars.follow_keep_angle, "Goes back", "Keeps the angle") },
 					{ SMOOTH, { "Smoothness", cvars.follow_smooth, 0, 2, 0.05f } },
 					{ STEADY, { "Steady in jumps", cvars.follow_steady, 0, 1, 0.1f } },
-					{ LEVEL, Switch("Up and down", cvars.follow_level, follow.entity ? "Follows entity" : "Follows you", "Locked") },
+					{ LEVEL, Switch("Up and down", cvars.follow_level, follow.Player() ? "Follows you" : "Follows entity", "Locked") },
 				});
 				add_part("Starting and stopping", {
-					{ STARTS, Switch("Start following", cvars.follow_wait, "Immediately", follow.entity ? "Once it's in view" : "Once you're in view") },
+					{ STARTS, Switch("Start following", cvars.follow_wait, "Immediately", follow.Player() ? "Once you're in view" : "Once it's in view") },
 					{ OUT_OF_VIEW, StopRow("When out of view", cvars.follow_stop) },
 					{ OUT_SECONDS, { "Wait before that (seconds)", cvars.follow_stop_time, 0, 10, 0.25f } },
 				});
@@ -189,7 +212,7 @@ namespace camera
 						} }, "In which corner of your screen the picture is."),
 				});
 				AddPart(rows, "Camera grid", {
-					With(Switch("Show several cameras", cvars.grid), "Splits your screen between the views of up to four cameras on this map.", Show::ALL),
+					With(Switch("Show several cameras", cvars.grid), "Splits your screen between the views of up to four cameras on this map. To select one, click its view. The button \"Camera grid\" does the same."),
 					With(Switch("This camera in it", cvars.in_grid, "No", "Yes"), "Whether the grid shows the selected camera.", Show::ALL),
 				});
 				Row cones{ "Show cameras in the map", cvars.cones, 0, 0, 1, { "Hidden", "The selected one", "All" }, static_cast<int>(Number(cvars.cones, 0, 2)), [](int value) {
@@ -337,9 +360,11 @@ namespace camera
 			std::vector<Row> Kinds() override
 			{
 				std::vector<Row> rows;
-				for (const auto& kind : camera::Kinds())
+				for (const auto& kind : camera::Kinds()) {
 					rows.push_back(With({ kind.name, nullptr, 0, 0, 1, { kind.text }, 0,
 						[name = kind.name](int) { return RunCommand(AddKindCommand, { name.c_str() }); } }, "Enter or a click adds a camera like this where you are."));
+					rows.back().own = kind.own;
+				}
 				return rows;
 			}
 
@@ -458,6 +483,8 @@ namespace camera
 					return CanUndo();
 				case MenuAction::RECORD:
 					return Selected() || recording->Active();
+				case MenuAction::GRID:
+					return Selected() && (cameras[Map()].All().size() > 1 || camera::Enabled(cvars.grid));
 				case MenuAction::NEXT:
 				case MenuAction::PREVIOUS:
 					return cameras[Map()].All().size() > 1;
@@ -482,6 +509,8 @@ namespace camera
 					return "Stop turning";
 				if (action == MenuAction::PICTURE && !camera::Enabled(cvars.show))
 					return "Show picture";
+				if (action == MenuAction::GRID && camera::Enabled(cvars.grid))
+					return "Hide grid";
 				if (action == MenuAction::HIDE_HUD && camera::Enabled(cvars.hide_hud))
 					return "Show HUD";
 				if (action == MenuAction::LOCK && placed && placed->locked)
@@ -513,6 +542,7 @@ namespace camera
 					return text;
 				}
 				case MenuAction::SWITCH: return RunCommand(SwitchCommand);
+				case MenuAction::GRID: return RunCommand(GridCommand);
 				case MenuAction::NEXT: return RunCommand(NextCommand);
 				case MenuAction::PREVIOUS: return RunCommand(PreviousCommand);
 				case MenuAction::MOMENT: return RunCommand(auto_switch::MomentCommand);
@@ -535,6 +565,27 @@ namespace camera
 		};
 	}
 
+	std::string ModelText(const std::string& model)
+	{
+		const auto start = model.rfind('/') + 1, end = model.rfind(".mdl");
+		return end == std::string::npos ? model : model.substr(start, end - start);
+	}
+
+	void KeepFollowMode(const PlacedCamera& camera, Follow::Mode mode)
+	{
+		follow_camera = camera.id;
+		follow_mode = mode;
+		waiting_camera = 0;
+	}
+
+	std::string WaitForAim(const PlacedCamera& camera, Follow::Mode mode)
+	{
+		KeepFollowMode(camera, mode);
+		waiting_camera = camera.id;
+		aimed_entity = 0;
+		return "Aim at a monster or another moving thing now, and the camera follows it. You can close the menu for that.";
+	}
+
 	std::string UpdateAiming()
 	{
 		constexpr double SECONDS = 0.3; // So that it isn't something that the player only looks past.
@@ -548,7 +599,7 @@ namespace camera
 		const int entity = FindAimed(Aim(*placed));
 		if (std::exchange(aimed_entity, entity) != entity)
 			aimed_at = Now();
-		return entity && Now() - aimed_at >= SECONDS ? SetFollow(2) : "";
+		return entity && Now() - aimed_at >= SECONDS ? FollowAimed(0) : "";
 	}
 
 	MenuPart& CameraPart()

@@ -178,6 +178,15 @@ namespace camera
 				SelectCamera(camera);
 			}
 
+			void ClickScreen(float x, float y) override
+			{
+				const auto camera = GridCameraAt(x, y);
+				if (!camera)
+					return;
+				usage::Other("Selecting a camera in the grid");
+				SelectCamera(static_cast<int>(camera - &cameras[Map()].At(0)));
+			}
+
 			std::vector<Setting> Settings(MenuTab tab, MenuPage page) override
 			{
 				std::vector<Setting> settings;
@@ -194,6 +203,7 @@ namespace camera
 					setting.group = row.group;
 					setting.show = row.show;
 					setting.info = row.info;
+					setting.own = row.own;
 					if (setting.slider) {
 						setting.value = row.cvar ? api->cvar_float(plugin, row.cvar) : row.number;
 						setting.text = NumberText(setting.value);
@@ -597,7 +607,7 @@ namespace camera
 				const auto placed = camera::Selected();
 				GuideFacts facts;
 				facts.cameras = static_cast<int>(cameras[Map()].All().size());
-				facts.follows = placed && placed->follow.mode != Follow::Mode::OFF && placed->follow.entity == 0;
+				facts.follows = placed && placed->follow.mode != Follow::Mode::OFF && placed->follow.Player();
 				facts.flies = freecam::Flies();
 				facts.demo = game->PlayingDemo();
 				return facts;
@@ -729,8 +739,12 @@ namespace camera
 			pointer_key = 0;
 			pointer_stays = shows_hud = false;
 			control::StopTurning();
-			menu.Point(false);
+			// Picking has its own pointer, whatever the player holds.
+			if (!pick::Active())
+				menu.Point(false);
 		}
+
+		bool reopens = false; // The menu was open before the player picked something.
 
 		// Returns false if the key isn't for that.
 		bool PressPointer(int key)
@@ -869,9 +883,21 @@ namespace camera
 
 	bool MenuHasMouse()
 	{
+		if (pick::Active())
+			return true;
 		if (menu.IsOpen())
 			return pointer_key || !menu.HasPointerKey();
-		return pointer_key && menu.Detached() && !NoHud();
+		return pointer_key && (menu.Detached() || view->HasGrid()) && !NoHud();
+	}
+
+	bool PointsBesideMenus(float& x, float& y)
+	{
+		return MenuHasMouse() && menu.PointsBeside(x, y);
+	}
+
+	void PointerPlace(float& x, float& y)
+	{
+		menu.PointsBeside(x, y);
 	}
 
 	bool MenuShowsHud()
@@ -1024,6 +1050,13 @@ namespace camera
 				Release(key);
 				return taken.erase(key) != 0;
 			}
+			if (key == K_ESCAPE && pick::Active() && !ConsoleOpen()) {
+				pick::Stop();
+				taken.insert(key);
+				// While it's held, the menu that comes back shouldn't close.
+				pressed[key] = Now();
+				return true;
+			}
 			if (key == K_ESCAPE && pointer_stays && !menu.Typing() && !ConsoleOpen()) {
 				StopPointer();
 				taken.insert(key);
@@ -1118,13 +1151,39 @@ namespace camera
 
 		}
 
+		namespace
+		{
+			// Returns false if the key isn't for that. The player can still walk.
+			bool PressPick(int key)
+			{
+				if (key == K_MOUSE1) {
+					last_click = "picking an entity";
+					const auto text = pick::Choose();
+					if (text.empty())
+						return true;
+					usage::Other("Picking an entity with the pointer");
+					Tell(text);
+					pick::Stop();
+				} else if (key == K_MOUSE1 + 1) {
+					pick::Stop();
+				} else if (key == K_MWHEELUP || key == K_MWHEELDOWN) {
+					pick::Step(key == K_MWHEELUP ? -1 : 1);
+				} else {
+					return menu.IsPointerKey(key);
+				}
+				return true;
+			}
+		}
+
 		bool PressInGame(int key, const char* binding)
 		{
 			if (Map().empty())
 				return false;
+			if (pick::Active() && PressPick(key))
+				return true;
 			const bool open = MenuOpen(), detached = menu.Detached() && !PluginHidden(), all = Enabled(cvars.game_keys);
 			const bool shares = menu.HasPointerKey();
-			if ((open || detached || all) && PressPointer(key))
+			if ((open || detached || all || (view->HasGrid() && !PluginHidden())) && PressPointer(key))
 				return true;
 			const usage::Doing by(MenuOpen() ? "the menu with " + KeyName(key) : "a pinned menu or a key of the menu with " + KeyName(key));
 			if (key == K_MOUSE1 + 1 && pointer_key && MenuHasMouse()) {
@@ -1202,6 +1261,7 @@ namespace camera
 				opened_with = 0;
 			} else if (!menu_actions.Enabled(action)) {
 				text = action == MenuAction::UNDO ? "There's nothing to undo." : Selected() && (action == MenuAction::NEXT || action == MenuAction::PREVIOUS) ? "There's only one camera on this map."
+					: Selected() && action == MenuAction::GRID ? "The grid needs two cameras on this map."
 					: Selected() && action == MenuAction::TURN ? "Only a camera that moves behind something can be turned like that." : Selected() ? "The campath of this camera needs more points for that." : "There's no camera on this map.";
 			} else {
 				text = action == MenuAction::CONTROL ? RunCommand(ControlCommand)
@@ -1327,6 +1387,11 @@ namespace camera
 	{
 		menu_frames = 0;
 		GameCanvas canvas(screen);
+		if (pick::Active()) {
+			pick::Draw(canvas);
+			menu.DrawPointer(canvas);
+			return;
+		}
 		if (menu.IsOpen())
 			menu.Draw(canvas, picture.width > 0 ? &picture : nullptr);
 		else if (!NoHud())
@@ -1398,6 +1463,40 @@ namespace camera
 				split[i].c_str(), nullptr);
 	}
 
+	namespace
+	{
+		void UpdatePicking()
+		{
+			static bool on = false;
+			if (pick::Starts() && pick::Possible()) {
+				// A command can also start it again.
+				reopens = menu.IsOpen() || (on && reopens);
+				menu.Close();
+				StopPointer();
+				bxt_screen screen;
+				api->screen(plugin, &screen);
+				pick::Begin();
+				menu.PointAtScreen(screen.width, screen.height);
+				control::mouse_started = false;
+				on = true;
+			}
+			// The player can also open the menu in the meantime.
+			if ((pick::Active() || pick::Starts()) && (!pick::Possible() || menu.IsOpen()))
+				pick::Stop();
+			if (pick::Active() || !std::exchange(on, false))
+				return;
+			menu.Point(false);
+			if (!std::exchange(reopens, false) || menu.IsOpen() || !pick::Possible())
+				return;
+			// The last click isn't a key that opened it.
+			const auto same = opened_with;
+			if (OpenMenu())
+				menu.OpenLast();
+			opened_with = same;
+			menu.Tell(Now() - notice_time < 0.5 ? notice : "Nothing was picked, so the camera does what it did before.");
+		}
+	}
+
 	void UpdateMenu()
 	{
 		TakeOpenKeys();
@@ -1411,11 +1510,12 @@ namespace camera
 			control::Stop();
 		if (menu.AsksForFfmpeg() && (HasFfmpeg() || !Enabled(cvars.record_ffmpeg)))
 			menu.ForgetFfmpeg();
+		UpdatePicking();
 		const auto followed = UpdateAiming();
 		if (!followed.empty())
 			menu.IsOpen() ? menu.Tell(followed) : Tell(followed);
 		// Nothing is left to click, or the player chose another key for it.
-		const bool shown = menu.IsOpen() || (menu.Detached() && !NoHud());
+		const bool shown = menu.IsOpen() || ((menu.Detached() || view->HasGrid()) && !NoHud());
 		if (control::Held() && !MenuHasMouse())
 			control::StopTurning();
 		if (pointer_key && ((pointer_stays && !shown) || !menu.IsPointerKey(pointer_key)))

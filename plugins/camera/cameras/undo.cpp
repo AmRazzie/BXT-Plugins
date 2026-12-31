@@ -65,7 +65,8 @@ namespace camera
 		std::string Changed(const SavedCamera& before, const SavedCamera& after)
 		{
 			const auto name = "the camera \"" + after.name + "\"";
-			if (ModeOf(before) != ModeOf(after) || (before.follow && after.follow && ModeOf(after) != Follow::Mode::OFF && before.follow->entity != after.follow->entity))
+			if (ModeOf(before) != ModeOf(after) || (before.follow && after.follow && ModeOf(after) != Follow::Mode::OFF
+				&& (before.follow->entity != after.follow->entity || before.follow->what != after.follow->what)))
 				return "changing what " + name + " follows";
 			if (!SamePath(before, after))
 				return "changing the campath of " + name;

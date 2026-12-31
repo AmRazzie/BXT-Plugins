@@ -2,6 +2,8 @@
 
 #include "scene.hpp"
 
+#include "game_menu.hpp"
+
 namespace camera
 {
 	namespace
@@ -14,16 +16,22 @@ namespace camera
 		std::string Does(const SavedCamera& camera)
 		{
 			const auto mode = camera.follow ? camera.follow->mode : Follow::Mode::OFF;
+			const auto what = camera.follow ? camera.follow->what : Follow::What::ONE;
+			if (mode != Follow::Mode::OFF && what != Follow::What::ONE)
+				return std::string(mode == Follow::Mode::BEHIND ? "Follows behind " : "Stands and looks at ") + (what == Follow::What::AIMED ? "what you aim at" : "what you shoot or throw");
 			return mode == Follow::Mode::BEHIND ? "Follows behind you" : mode == Follow::Mode::LOOK ? "Stands and looks at you" : "Stands where you are";
 		}
 
-		Kind Standard(const std::string& name, Follow::Mode mode)
+		Kind Standard(const std::string& name, Follow::Mode mode, Follow::What what = Follow::What::ONE)
 		{
 			Kind kind = { name, "", {}, false };
 			kind.camera.name = name;
-			kind.camera.follow = Follow{ mode };
-			if (mode == Follow::Mode::BEHIND)
+			kind.camera.follow = Follow{ mode, what };
+			if (mode == Follow::Mode::BEHIND && what == Follow::What::ONE)
 				kind.camera.settings[TURN] = 1;
+			// They are small and fast, and can be behind something right away.
+			if (what == Follow::What::PROJECTILES)
+				kind.camera.settings = { { "distance", 80 }, { "height", 15 }, { "smooth", 0.1 }, { "wait", 0 }, { "stop", FollowSettings::KEEP } };
 			kind.text = Does(kind.camera);
 			return kind;
 		}
@@ -62,6 +70,9 @@ namespace camera
 			Standard("Third person", Follow::Mode::BEHIND),
 			Standard(FREE_CAMERA, Follow::Mode::OFF),
 			Standard("Free camera that follows", Follow::Mode::LOOK),
+			Standard("Follow an entity", Follow::Mode::BEHIND, Follow::What::AIMED),
+			Standard("Watch an entity", Follow::Mode::LOOK, Follow::What::AIMED),
+			Standard("Follow your projectiles", Follow::Mode::BEHIND, Follow::What::PROJECTILES),
 		};
 		for (const auto& camera : saved_kinds->All())
 			if (!FindKind(kinds, camera.name))
@@ -80,6 +91,11 @@ namespace camera
 			const bool flies = stays && control::enabled;
 			const auto old = Selected();
 			const int old_id = flies && old ? old->id : 0;
+			// What the player sees now, before the view is the one of the new camera.
+			const bool aims = kind.camera.follow && kind.camera.follow->what == Follow::What::AIMED;
+			// With the menu, the pointer is easier for choosing the right one.
+			const bool picks = aims && !flies && MenuOpen();
+			const int aimed = !aims || picks ? 0 : FindAimed(old ? Aim(*old) : freecam::camera ? freecam::camera->place : player_view);
 			auto free_name = kind.name;
 			for (int number = 2; cameras[map].HasName(free_name); ++number)
 				free_name = kind.name + ' ' + std::to_string(number);
@@ -93,6 +109,20 @@ namespace camera
 			api->cvar_set(plugin, cvars.last_preset, kind.name.c_str());
 
 			std::string text = "Added the camera \"" + placed->name + "\".";
+			Target target;
+			if (aimed && game->FindTarget(aimed, target)) {
+				Follow follow{ kind.camera.follow->mode };
+				follow.entity = aimed;
+				follow.model = target.model;
+				placed->SetFollow(follow);
+				text += " It " + FollowText(follow) + ".";
+			} else if (picks) {
+				text += " " + pick::Start(*placed, kind.camera.follow->mode);
+			} else if (aims && flies) {
+				text += " It follows nothing, because there was nothing where you were looking.";
+			} else if (aims) {
+				text += " " + WaitForAim(*placed, kind.camera.follow->mode);
+			}
 			const auto turn = kind.camera.settings.find(TURN);
 			if (!flies && turn != kind.camera.settings.end() && turn->second != 0 && placed->follow.mode == Follow::Mode::BEHIND && control::original) {
 				// The mouse can't do both.
@@ -162,7 +192,7 @@ namespace camera
 		std::fill(camera.values, camera.values + 5, 0.0);
 		camera.settings.erase("locked");
 		if (camera.follow && camera.follow->entity)
-			camera.follow = Follow{ camera.follow->mode };
+			camera.follow = Follow{ camera.follow->mode, Follow::What::AIMED };
 		if (placed->orbit.on)
 			camera.settings[TURN] = 1;
 		Print(saved_kinds->Save({ camera }) ? "Saved the camera preset \"" + name + "\"." : NotWritten());

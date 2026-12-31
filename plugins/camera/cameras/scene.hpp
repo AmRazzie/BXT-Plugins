@@ -62,6 +62,9 @@ namespace camera
 	extern double selected_at; // For showing the name of the camera.
 	extern double orbit_at; // When the mouse started to turn it.
 
+	// This camera follows the next thing that the player aims at, while it's selected. Returns what to tell the player.
+	std::string WaitForAim(const PlacedCamera& camera, Follow::Mode mode);
+
 	// The player's view in the last frame.
 	extern Place player_view;
 	extern Vec3 player_head; // The same, but it's also right in third person.
@@ -127,6 +130,19 @@ namespace camera
 	// What the player sees on the screen.
 	Place Aim(const PlacedCamera& camera);
 
+	// What the player shoots and throws, such as rockets, bolts and grenades.
+	namespace projectiles
+	{
+		// Once in a frame, before the cameras move.
+		void Update(double passed);
+		void Forget();
+		// Changes it to the next one if this one is gone, or if it lies still and there's a newer one. It's empty if there's none.
+		// Returns true if it's another one now.
+		bool Choose(Shot& shot);
+		// Its yaw is where it flies, because some of them turn around on the way.
+		bool Find(const Shot& shot, Target& target);
+	}
+
 	// After all views of a frame.
 	void EndViews();
 	// Between two frames.
@@ -138,6 +154,10 @@ namespace camera
 	// The cameras of this map whose views split the screen, or none if there's no grid now. One view alone isn't a grid.
 	std::vector<PlacedCamera*> GridCameras();
 	void DrawGridNames();
+	// The camera whose view in the grid is at this place on the screen, or nullptr.
+	PlacedCamera* GridCameraAt(float x, float y);
+	// A frame around the view that a click would select.
+	void DrawGridPointed();
 	// The cameras of the grid start to move again, such as after loading a save.
 	void ForgetMovements();
 	// Where the grid sees this camera.
@@ -163,6 +183,37 @@ namespace camera
 	// After the HUD. A view over the whole screen already has its labels then.
 	void DrawViewLabels();
 	std::string AimStatus();
+
+	// A view that the engine drew, and where it puts what's in the level.
+	struct LabelView
+	{
+		CameraView view;
+		float matrix[16] = {};
+		bool from_engine = false; // Whether the engine's numbers are right for it.
+	};
+	// While the engine draws the player's view.
+	void KeepPlayerView();
+	// What the player sees at this place on the screen, or nullptr if that's not known.
+	const LabelView* ViewAt(float x, float y);
+	// Where this point is on the screen, also outside of the view. Returns false if it's behind.
+	bool PlaceInView(const LabelView& from, const Vec3& point, float& x, float& y);
+
+	// The player chooses with the pointer what a camera follows. The menu is closed until then, and comes back.
+	namespace pick
+	{
+		constexpr const char* HINT = "click what the camera should follow. The mouse wheel goes to the next one, and a right click or Esc cancels.";
+		// Returns what to tell the player.
+		std::string Start(const PlacedCamera& camera, Follow::Mode mode);
+		bool Starts(); // From the next frame on.
+		bool Active();
+		void Begin();
+		void Stop();
+		bool Possible(); // False if the camera is gone, for example.
+		void Step(int direction);
+		// The camera follows the entity that has the frame now. Returns what to tell the player, or an empty text if there's none.
+		std::string Choose();
+		void Draw(Canvas& canvas);
+	}
 
 	// Whether the camera sees the player now, or would if it was selected.
 	bool SeesPlayer(const PlacedCamera& camera);

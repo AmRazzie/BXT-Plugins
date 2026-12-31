@@ -45,7 +45,7 @@ At first, the menu only shows the settings that most people need. **All settings
 | Part | What's there |
 | --- | --- |
 | **View** | The field of view. |
-| **Following** | What the camera follows and how, see [Following](#following). **Follow** goes from nothing to you, and then to the monster or object in the middle of your screen, if there is one. So look at it before you open the menu. |
+| **Following** | What the camera follows and how, see [Following](#following). **Follow** goes from nothing to you, then to the last entity that you [picked](#picking-an-entity) for this camera, and then to [your projectiles](#following-projectiles). If there is none yet, it follows nothing until you pick one. |
 | **Starting and stopping** | When the camera starts to follow, and what it does when its target is out of view: it keeps following, stays where it is, or goes back to where it started. |
 | **Automatic switching** | When the [next camera](#switching-by-itself) comes. |
 
@@ -129,8 +129,10 @@ The tab **Path** is for [moving a camera along a path](#moving-along-a-path). `b
 | --- | --- |
 | `bxt_camera_follow player` | The selected camera stays in its place, and turns to look at you. |
 | `bxt_camera_follow aim` | The same with the monster or object that you are looking at. |
+| `bxt_camera_follow pick` | The same with the one that you [pick with the mouse](#picking-an-entity). |
+| `bxt_camera_follow projectiles` | The same with [what you shoot and throw](#following-projectiles). |
 | `bxt_camera_follow <number>` | The same with the entity that has this number. |
-| `bxt_camera_follow <...> behind` | The camera also moves, and stays behind you or the entity. |
+| `bxt_camera_follow <...> behind` | The camera also moves, and stays behind you, the entity or your projectiles. |
 | `bxt_camera_follow off` | The camera stays where it is now. |
 
 ### Paths
@@ -271,9 +273,11 @@ If you only place one camera, you don't need any of this.
 
 ## Several cameras at once
 
-`bxt_camera_grid`, or **Show several cameras** in the menu, splits your screen between the views of up to four cameras of the map. All of them show the same moment, while you play or while a demo plays, and each one follows and moves along its path on its own. Every view has the name of its camera, and the selected one is orange. All commands and settings are still for the selected camera.
+`bxt_camera_grid`, or the button **Camera grid** in the menu, splits your screen between the views of up to four cameras of the map. All of them show the same moment, while you play or while a demo plays, and each one follows and moves along its path on its own. Every view has the name of its camera, and the selected one is orange. All commands and settings are still for the selected camera.
 
 The grid has the first four cameras in the list. To leave one out, select it and turn off **This camera in it**. It needs at least two cameras. With fewer, you see the game with the picture in the corner, and the grid comes back when there are two again.
+
+**To select a camera, click its view.** That needs the pointer: hold the [keybind to use the mouse](MENU.md#playing-while-the-menu-is-open), which is Alt at first, or open the menu if you removed that key. The view under the pointer has an orange frame. This also works when no menu is open or pinned.
 
 `bxt_camera_switch` goes from the grid to the selected camera on the whole screen. When you turn the grid off, you see the game again.
 
@@ -304,8 +308,11 @@ Texts that belong to a place in the level need plugin API 8, and a plugin that u
 | **Third person** | Follows behind you, and [your mouse turns it](#turning-it-with-the-mouse) right away. |
 | **Free camera** | Stays where you are, and you can [fly it](#freecam). |
 | **Free camera that follows** | The same, but it always looks at you. |
+| **Follow an entity** | Follows behind a monster or object that you [pick with the mouse](#picking-an-entity). |
+| **Watch an entity** | The same, but it stays where you are and only turns. |
+| **Follow your projectiles** | Follows behind [what you shoot and throw](#following-projectiles). |
 
-You can click a preset, or press its number in the list. To make your own, set up a camera the way you like it, and choose **Save as a preset** at the end of the list. It saves the zoom, how the camera follows you, and its settings for following and switching, but not its place. Your presets are in `kinds.txt` in the plugin's folder, and **Remove preset** removes the selected one.
+You can click a preset, or press its number in the list. To make your own, set up a camera the way you like it, and choose **Save as a preset** at the end of the list. It saves the zoom, what the camera follows and how, and its settings for following and switching, but not its place. If the camera follows a monster or an object, the preset is for the one that you pick when you use it. Your presets are in `kinds.txt` in the plugin's folder, and **Remove preset** removes the selected one. The presets that come with the plugin don't have that button.
 
 Before version 2.54, these were called kinds of cameras. The commands `bxt_camera_add_kind`, `bxt_camera_save_kind` and `bxt_camera_remove_kind` still work.
 
@@ -386,6 +393,29 @@ Every camera can follow something else. `bxt_camera_list` shows what each one do
 - With `bxt_camera_follow_wait 1`, the camera starts when the middle of the target is in its picture and no wall is in between. Doors don't count as walls. After that it keeps following, also behind walls, unless `bxt_camera_follow_stop` changes that. When a level loads, also when a demo starts again or goes back, the camera returns to its place and waits again. That place is also the one that is saved.
 - With `bxt_camera_follow_stop 1` or `2`, the camera stops following when the target is behind a wall or outside of the picture for as long as `bxt_camera_follow_stop_time`. A short time behind a pillar doesn't stop it. With both, it follows again when the target gets back into its picture. A camera that went back only sees what's in front of its starting place.
 - What a camera follows is saved with it. For an entity, that's its number and model. After loading, the camera waits until that entity is there, so it may wait forever if the monster is gone.
+
+### Picking an entity
+
+There are three ways to choose what a camera follows:
+
+- **With the mouse:** Choose **Pick an entity** in the settings of the camera, one of the presets **Follow an entity** and **Watch an entity** in the menu, or `bxt_camera_follow pick`. The menu closes, and everything that you can pick gets a frame. The one that a click takes has an orange frame with its name. You don't have to be exactly on it.
+- **With the mouse wheel:** If several are close together, turn the wheel while you pick. It goes from the one at the pointer to all others on the screen, also to doors and other parts of the level below the pointer. Then click, wherever the pointer is.
+- **By aiming:** Choose **Aim at an entity** in the settings of the camera, or use `bxt_camera_follow aim`. The presets do this too if you use them with a keybind or in the console while the menu is closed.
+
+Every camera remembers its last entity until you close the game or load a save of your cameras, so **Follow** goes back to that one. If you never picked one for this camera, it follows nothing there until you do. Only the entity that a camera follows is saved with it.
+
+A right click or Esc stops picking and changes nothing. You can still walk in the meantime. If the menu was open before, it comes back after that.
+
+Picking works in your own view, in a camera's view on the whole screen, in its picture in the corner, and in the grid. It doesn't work in a camera's view on the whole screen while that camera is recorded. What's behind a wall can't be picked.
+
+### Following projectiles
+
+With `bxt_camera_follow projectiles behind`, or the preset **Follow your projectiles**, the camera flies behind your rockets, crossbow bolts, hornets, hand grenades, grenades of the MP5, satchel charges and snarks. It also knows the spores, shock beams and penguins of Opposing Force. With `look`, it stays in its place and watches them.
+
+- The camera stays where it is until you shoot, and stays at the last place when the projectile is gone. If **When out of view** is **Goes back**, it returns to where it started instead.
+- If you shoot again while the first projectile still flies, the camera stays with the first one. It goes to a new one as soon as the first one is gone or lies still for half a second.
+- What monsters and other players shoot doesn't count. If the game doesn't tell who shot something, the plugin takes what starts near you.
+- In a demo, it follows what the player in the demo shoots, as far as the demo has it.
 
 ### Turning it with the mouse
 

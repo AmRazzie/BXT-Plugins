@@ -207,7 +207,7 @@ namespace camera
 			// The player moves and aims to where the camera looks. The camera is a bit above and looks down, which doesn't count.
 			bool TurnsPlayer(const PlacedCamera& camera, const usercmd_t& cmd)
 			{
-				return Enabled(cvars.orbit_player) && camera.follow.entity == 0
+				return Enabled(cvars.orbit_player) && camera.follow.Player()
 					&& (cmd.forwardmove != 0 || cmd.sidemove != 0 || cmd.buttons & (IN_ATTACK | IN_ATTACK2 | IN_USE));
 			}
 
