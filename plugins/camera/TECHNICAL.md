@@ -328,7 +328,7 @@ With that, it can change one time into the other. To go somewhere, it finds the 
 
 ### Going on after loading
 
-The engine ends a demo when a save is loaded. `recorder.cpp` remembers a demo that the plugin started, and sees in every frame if the engine still records. If that ends together with a new map, it was a load, and the plugin starts the next file as soon as the player is in the level. If it ends without a new map, the player stopped it.
+The engine ends a demo when a save is loaded. `recorder.cpp` starts demos with `bxt_autorecord`, and Bunnymod XT then records the next one as soon as the player is in the level again. The engine's `stop` also ends that.
 
 ### Recording the whole level
 

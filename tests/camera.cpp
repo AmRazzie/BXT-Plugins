@@ -6268,7 +6268,7 @@ static void TestMenu()
 	// Recording demos, which have their own folder.
 	Command("bxt_camera_demo_menu");
 	key('b');
-	CHECK(fake.ran.find("record \"demos/") == 0 && std::filesystem::is_directory(demos / "demos"));
+	CHECK(fake.ran.find("bxt_autorecord \"demos/") == 0 && std::filesystem::is_directory(demos / "demos"));
 	fake.recording_demo = true;
 	draw();
 	CHECK(drawn("Recording the demo demos/"));
@@ -6276,7 +6276,7 @@ static void TestMenu()
 	CHECK(fake.ran == "stop");
 	fake.recording_demo = false;
 	Command("bxt_camera_demo_record", { "my", "run" });
-	CHECK(fake.ran == "record \"demos/my run\"");
+	CHECK(fake.ran == "bxt_autorecord \"demos/my run\"");
 	write("demos/my run.dem", "c1a0", { 5 }, 0);
 	fake.ran.clear();
 	fake.console.clear();
@@ -7899,87 +7899,40 @@ static void TestKeysInDemos()
 	DrawFrame();
 }
 
-// A demo from the plugin goes on after loading a save, in another file.
-static void TestKeptRecording()
+// Demos are recorded by Bunnymod XT, which goes on in another file after loading a save.
+static void TestRecordingDemos()
 {
-	const auto frames = [](int count = 6) {
-		for (int i = 0; i < count; ++i)
-			DrawFrame();
-	};
-	const auto load = [&] {
-		fake.recording_demo = false;
-		fake.events[BXT_EVENT_MAP](nullptr, "c1a0", nullptr);
-	};
-	const auto recorded = [] { return fake.ran.compare(0, 6, "record") == 0; };
-	const auto old_ran = fake.ran;
-	const auto player = game->LocalPlayer();
-	const auto old_message = player->curstate.messagenum;
-	player->curstate.messagenum = 1;
-	const auto old_time = std::exchange(client_time, 5);
-	const auto start = [&] {
-		Command("bxt_camera_demo_record", { "kept run" });
-		CHECK(fake.ran == "record \"demos/kept run\"");
-		frames(1);
-		fake.recording_demo = true;
-		frames();
+	const auto demos = demo::GameFolder() / "demos";
+	const auto record = [](const char* name) {
 		fake.ran.clear();
+		fake.console.clear();
+		Command("bxt_camera_demo_record", { name });
 	};
-	start();
-	// A level change doesn't end it.
-	fake.events[BXT_EVENT_MAP](nullptr, "c1a0", nullptr);
-	frames();
-	CHECK(fake.ran.empty());
-	load();
-	player->curstate.messagenum = 0;
-	frames();
-	CHECK(fake.ran.empty());
-	player->curstate.messagenum = 1;
-	frames();
-	CHECK(fake.ran == "record \"demos/kept run_2\"");
-	fake.recording_demo = true;
-	frames();
-	// The file is there now, so the next one gets another number.
-	const auto file = demo::GameFolder() / "demos" / "kept run_2.dem";
-	std::filesystem::create_directories(file.parent_path());
-	std::ofstream(file) << "demo";
-	fake.ran.clear();
-	load();
-	frames();
-	CHECK(fake.ran == "record \"demos/kept run_3\"");
-	fake.recording_demo = true;
-	frames();
-	// Stopped with the button, and after that with the command of the game.
-	Command("bxt_camera_demo_record");
-	CHECK(fake.ran == "stop");
-	fake.recording_demo = false;
-	fake.ran.clear();
-	load();
-	frames();
-	CHECK(!recorded());
-	start();
-	fake.recording_demo = false;
-	frames();
-	load();
-	frames();
-	CHECK(!recorded());
-	// The button also stops it while it waits for the level.
-	start();
-	load();
-	Command("bxt_camera_demo_record");
-	frames();
-	CHECK(!recorded());
-	// One that the player started with the game's own command isn't the plugin's.
-	fake.recording_demo = true;
-	frames();
-	load();
-	frames();
-	CHECK(!recorded());
-	std::filesystem::remove(file);
+	record("some run");
+	CHECK(fake.ran == "bxt_autorecord \"demos/some run\"" && Printed("Recording the demo demos/some run_1."));
+	std::ofstream(demos / "some run_2.dem") << "demo";
+	record("some run");
+	CHECK(fake.ran.empty() && Printed("already a demo with this name"));
+	record("some");
+	CHECK(fake.ran == "bxt_autorecord \"demos/some\"");
+	std::filesystem::remove(demos / "some run_2.dem");
 	std::error_code ignored;
-	std::filesystem::remove(file.parent_path(), ignored);
-	player->curstate.messagenum = old_message;
-	client_time = old_time;
-	fake.ran = old_ran;
+	std::filesystem::remove(demos, ignored);
+
+	// While a save loads, the engine has no entities, and its address for the player is only the size of the ones before it.
+	fake.recording_demo = true;
+	DrawFrame();
+	const auto old_player = fake.client.GetLocalPlayer;
+	fake.client.GetLocalPlayer = [] { return reinterpret_cast<cl_entity_t*>(sizeof(cl_entity_t)); };
+	CHECK(!game->LocalPlayer());
+	fake.recording_demo = false;
+	fake.ran.clear();
+	fake.events[BXT_EVENT_MAP](nullptr, "c1a0", nullptr);
+	for (int i = 0; i < 5; ++i)
+		fake.events[BXT_EVENT_FRAME](nullptr, "", nullptr);
+	CHECK(fake.ran.empty());
+	fake.client.GetLocalPlayer = old_player;
+	DrawFrame();
 }
 
 static void TestDemo()
@@ -9038,7 +8991,7 @@ int main(int, char** argv)
 	Run("TestFollow", [&] { TestFollow(); });
 	Run("TestFollowPresets", [&] { TestFollowPresets(); });
 	Run("TestDemo", [&] { TestDemo(); });
-	Run("TestKeptRecording", [&] { TestKeptRecording(); });
+	Run("TestRecordingDemos", [&] { TestRecordingDemos(); });
 	Run("TestClicks", [&] { TestClicks(); });
 	Run("TestKeysInDemos", [&] { TestKeysInDemos(); });
 	Run("TestClockFinder", [&] { TestClockFinder(); });

@@ -111,7 +111,7 @@ namespace camera
 				state.playing = game->PlayingDemo();
 				if (!state.playing)
 					return state;
-				const auto player = client->GetLocalPlayer();
+				const auto player = game->LocalPlayer();
 				state.time = client->GetClientTime();
 				state.ready = player && player->curstate.messagenum > 0 && state.time > 0;
 				return state;

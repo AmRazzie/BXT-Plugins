@@ -113,7 +113,7 @@ Right click a demo in the menu and choose **Rename** or **Delete**. Deleting nee
 
 ## Recording demos
 
-`bxt_camera_demo_record`, or **Record demo** in the menu, records to the folder `demos` in the folder that the game runs from, such as `valve/demos`. The plugin makes that folder if it's missing. Without a name, the demo gets the name of the map and the time. Loading a save doesn't end the recording. The game can't put that into the same file, so it goes on in a new one a moment after the save is loaded: `run`, `run_2`, `run_3` and so on. This also happens when you load after you died, or start another map. To stop, press **Record demo** or run `bxt_camera_demo_record` again. The game's `stop` also ends it.
+`bxt_camera_demo_record`, or **Record demo** in the menu, records to the folder `demos` in the folder that the game runs from, such as `valve/demos`. The plugin makes that folder if it's missing. Without a name, the demo gets the name of the map and the time. The plugin uses `bxt_autorecord` of Bunnymod XT for that, so loading a save doesn't end the recording. The first demo is `run_1`, and after every load it goes on in the next one: `run_2`, `run_3` and so on. Older versions of the game also start a new one at a level change. To stop, press **Record demo** or run `bxt_camera_demo_record` again. The game's `stop` also ends it.
 
 The game's own `record` command still works, stops at a loaded save like always, and saves where it always did, and the plugin only renames or deletes a demo if you [choose that](#renaming-and-deleting-demos).
 

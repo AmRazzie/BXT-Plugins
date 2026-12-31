@@ -37,7 +37,11 @@ namespace camera
 	cl_entity_t* BxtGame::LocalPlayer()
 	{
 		const auto client = Client();
-		return client ? client->GetLocalPlayer() : nullptr;
+		const auto player = client ? client->GetLocalPlayer() : nullptr;
+		// The engine calculates this from the start of its list of entities. While a level loads there's none, and then it's a
+		// low number and not a real address.
+		constexpr uintptr_t LOWEST = 0x10000;
+		return reinterpret_cast<uintptr_t>(player) < LOWEST ? nullptr : player;
 	}
 
 	void BxtGame::AddVisibleEntity(int type, cl_entity_t* entity)
@@ -148,7 +152,7 @@ namespace camera
 	bool BxtGame::EntityOrigin(int index, Vec3& origin)
 	{
 		const auto client = Client();
-		const auto player = client ? client->GetLocalPlayer() : nullptr;
+		const auto player = LocalPlayer();
 		const auto entity = client ? client->GetEntityByIndex(index) : nullptr;
 		// Otherwise it wasn't in the last packet, and it can be somewhere else by now.
 		if (!player || !entity || !entity->model || entity->curstate.messagenum != player->curstate.messagenum)

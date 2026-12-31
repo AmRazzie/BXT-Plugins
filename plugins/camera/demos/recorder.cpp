@@ -17,68 +17,23 @@ namespace camera
 			bool tried_messages = false;
 			bool started = false; // Whether the sounds go into the demo.
 
-			// The demo that the player started here. Loading a save ends it for the engine, so it goes on in another file.
-			struct Kept
-			{
-				std::string path; // Without a number, or empty if there's none.
-				bool runs = false; // The engine started to record it.
-				bool loads = false; // A map was loaded after that.
-				double since = 0; // When it was started, or when the map was loaded.
-				int missing = 0; // For how many frames the engine doesn't record.
-				int ready = 0; // For how many frames the player has been in the new level.
-				int tries = 0;
-				double tried = 0;
-			} kept;
-
-			// "demos/run" goes on in "demos/run_2".
-			std::string NextPart(const std::string& path)
+			// Bunnymod XT adds a number to the name. A demo that's already there would be lost.
+			bool Exists(const std::filesystem::path& folder, const std::string& name)
 			{
 				std::error_code error;
-				for (int part = 2;; ++part) {
-					const auto next = path + "_" + std::to_string(part);
-					if (!std::filesystem::exists(GameFolder() / (next + ".dem"), error))
-						return next;
+				if (std::filesystem::exists(folder / (name + ".dem"), error))
+					return true;
+				for (std::filesystem::directory_iterator file(folder, error), end; !error && file != end; file.increment(error)) {
+					const auto other = file->path().filename().u8string();
+					const std::string text(other.begin(), other.end());
+					const auto same = name.size() + 1;
+					if (text.size() < same + 5 || text.compare(0, same, name + "_") != 0 || text.compare(text.size() - 4, 4, ".dem") != 0)
+						continue;
+					const auto number = text.substr(same, text.size() - same - 4);
+					if (number.find_first_not_of("0123456789") == std::string::npos)
+						return true;
 				}
-			}
-
-			void KeepRecording()
-			{
-				constexpr double START_SECONDS = 2, LOAD_SECONDS = 60, TRY_SECONDS = 1;
-				constexpr int LOAD_FRAMES = 3, READY_FRAMES = 3, MOST_TRIES = 5;
-				if (kept.path.empty())
-					return;
-				if (Recording()) {
-					// It also comes here after a level change, which doesn't end a demo.
-					kept.runs = true;
-					kept.loads = false;
-					kept.missing = 0;
-					return;
-				}
-				// Without a map that loads, the player stopped it in another way.
-				const bool over = game->PlayingDemo() || (kept.loads ? Now() - kept.since > LOAD_SECONDS
-					: kept.runs ? ++kept.missing > LOAD_FRAMES : Now() - kept.since > START_SECONDS);
-				if (over) {
-					kept = {};
-					return;
-				}
-				if (!kept.loads)
-					return;
-				// The engine only records when the player is in the level.
-				const auto client = game->Client();
-				const auto player = game->LocalPlayer();
-				kept.ready = client && player && player->curstate.messagenum > 0 && client->GetClientTime() > 0 ? kept.ready + 1 : 0;
-				if (kept.ready < READY_FRAMES || (kept.tries > 0 && Now() - kept.tried < TRY_SECONDS))
-					return;
-				if (kept.tries++ >= MOST_TRIES) {
-					Print("The demo couldn't go on after loading. Run bxt_camera_demo_record to record a new one.");
-					kept = {};
-					return;
-				}
-				kept.tried = Now();
-				const auto path = NextPart(kept.path);
-				api->run(plugin, ("record \"" + path + "\"").c_str());
-				if (kept.tries == 1)
-					Print("The recording goes on in the demo " + path + ".");
+				return false;
 			}
 
 			// The game only puts the sounds near the player there, so these are extra data for the client library, which ignores what
@@ -116,7 +71,6 @@ namespace camera
 
 		void UpdateRecording()
 		{
-			KeepRecording();
 			const bool everything = Enabled(cvars.demo_everything);
 			view->SetDemoEverything(everything);
 			if (everything) {
@@ -152,11 +106,6 @@ namespace camera
 		void NewMap()
 		{
 			started = false;
-			if (kept.path.empty() || !kept.runs)
-				return;
-			kept.loads = true;
-			kept.since = Now();
-			kept.ready = kept.tries = 0;
 		}
 
 		std::filesystem::path GameFolder()
@@ -174,10 +123,9 @@ namespace camera
 
 		void BXT_CALL RecordCommand(bxt_plugin*, int argc, const char* const* argv, void*)
 		{
-			if (Recording() || kept.loads) {
-				if (Recording())
-					api->run(plugin, "stop");
-				kept = {};
+			if (Recording()) {
+				// Bunnymod XT also doesn't go on with a new demo after this.
+				api->run(plugin, "stop");
 				Print("The demo is recorded.");
 				return;
 			}
@@ -203,16 +151,14 @@ namespace camera
 				Print("This folder couldn't be made: " + demos.u8string());
 				return;
 			}
-			if (std::filesystem::exists(demos / (name + ".dem"), error)) {
+			if (Exists(demos, name)) {
 				Print("There's already a demo with this name.");
 				return;
 			}
 			const auto path = std::string(FOLDER) + "/" + name;
-			api->run(plugin, ("record \"" + path + "\"").c_str());
-			kept = {};
-			kept.path = path;
-			kept.since = Now();
-			Print("Recording the demo " + path + ". Run bxt_camera_demo_record again to stop.");
+			// It records to run_1, and goes on in run_2 after loading a save, because the game ends a demo then.
+			api->run(plugin, ("bxt_autorecord \"" + path + "\"").c_str());
+			Print("Recording the demo " + path + "_1. Run bxt_camera_demo_record again to stop.");
 		}
 	}
 }
