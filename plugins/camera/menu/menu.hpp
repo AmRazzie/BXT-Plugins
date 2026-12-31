@@ -55,6 +55,7 @@ namespace camera
 		std::string group = {}; // A part of a page in the options can have some that belong together. They get a header there.
 		std::string path = {}; // Of this demo, with its folders. Empty for everything else.
 		Show show = Show::SIMPLE;
+		bool own = false; // A camera preset of the player, which can be removed.
 	};
 
 	// How far the demo is that plays now, in seconds.
@@ -598,6 +599,9 @@ namespace camera
 		void DrawFirstSteps(Canvas& canvas, const Area& area);
 		void DrawSettings(Canvas& canvas);
 		std::vector<MenuAction> ShownButtons() const;
+		// Not every camera or preset has this one.
+		bool Offers(MenuAction action) const;
+		bool OwnPreset() const { return setting >= 0 && setting < static_cast<int>(settings.size()) && settings[setting].own; }
 		std::vector<MenuAction> TabButtons(MenuTab where, MenuPage from) const;
 		std::vector<MenuAction> CommonButtons() const;
 		// Of the ones on the screen. What can't do anything now only takes room there.

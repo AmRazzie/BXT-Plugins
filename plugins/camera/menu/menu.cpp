@@ -1201,7 +1201,7 @@ namespace camera
 		case MenuAction::DELETE_DEMO:
 			return SelectedDemo() && !SelectedDemo()->path.empty();
 		case MenuAction::REMOVE:
-			return page == MenuPage::KINDS || actions.Enabled(action);
+			return page == MenuPage::KINDS ? OwnPreset() : actions.Enabled(action);
 		case MenuAction::PLAY:
 			return (!ShowsDemos() && !demos_detached) || SelectedDemo();
 		case MenuAction::PLAY_FOLDER:
@@ -2594,14 +2594,19 @@ namespace camera
 		return some.empty() ? std::vector<MenuAction>{ first } : some;
 	}
 
+	bool Menu::Offers(MenuAction action) const
+	{
+		return action == MenuAction::TURN ? actions.Enabled(action) : action != MenuAction::REMOVE || page != MenuPage::KINDS || OwnPreset();
+	}
+
 	std::vector<MenuAction> Menu::ShownButtons() const
 	{
 		if (!tab_detached && (tab == MenuTab::OPTIONS || tab == MenuTab::DEMOS))
 			return {};
 		auto some = !tab_detached ? TabButtons(tab, page) : TabButtons(ButtonTab(), tab == ButtonTab() ? page : MenuPage::MAIN);
-		// Only some cameras have this, but the player can always change its place.
-		if (!ordering && !actions.Enabled(MenuAction::TURN))
-			some.erase(std::remove(some.begin(), some.end(), MenuAction::TURN), some.end());
+		// The player can always change the places of all of them.
+		if (!ordering)
+			some.erase(std::remove_if(some.begin(), some.end(), [&](MenuAction action) { return !Offers(action); }), some.end());
 		return tab_detached && !(tab == ButtonTab() && page == MenuPage::KINDS) ? Useful(some) : some;
 	}
 

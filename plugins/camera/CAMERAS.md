@@ -311,7 +311,7 @@ Texts that belong to a place in the level need plugin API 8, and a plugin that u
 | **Watch an entity** | The same, but it stays where you are and only turns. |
 | **Follow your projectiles** | Follows behind [what you shoot and throw](#following-projectiles). |
 
-You can click a preset, or press its number in the list. To make your own, set up a camera the way you like it, and choose **Save as a preset** at the end of the list. It saves the zoom, what the camera follows and how, and its settings for following and switching, but not its place. If the camera follows a monster or an object, the preset is for whatever you aim at when you use it. Your presets are in `kinds.txt` in the plugin's folder, and **Remove preset** removes the selected one.
+You can click a preset, or press its number in the list. To make your own, set up a camera the way you like it, and choose **Save as a preset** at the end of the list. It saves the zoom, what the camera follows and how, and its settings for following and switching, but not its place. If the camera follows a monster or an object, the preset is for whatever you aim at when you use it. Your presets are in `kinds.txt` in the plugin's folder, and **Remove preset** removes the selected one. The presets that come with the plugin don't have that button.
 
 Before version 2.54, these were called kinds of cameras. The commands `bxt_camera_add_kind`, `bxt_camera_save_kind` and `bxt_camera_remove_kind` still work.
 

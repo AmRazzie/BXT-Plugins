@@ -44,7 +44,7 @@ namespace camera
 	{
 		std::vector<Choice> choices;
 		for (const auto action : some) {
-			if (action == MenuAction::TURN && !Enabled(action))
+			if (!Offers(action))
 				continue;
 			Choice choice;
 			choice.text = ButtonText(action);

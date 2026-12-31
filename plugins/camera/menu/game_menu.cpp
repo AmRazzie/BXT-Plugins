@@ -203,6 +203,7 @@ namespace camera
 					setting.group = row.group;
 					setting.show = row.show;
 					setting.info = row.info;
+					setting.own = row.own;
 					if (setting.slider) {
 						setting.value = row.cvar ? api->cvar_float(plugin, row.cvar) : row.number;
 						setting.text = NumberText(setting.value);

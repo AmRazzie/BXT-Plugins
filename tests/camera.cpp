@@ -7873,9 +7873,11 @@ static void TestKinds(const std::filesystem::path& file)
 	for (int i = 0; i < 4; ++i)
 		key(K_UPARROW);
 	key(K_DEL);
-	CHECK(drawn("This preset is always there."));
+	// The ones of the plugin can't be removed, so they have no button for it.
+	CHECK(!drawn("Remove preset") && !drawn("Removed the camera preset") && drawn("mine"));
 	for (int i = 0; i < 4; ++i)
 		key(K_DOWNARROW);
+	CHECK(drawn("Remove preset"));
 	key(K_DEL);
 	CHECK(drawn("Removed the camera preset \"mine\".") && !drawn("mine\n"));
 	key(K_ESCAPE);

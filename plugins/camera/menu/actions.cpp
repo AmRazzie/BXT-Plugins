@@ -108,7 +108,7 @@ namespace camera
 		switch (tab) {
 		case MenuTab::CAMERAS:
 			if (page == MenuPage::KINDS)
-				return { MenuAction::ADD, MenuAction::REMOVE, MenuAction::SETTINGS };
+				return { MenuAction::ADD, MenuAction::SETTINGS, MenuAction::REMOVE };
 			return { MenuAction::ADD, MenuAction::PLACE, MenuAction::CONTROL, MenuAction::REMOVE, MenuAction::LOCK, MenuAction::UNDO,
 				// Not every camera has this one, so the others stay where they are without it.
 				MenuAction::TURN };

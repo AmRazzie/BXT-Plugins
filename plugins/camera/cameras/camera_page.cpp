@@ -339,9 +339,11 @@ namespace camera
 			std::vector<Row> Kinds() override
 			{
 				std::vector<Row> rows;
-				for (const auto& kind : camera::Kinds())
+				for (const auto& kind : camera::Kinds()) {
 					rows.push_back(With({ kind.name, nullptr, 0, 0, 1, { kind.text }, 0,
 						[name = kind.name](int) { return RunCommand(AddKindCommand, { name.c_str() }); } }, "Enter or a click adds a camera like this where you are."));
+					rows.back().own = kind.own;
+				}
 				return rows;
 			}
 

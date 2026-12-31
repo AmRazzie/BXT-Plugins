@@ -32,6 +32,7 @@ namespace camera
 		std::string path = {}; // Of a demo, see Setting.
 		Show show = Show::SIMPLE;
 		bool info = false; // Only to read.
+		bool own = false; // See Setting.
 	};
 	// The same row with its explanation.
 	Row With(Row row, const std::string& help, Show show = Show::SIMPLE);
