@@ -242,12 +242,12 @@ namespace hli::pick
 		const auto best = Get(chosen);
 		for (const auto& one : found)
 			if (&one != best)
-				Frame(canvas, one.area, 1, { 1, 1, 1, 0.4f });
+				Frame(canvas, one.area, 1, one.monster.tracked ? GREEN : Color{ 1, 1, 1, 0.4f });
 		if (!best)
 			return;
 		const auto& area = best->area;
 		Frame(canvas, area, 2, ACCENT);
-		const auto text = std::to_string(best->monster.index) + ": " + best->monster.text;
+		const auto text = std::to_string(best->monster.index) + ": " + best->monster.text + (best->monster.tracked ? " (tracked)" : "");
 		const int width = canvas.TextWidth(text) + 2 * GAP, height = canvas.line + 4;
 		// Above it, or in it if there's no room.
 		const Area label{ std::max(std::min(area.x + (area.width - width) / 2, canvas.width - width), 0), area.y >= height ? area.y - height : area.y + 2, width, height };

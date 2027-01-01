@@ -1,5 +1,5 @@
-// Clicking monsters in the level, the same way as in the camera plugin. All of them have a frame while the pointer is out, and
-// the orange one is what a click takes. The mouse wheel goes to the next one.
+// Clicking monsters in the level, the same way as in the camera plugin. All of them have a frame while the pointer is out, green
+// if it's tracked, and the orange one is what a click takes. The mouse wheel goes to the next one.
 #pragma once
 
 #include <optional>

@@ -36,12 +36,15 @@ namespace hli
 		return { place[0], place[1], place[2] };
 	}
 
+	// What the player chose for one monster. This wins over everything that is for more of them.
+	enum class Choice { NONE, TRACKED, HIDDEN };
+
 	// All variables. The ones with hli_menu in their name are only for the menu.
 	extern struct Cvars
 	{
-		bxt_cvar *hide, *track_all, *excluded, *dead, *spawnflags, *squads, *nodes, *node_links, *cine, *cine_possess, *routes, *bbox, *sounds,
+		bxt_cvar *hide, *track_all, *types, *excluded, *text, *dead, *spawnflags, *squads, *nodes, *node_links, *cine, *cine_possess, *routes, *bbox, *sounds,
 			*sound_range, *sound_links, *bigmomma, *demo;
-		bxt_cvar *menu_speed, *menu_transparency, *menu_position, *menu_size, *menu_keys;
+		bxt_cvar *menu_speed, *menu_transparency, *menu_position, *menu_size, *menu_keys, *menu_keep_pointer;
 	} cvars;
 
 	bool On(bxt_cvar* cvar);

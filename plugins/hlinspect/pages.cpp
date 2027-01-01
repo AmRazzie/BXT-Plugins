@@ -12,7 +12,7 @@ namespace hli
 	namespace
 	{
 		using Kind = Row::Kind;
-		enum Tab { MONSTERS, SHOW, FILTERS, OPTIONS };
+		enum Tab { MONSTERS, SHOW, OPTIONS };
 
 		std::optional<KnownMonster> selected; // It can be gone by now.
 
@@ -64,12 +64,6 @@ namespace hli
 			return row;
 		}
 
-		void ToggleType(const std::string& classname)
-		{
-			if (!filter::Remove(classname))
-				filter::Add(classname);
-		}
-
 		void AskForName(const KnownMonster& monster)
 		{
 			Row row{ Kind::VALUE, "Name" };
@@ -99,19 +93,25 @@ namespace hli
 			rows.insert(rows.begin() + header, Header("Squad of " + std::to_string(rows.size() - header)));
 		}
 
+		std::vector<KnownMonster> EveryoneWithSquads()
+		{
+			scene::Want want;
+			want.squad = true;
+			return Everyone(want);
+		}
+
 		std::vector<Row> Details(const std::vector<KnownMonster>& all, KnownMonster monster)
 		{
 			std::vector<Row> rows = { Header(NumberAndText(monster)) };
-			rows.push_back(Switch("Always show its text", monster.tracked, "It has its text also if a filter leaves it out, or if \"Text next to all\" is off.",
+			rows.push_back(Switch("Track this monster", monster.tracked, "Its text, route, lines and box are only in the level while it's tracked. The tab Show has what you see of them.",
 				[monster](bool on) { Track(monster, on); }));
 			Row name{ Kind::VALUE, "Name", monster.name.empty() ? "click to type" : monster.name, "A name that is easier to find. An empty name brings back the old one.",
 				&WHITE, monster.name.empty() ? &GRAY : &WHITE };
 			name.types = [monster](const std::string& text) { Rename(monster, text); };
 			name.typed_first = monster.name;
 			rows.push_back(name);
-			rows.push_back(Switch("Leave out this type", filter::Has(monster.classname),
-				"No text, routes and sound lines for " + monster.classname + ". The tab Filters has everything that is left out.",
-				[monster](bool) { ToggleType(monster.classname); }));
+			rows.push_back(Switch("Track its type", IsTypeTracked(monster.classname), "All of " + monster.classname + ", also the ones that appear later.",
+				[monster](bool on) { TrackType(monster.classname, on); }));
 			if (!ReadMind(monster))
 				return rows;
 
@@ -151,34 +151,121 @@ namespace hli
 			return rows;
 		}
 
+		Row MonsterRow(const KnownMonster& monster)
+		{
+			const bool all = On(cvars.track_all), on = monster.tracked;
+			Row row{ Kind::VALUE, "  " + NumberAndText(monster), on ? (all ? "hide" : "remove") : all ? "show" : "track",
+				"Click it to see what it's doing. A right click shows what you can do.", on || !all ? &WHITE : &GRAY, on ? &GRAY : &GREEN };
+			row.follows = true;
+			row.change = [monster](bool) { pages::Select(monster); };
+			row.press = [monster, on] { Track(monster, !on); };
+			row.press_help = on ? "Nothing about this monster is in the level then." : "Shows this monster in the level.";
+			const bool type = IsTypeTracked(monster.classname);
+			row.choices = {
+				{ on ? "Stop tracking it" : "Track it", row.press },
+				{ "Track only this one", [monster] { StopTracking(); Track(monster, true); } },
+				{ (type ? "Stop tracking all of " : "Track all of ") + monster.classname, [monster, type] { TrackType(monster.classname, !type); } },
+				{ "Rename", [monster] { AskForName(monster); } },
+			};
+			row.selected = selected && monster.Same(*selected);
+			return row;
+		}
+
+		Row TypeRow(const std::string& type, size_t count, const std::string& value, bool on)
+		{
+			Row row{ Kind::VALUE, type + " (" + std::to_string(count) + ")", value,
+				on ? "All monsters like that, also the ones that appear later." : "No monsters like that anymore, also the ones that appear later.", &ACCENT, on ? &GREEN : &GRAY };
+			row.change = [type, on](bool) { TrackType(type, on); };
+			row.press = [type, on] { TrackType(type, on); };
+			return row;
+		}
+
+		using Group = std::pair<std::string, std::vector<const KnownMonster*>>;
+
+		// Takes the monsters that are in one of the groups away from the others.
+		std::vector<Group> TakeGroups(const std::vector<std::string>& types, std::vector<const KnownMonster*>& monsters)
+		{
+			std::vector<Group> groups;
+			for (const auto& type : types) {
+				Group group{ type, {} };
+				std::vector<const KnownMonster*> rest;
+				for (const auto monster : monsters)
+					(filter::Matches(type, { monster->classname, monster->targetname, monster->name }) ? group.second : rest).push_back(monster);
+				monsters = rest;
+				groups.push_back(group);
+			}
+			// The ones that aren't on this map are less interesting.
+			std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) { return !a.second.empty() && b.second.empty(); });
+			return groups;
+		}
+
+		void AddGroups(std::vector<Row>& rows, const std::vector<Group>& groups, const std::string& value, bool on)
+		{
+			for (const auto& group : groups) {
+				rows.push_back(TypeRow(group.first, group.second.size(), value, on));
+				for (const auto monster : group.second)
+					rows.push_back(MonsterRow(*monster));
+			}
+		}
+
+		std::vector<std::string> TypesOf(const std::vector<const KnownMonster*>& monsters)
+		{
+			std::vector<std::string> types;
+			for (const auto monster : monsters)
+				if (std::find(types.begin(), types.end(), monster->classname) == types.end())
+					types.push_back(monster->classname);
+			return types;
+		}
+
+		// The tracked monsters are first, so that they are easy to find. With all of them tracked, it's about the hidden ones.
+		std::vector<Row> MonsterList(const std::vector<KnownMonster>& monsters)
+		{
+			const bool all = On(cvars.track_all);
+			std::vector<const KnownMonster*> tracked, others;
+			for (const auto& monster : monsters)
+				(monster.tracked ? tracked : others).push_back(&monster);
+
+			std::vector<Row> rows = { Header("Tracked: " + std::to_string(tracked.size())) };
+			// The ones without a group are before the groups, so that they don't look like a part of the last one.
+			const auto tracked_groups = TakeGroups(all ? TypesOf(tracked) : filter::types.Names(), tracked);
+			for (const auto monster : tracked)
+				rows.push_back(MonsterRow(*monster));
+			AddGroups(rows, tracked_groups, all ? "hide type" : "remove type", false);
+			if (rows.size() == 1)
+				rows.push_back(Note("Nothing yet. Click \"track\"."));
+
+			rows.push_back(Header((all ? "Hidden: " : "Others here: ") + std::to_string(others.size())));
+			const auto other_groups = TakeGroups(all ? filter::left_out.Names() : TypesOf(others), others);
+			for (const auto monster : others)
+				rows.push_back(MonsterRow(*monster));
+			AddGroups(rows, other_groups, all ? "show type" : "track type", true);
+
+			Row add{ Kind::VALUE, all ? "Hide a type or a name" : "Track a type or a name", "click to type",
+				"Such as monster_scientist. * is any text, so monster_human_* is for all of the soldiers.", &WHITE, &GRAY };
+			add.types = [all](const std::string& name) {
+				if (name.empty())
+					return;
+				if (filter::Valid(name))
+					TrackType(name, !all);
+				menu.Tell(!filter::Valid(name) ? "The name can't have | in it." : (all ? "Hidden: " : "Tracked: ") + name);
+			};
+			rows.push_back(add);
+			if (all && !filter::HasDefaults())
+				rows.push_back(Button("Hide the usual ones again", "Cockroaches, barnacles, satchel charges and turrets. The other hidden ones stay.", filter::AddDefaults));
+			return rows;
+		}
+
 		Lists MonstersTab()
 		{
 			const auto problem = Problem();
 			if (!problem.empty())
 				return { { Header("Monsters"), Note(problem) } };
-			scene::Want want;
-			want.squad = true;
-			want.route = true; // Any of these also reads the state. This is the fastest one.
-			const auto all = Everyone(want);
-			std::vector<Row> list = { Header("Monsters here: " + std::to_string(all.size())) };
+			const auto all = Everyone();
 			std::vector<Row> details = { Header("Details"), Note("Click a monster in the list or in the level.") };
-			for (const auto& monster : all) {
-				Row row{ Kind::VALUE, NumberAndText(monster), monster.state ? StateName(*monster.state) : "",
-					"Gray ones are left out by a filter. A right click shows what you can do.", LeftOut(monster) ? &GRAY : &WHITE, &GRAY };
-				row.follows = true;
-				row.change = [monster](bool) { pages::Select(monster); };
-				row.choices = {
-					{ monster.tracked ? "Don't always show its text" : "Always show its text", [monster] { Track(monster, !monster.tracked); } },
-					{ "Rename", [monster] { AskForName(monster); } },
-					{ filter::Has(monster.classname) ? "Don't leave out " + monster.classname : "Leave out " + monster.classname, [monster] { ToggleType(monster.classname); } },
-				};
-				if (selected && monster.Same(*selected)) {
-					row.selected = true;
-					details = Details(all, monster);
-				}
-				list.push_back(row);
-			}
-			return { list, details };
+			for (const auto& monster : all)
+				if (selected && monster.Same(*selected))
+					details = Details(EveryoneWithSquads(), monster);
+			return { MonsterList(all), details };
 		}
 
 		Lists ShowTab()
@@ -193,8 +280,8 @@ namespace hli
 			radius.available = scripts;
 			return {
 				{
-					Header("Monsters"),
-					Variable("Text next to all monsters", cvars.track_all, "What every monster thinks and does. The filters leave some of them out."),
+					Header("Tracked monsters"),
+					Variable("Text", cvars.text, "What each tracked monster thinks and does."),
 					Variable("Spawn flags in the text", cvars.spawnflags, "What the map says about the monster, such as that it waits until you provoke it."),
 					dead_row,
 					Variable("Squads and their leaders", cvars.squads, "Yellow lines go to the leader of each squad, which has a pyramid above it."),
@@ -219,33 +306,6 @@ namespace hli
 					Variable("Save the data in demos", cvars.demo, "Demos that you record have all of this, so you can turn it on when you watch them."),
 				},
 			};
-		}
-
-		Lists FiltersTab()
-		{
-			std::vector<Row> rows = { Header("Left out") };
-			for (const auto& name : filter::Names()) {
-				Row row{ Kind::VALUE, name, "remove", "Click it to show these monsters again.", &WHITE, &GRAY };
-				row.change = [name](bool) { filter::Remove(name); };
-				rows.push_back(row);
-			}
-			if (rows.size() == 1)
-				rows.push_back(Note("Nothing"));
-			Row add{ Kind::VALUE, "Add a type or a name", "click to type", "Such as monster_scientist. * is any text, so monster_human_* is for all of the soldiers.", &WHITE, &GRAY };
-			add.types = [](const std::string& name) {
-				if (name.empty())
-					return;
-				menu.Tell(!filter::Valid(name) ? "The name can't have | in it." : filter::Add(name) ? "Left out: " + name : "\"" + name + "\" is already left out.");
-			};
-			return { rows, {
-				Header("Change the filters"),
-				add,
-				Button("Add the ones from the start", "Cockroaches, barnacles, satchel charges and turrets. The other filters stay.", filter::AddDefaults),
-				Button("Remove all", "Every monster is shown then.", filter::Clear),
-				Header("What they do"),
-				Note("No text, routes and sound lines."),
-				Note("Tracked monsters always have them."),
-			} };
 		}
 
 		// For something that the player drags. The value is empty while it's automatic.
@@ -276,6 +336,7 @@ namespace hli
 			return { {
 				Header("Look"),
 				Slider("Transparency", cvars.menu_transparency, 0, 100, 5, "%", "How much you see through the menu. The text stays as it is."),
+				Variable(ActionName(Action::KEEP_POINTER), cvars.menu_keep_pointer, ActionHelp(Action::KEEP_POINTER)),
 				Slider("Pointer speed", cvars.menu_speed, 0.1f, 5, 0.1f, "", "How fast the mouse moves the pointer in the menu."),
 				Automatic("Position", cvars.menu_position, "Drag the top of the menu to move it."),
 				Automatic("Size", cvars.menu_size, "Drag an edge or a corner of the menu to change its size."),
@@ -285,16 +346,16 @@ namespace hli
 		class Pages : public MenuHost
 		{
 		public:
-			std::vector<std::string> Tabs() override { return { "Monsters", "Show", "Filters", "Options" }; }
+			std::vector<std::string> Tabs() override { return { "Monsters", "Show", "Options" }; }
 
 			Lists Rows(int tab) override
 			{
-				return tab == MONSTERS ? MonstersTab() : tab == SHOW ? ShowTab() : tab == FILTERS ? FiltersTab() : OptionsTab();
+				return tab == MONSTERS ? MonstersTab() : tab == SHOW ? ShowTab() : OptionsTab();
 			}
 
 			bool Enabled(Action button) override
 			{
-				return (button != Action::TRACK && button != Action::RENAME && button != Action::LEAVE_OUT) || pages::Selected();
+				return (button != Action::TRACK && button != Action::RENAME && button != Action::TRACK_TYPE) || pages::Selected();
 			}
 
 			bool IsOn(Action button) override
@@ -302,8 +363,9 @@ namespace hli
 				const auto monster = pages::Selected();
 				switch (button) {
 				case Action::TRACK: return monster && monster->tracked;
-				case Action::LEAVE_OUT: return monster && filter::Has(monster->classname);
-				case Action::ALL_TEXTS: return On(cvars.track_all);
+				case Action::TRACK_TYPE: return monster && IsTypeTracked(monster->classname);
+				case Action::TRACK_ALL: return On(cvars.track_all);
+				case Action::KEEP_POINTER: return On(cvars.menu_keep_pointer);
 				case Action::HIDE: return On(cvars.hide);
 				default: return false;
 				}
@@ -320,11 +382,13 @@ namespace hli
 						Track(*monster, !monster->tracked);
 					break;
 				case Action::RENAME: menu.ShowTab(MONSTERS); break;
-				case Action::LEAVE_OUT:
+				case Action::TRACK_TYPE:
 					if (monster)
-						ToggleType(monster->classname);
+						TrackType(monster->classname, !IsTypeTracked(monster->classname));
 					break;
-				case Action::ALL_TEXTS: toggle(cvars.track_all); break;
+				case Action::TRACK_ALL: toggle(cvars.track_all); break;
+				case Action::STOP_ALL: StopTracking(); break;
+				case Action::KEEP_POINTER: toggle(cvars.menu_keep_pointer); break;
 				case Action::HIDE: toggle(cvars.hide); break;
 				default: break;
 				}
@@ -340,6 +404,7 @@ namespace hli
 			float Transparency() override { return Number(cvars.menu_transparency, 0, 100) / 100; }
 			std::vector<std::string> PlayerKeys() override { return input::PlayerKeys(); }
 			bool KeysNeedPointer() override { return !InDemo(); }
+			bool KeepsPointer() override { return On(cvars.menu_keep_pointer); }
 			double Time() override { return Now(); }
 		};
 

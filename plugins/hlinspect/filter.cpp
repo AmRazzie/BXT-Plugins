@@ -22,33 +22,34 @@ namespace hli::filter
 			return names;
 		}
 
-		void Save(const std::vector<std::string>& names)
-		{
-			// All of them are in one variable, so that they are remembered after restarting the game.
-			std::string text;
-			for (const auto& name : names)
-				text += (text.empty() ? "" : std::string(1, SEPARATOR)) + name;
-			Set(cvars.excluded, text);
-		}
-
 		std::vector<std::string>::iterator Find(std::vector<std::string>& names, const std::string& name)
 		{
 			return std::find_if(names.begin(), names.end(), [&](const auto& other) { return Lower(other) == Lower(name); });
 		}
 	}
 
-	std::vector<std::string> Names()
+	List types(cvars.types), left_out(cvars.excluded);
+
+	void List::Save(const std::vector<std::string>& names)
 	{
-		return Split(Text(cvars.excluded));
+		std::string text;
+		for (const auto& name : names)
+			text += (text.empty() ? "" : std::string(1, SEPARATOR)) + name;
+		Set(cvar, text);
 	}
 
-	bool Has(const std::string& name)
+	std::vector<std::string> List::Names() const
+	{
+		return Split(Text(cvar));
+	}
+
+	bool List::Has(const std::string& name) const
 	{
 		auto names = Names();
 		return Find(names, name) != names.end();
 	}
 
-	bool Add(const std::string& name)
+	bool List::Add(const std::string& name)
 	{
 		auto names = Names();
 		if (Find(names, name) != names.end())
@@ -58,7 +59,7 @@ namespace hli::filter
 		return true;
 	}
 
-	bool Remove(const std::string& name)
+	bool List::Remove(const std::string& name)
 	{
 		auto names = Names();
 		const auto found = Find(names, name);
@@ -69,7 +70,14 @@ namespace hli::filter
 		return true;
 	}
 
-	void Clear()
+	void List::RemoveMatching(const std::string& name)
+	{
+		auto names = Names();
+		names.erase(std::remove_if(names.begin(), names.end(), [&](const auto& pattern) { return filter::Matches(pattern, name); }), names.end());
+		Save(names);
+	}
+
+	void List::Clear()
 	{
 		Save({});
 	}
@@ -77,7 +85,13 @@ namespace hli::filter
 	void AddDefaults()
 	{
 		for (const auto& name : Split(DEFAULTS))
-			Add(name);
+			left_out.Add(name);
+	}
+
+	bool HasDefaults()
+	{
+		const auto names = Split(DEFAULTS);
+		return std::all_of(names.begin(), names.end(), [](const auto& name) { return left_out.Has(name); });
 	}
 
 	bool Valid(const std::string& name)
@@ -112,16 +126,13 @@ namespace hli::filter
 		return std::any_of(names.begin(), names.end(), [&](const auto& name) { return !name.empty() && Matches(pattern, name); });
 	}
 
-	bool Excludes(std::initializer_list<std::string> names)
+	bool List::Matches(std::initializer_list<std::string> names)
 	{
-		// This is asked for every monster in every frame, and the variable rarely changes.
-		static std::string parsed_from;
-		static std::vector<std::string> parsed;
-		const auto value = Text(cvars.excluded);
+		const auto value = Text(cvar);
 		if (value != parsed_from) {
 			parsed_from = value;
 			parsed = Split(value);
 		}
-		return std::any_of(parsed.begin(), parsed.end(), [&](const auto& pattern) { return Matches(pattern, names); });
+		return std::any_of(parsed.begin(), parsed.end(), [&](const auto& pattern) { return filter::Matches(pattern, names); });
 	}
 }

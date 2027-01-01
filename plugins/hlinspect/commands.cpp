@@ -48,7 +48,7 @@ namespace hli
 				return;
 			}
 			const auto entity = game::Aimed();
-			if (!entity || !track::Add(*entity)) {
+			if (!entity || !track::Choose(*entity, Choice::TRACKED)) {
 				Print("Aim at a monster.");
 				return;
 			}
@@ -105,10 +105,13 @@ namespace hli
 
 		void ForgetTracked(const Args&)
 		{
-			if (InDemo())
-				demo::TrackNone();
-			else
+			filter::types.Clear();
+			if (InDemo()) {
+				demo::ForgetChoices();
+				demo::ForgetNames();
+			} else {
 				track::Clear();
+			}
 			if (On(cvars.track_all))
 				Print("hli_npc_track_all is still 1, so the monsters are shown.");
 		}
@@ -123,13 +126,15 @@ namespace hli
 				any = true;
 			};
 			for (const auto& monster : Everyone())
-				if (HasText(monster))
+				if (monster.tracked)
 					print(NumberAndText(monster));
 			if (!InDemo())
 				for (const auto& record : track::All()) {
 					if (!record.entity.Get())
 						print(track::Label(record) + " (not here, last seen on " + record.last_map + ")");
-					else if (!record.shown && !On(cvars.track_all))
+					else if (record.choice == Choice::HIDDEN)
+						print(std::to_string(record.entity.index) + ": " + track::Label(record) + " (hidden)");
+					else if (record.choice == Choice::NONE && !On(cvars.track_all) && !filter::types.Matches({ record.classname, record.targetname, record.name }))
 						print(std::to_string(record.entity.index) + ": " + track::Label(record) + " (only named, not tracked)");
 				}
 			if (!any)
@@ -144,7 +149,7 @@ namespace hli
 				Print("* is any text, such as monster_human_*. The name can't have | in it.");
 				return;
 			}
-			if (!filter::Add(name)) {
+			if (!filter::left_out.Add(name)) {
 				Print("\"" + name + "\" is already left out.");
 				return;
 			}
@@ -152,18 +157,18 @@ namespace hli
 			const auto count = std::count_if(all.begin(), all.end(), [&](const KnownMonster& one) {
 				return filter::Matches(name, { one.classname, one.targetname, one.name });
 			});
-			Print("hli_npc_track_all, routes and sound lines leave out \"" + name + "\". Monsters like that here now: " + std::to_string(count));
+			Print("hli_npc_track_all leaves out \"" + name + "\". Monsters like that here now: " + std::to_string(count));
 		}
 
 		void DontLeaveOut(const Args& args)
 		{
 			const auto name = Join(args);
-			Print("\"" + name + (filter::Remove(name) ? "\" isn't left out anymore." : "\" isn't in the list. hli_npc_track_exclude_list shows it."));
+			Print("\"" + name + (filter::left_out.Remove(name) ? "\" isn't left out anymore." : "\" isn't in the list. hli_npc_track_exclude_list shows it."));
 		}
 
 		void ListLeftOut(const Args&)
 		{
-			const auto names = filter::Names();
+			const auto names = filter::left_out.Names();
 			for (const auto& name : names)
 				Print(name);
 			if (names.empty())
@@ -174,7 +179,7 @@ namespace hli
 		{
 			filter::AddDefaults();
 			std::string text;
-			for (const auto& name : filter::Names())
+			for (const auto& name : filter::left_out.Names())
 				text += (text.empty() ? "" : ", ") + name;
 			Print("Left out: " + text);
 		}
@@ -219,7 +224,7 @@ namespace hli
 			{ "hli_npc_track_exclude", LeaveOut },
 			{ "hli_npc_track_exclude_del", DontLeaveOut },
 			{ "hli_npc_track_exclude_list", ListLeftOut },
-			{ "hli_npc_track_exclude_clear", [](const Args&) { filter::Clear(); } },
+			{ "hli_npc_track_exclude_clear", [](const Args&) { filter::left_out.Clear(); } },
 			{ "hli_npc_track_exclude_defaults", AddDefaults },
 			{ "hli_cine_radius_all", [](const Args&) { ShowAllRadius(true); } },
 			{ "hli_cine_radius_nearest_add", [](const Args&) {

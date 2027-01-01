@@ -253,7 +253,7 @@ namespace hli::show
 			std::vector<Vec3> route_lines, script_lines, sound_lines;
 			std::vector<const KnownMonster*> members;
 			for (const auto& monster : all) {
-				if (!monster.tracked && HiddenAsDead(monster))
+				if (!monster.tracked)
 					continue;
 				if (boxes) {
 					// These are more accurate than absmin and absmax, for example for alien grunts.
@@ -262,9 +262,6 @@ namespace hli::show
 				}
 				if (scripts && monster.script)
 					AddLine(script_lines, *monster.script, monster.origin);
-				// The filters are only for the rest.
-				if (!monster.tracked && LeftOut(monster))
-					continue;
 				if (routes)
 					for (size_t i = 1; i < monster.route.size(); ++i)
 						AddLine(route_lines, monster.route[i - 1], monster.route[i]);
@@ -327,8 +324,9 @@ namespace hli::show
 			return;
 		bxt_screen screen;
 		api->screen(plugin, &screen);
-		for (auto& monster : Everyone()) {
-			if (!HasText(monster))
+		const bool text = On(cvars.text);
+		for (auto& monster : text ? Everyone() : std::vector<KnownMonster>()) {
+			if (!monster.tracked)
 				continue;
 			const auto place = smooth::Origin(monster.id, monster.origin, monster.step, GameTime());
 			int x, y;

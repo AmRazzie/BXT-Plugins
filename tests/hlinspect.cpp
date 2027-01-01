@@ -55,7 +55,7 @@ namespace
 		if (good)
 			return;
 		++failures;
-		std::cout << "FAILED: " << what << '\n';
+		std::cout << "FAILED: " << what << std::endl;
 	}
 
 	// What was drawn since the last frame.
@@ -695,7 +695,7 @@ namespace
 		Frame();
 		Has("62: monster_scientist_dead");
 		Has("Combat");
-		Check(Points(BXT_LINES) == 37 * 24, "a box for every monster");
+		Check(Points(BXT_LINES) == 36 * 24, "a box for every tracked monster");
 		cvars["hli_npc_dead"] = "1";
 		cvars["hli_bbox"] = cvars["hli_sounds"] = "0";
 		cvars["hli_hide"] = "1";
@@ -742,13 +742,101 @@ namespace
 		Check(cvars["hli_npc_track_excluded"] == hli::filter::DEFAULTS, "the other filters stay");
 	}
 
+	// Clicks the value at the end of the row with this text.
+	void ClickValue(const std::string& text, const std::string& value)
+	{
+		// The same text can also be somewhere else, for example over the details.
+		const auto found = std::find_if(texts.begin(), texts.end(), [&](const auto& one) {
+			return one.text == value && std::any_of(texts.begin(), texts.end(), [&](const auto& row) {
+				return row.y == one.y && row.x < one.x && row.text.find(text) != std::string::npos;
+			});
+		});
+		Check(found != texts.end(), "\"" + text + "\" has the value \"" + value + "\"");
+		if (found == texts.end())
+			return;
+		MoveTo(found->x + 3.0f, found->y + 5.0f);
+		Press(K_MOUSE1);
+		Frame();
+	}
+
+	bool IsTracked(int index)
+	{
+		for (const auto& monster : hli::Everyone())
+			if (monster.index == index)
+				return monster.tracked;
+		return false;
+	}
+
+	void TestTracking()
+	{
+		const auto find = [](int index) {
+			for (const auto& monster : hli::Everyone())
+				if (monster.index == index)
+					return monster;
+			return hli::KnownMonster();
+		};
+		cvars["hli_npc_track_all"] = "0";
+		cvars["hli_npc_text"] = cvars["hli_bbox"] = "1";
+		Frame();
+		Check(texts.empty() && vertices.empty(), "nothing is tracked at first");
+		hli::Track(find(42), true);
+		Frame();
+		Check(Points(BXT_LINES) == 24, "only the tracked one has a box");
+		Has("monster_human_grunt");
+		cvars["hli_npc_text"] = "0";
+		Frame();
+		Check(texts.empty() && Points(BXT_LINES) == 24, "without the text");
+		cvars["hli_npc_text"] = "1";
+
+		hli::TrackType("monster_human_grunt", true);
+		Check(IsTracked(41) && IsTracked(42) && IsTracked(43) && !IsTracked(57), "tracking a type");
+		MakeMonster(70, "monster_human_grunt", 0, 1, 0);
+		Check(IsTracked(70), "one that appears later");
+		edicts[70] = {};
+		hli::Track(find(43), false);
+		Check(IsTracked(41) && !IsTracked(43), "one of a tracked type is hidden");
+		hli::TrackType("monster_human_grunt", true);
+		Check(IsTracked(43), "tracking the type again also has that one");
+		hli::TrackType("monster_human_grunt", false);
+		Check(!IsTracked(41) && !IsTracked(42), "stopping a type also stops the ones that were tracked before");
+		hli::TrackType("monster_barnacle", true);
+		Check(IsTracked(61), "a type that is left out of all can be tracked");
+		hli::TrackType("monster_barnacle", false);
+		hli::TrackType("monster_scientist_dead", true);
+		Check(IsTracked(62), "a type that is always dead can be tracked");
+		hli::StopTracking();
+		Check(!IsTracked(62), "nothing is tracked again");
+
+		cvars["hli_npc_track_all"] = "1";
+		Check(IsTracked(41) && !IsTracked(61), "all without the ones that are left out");
+		hli::Track(find(41), false);
+		Check(!IsTracked(41) && IsTracked(42), "hiding one");
+		Check(find(42).text == "monster_human_grunt", "the hidden one doesn't have a number");
+		hli::Track(find(41), true);
+		hli::TrackType("monster_human_grunt", false);
+		Check(!IsTracked(41) && !IsTracked(42), "hiding a type");
+		hli::TrackType("monster_human_grunt", true);
+		Check(IsTracked(41) && IsTracked(42), "showing it again");
+		Check(cvars["hli_npc_track_excluded"] == hli::filter::DEFAULTS, "no other filter stays");
+		hli::TrackType("monster_human_*", false);
+		hli::TrackType("monster_human_grunt", true);
+		Check(IsTracked(41), "a type is shown although a filter with * hides it");
+		hli::TrackType("monster_human_grunt", false);
+		Check(!IsTracked(41), "and hidden again");
+		hli::filter::left_out.Clear();
+		hli::filter::AddDefaults();
+		hli::StopTracking();
+		cvars["hli_bbox"] = "0";
+	}
+
 	void TestMenu()
 	{
 		binds = { { "hli_menu", "F9" }, { "+forward", "w" }, { "+moveleft", "a" }, { "+use", "e" }, { "impulse 100", "f" } };
 		Press(K_F9);
 		Check(hli::menu.IsOpen(), "a bind opens the menu");
 		Frame();
-		Has("Monsters here: 37");
+		Has("Tracked: 0");
+		Has("Others here: 37");
 		Has("Hold ALT to use the mouse");
 		// Without the pointer, everything is for the game.
 		game_keys.clear();
@@ -770,13 +858,22 @@ namespace
 		Press('w');
 		Check(game_keys == std::vector<int>({ 'w' }), "the player can always walk");
 		SavePicture("monsters");
-		Click("Always show its text");
-		Has("on");
+		Check(!hli::pages::Selected()->tracked, "clicking the name only selects it");
+		ClickValue("41: monster_human_grunt", "track");
+		Check(IsTracked(41), "the button in the row");
+		Has("Tracked: 1");
+		ClickValue("41: monster_human_grunt", "remove");
+		Check(!IsTracked(41), "and back");
+		Click("Track this monster");
 		Press('t');
 		Frame();
 		Check(!hli::pages::Selected()->tracked, "the key of a button");
-		Click("Always show its text");
-		Check(hli::pages::Selected()->tracked, "a setting is on");
+		ClickValue("monster_human_grunt (3)", "track type");
+		Check(IsTracked(41) && IsTracked(43), "a whole type");
+		Has("monster_human_grunt (3)");
+		ClickValue("monster_human_grunt (3)", "remove type");
+		Check(!IsTracked(43), "no type");
+		ClickValue("41: monster_human_grunt", "track");
 
 		// Typing. Keys of the player also type then.
 		Press('n');
@@ -808,18 +905,34 @@ namespace
 
 		// The arrows select.
 		Press(K_DOWNARROW);
+		Press(K_DOWNARROW); // The first one is the type.
 		Frame();
 		Check(hli::pages::Selected()->index == 42, "the arrows go to the next monster");
 
 		// What a right click shows.
 		Click("57: monster_scientist", K_MOUSE1 + 1);
-		Has("Leave out monster_scientist");
+		Has("Track all of monster_scientist");
 		SavePicture("dropdown");
-		Click("Leave out monster_scientist");
-		Check(cvars["hli_npc_track_excluded"].find("|monster_scientist") != std::string::npos, "leaving out a type");
+		Click("Track all of monster_scientist");
+		Check(cvars["hli_npc_track_types"] == "monster_scientist", "tracking a type");
+		SavePicture("tracked");
 		Press('l');
 		Frame();
-		Check(cvars["hli_npc_track_excluded"] == hli::filter::DEFAULTS, "and not anymore");
+		Check(cvars["hli_npc_track_types"] == "" && !IsTracked(57) && IsTracked(41), "and not anymore");
+		Click("  57: monster_scientist", K_MOUSE1 + 1);
+		Click("Track only this one");
+		Check(IsTracked(57) && !IsTracked(41), "only this one");
+		Press('m');
+		Frame();
+		Has("Tracked: 35");
+		Press(K_HOME);
+		Frame();
+		ClickValue("41: bob", "hide");
+		Check(!IsTracked(41) && IsTracked(42), "hiding one of all");
+		SavePicture("all");
+		Click("Stop tracking all");
+		Has("Tracked: 0");
+		Check(cvars["hli_npc_track_all"] == "0", "not all anymore");
 
 		// Tabs and settings.
 		Press(K_TAB);
@@ -832,19 +945,22 @@ namespace
 		Click("Dead monsters", K_MOUSE1 + 1);
 		Check(cvars["hli_npc_dead"] == "0", "the values before");
 		Click("Dead monsters");
-		Click("Filters");
-		SavePicture("filters");
-		Click("monster_barnacle");
-		Check(cvars["hli_npc_track_excluded"].find("barnacle") == std::string::npos, "removing a filter");
-		Click("Add a type or a name");
-		Type("barney");
+		Click("Monsters");
+		for (int i = 0; i < 60; ++i)
+			Press(K_MWHEELDOWN);
+		MoveTo(Find("headcrab")->x, Find("headcrab")->y);
+		for (int i = 0; i < 20; ++i)
+			Press(K_MWHEELDOWN);
+		Frame();
+		Click("Track a type or a name");
+		Type("monster_head*");
 		Press(K_ENTER);
 		Frame();
-		Has("Left out: barney");
-		Click("Remove all");
-		Has("Nothing");
-		Click("Add the ones from the start");
-		Check(cvars["hli_npc_track_excluded"] == hli::filter::DEFAULTS, "the filters from the start");
+		Has("Tracked: monster_head*");
+		Check(IsTracked(100) && !IsTracked(41), "a type with *");
+		hli::StopTracking();
+		Frame();
+		Press(K_TAB);
 
 		// The search.
 		Press('i');
@@ -877,7 +993,7 @@ namespace
 		cvars["hli_menu_transparency"] = "10";
 		Frame();
 		// The button at the bottom has the same name.
-		const auto key_row = std::find_if(texts.begin(), texts.end(), [](const auto& text) { return text.text == "Always show text"; });
+		const auto key_row = std::find_if(texts.begin(), texts.end(), [](const auto& text) { return text.text == "Track"; });
 		MoveTo(key_row->x + 3.0f, key_row->y + 5.0f);
 		Press(K_MOUSE1);
 		Frame();
@@ -907,7 +1023,7 @@ namespace
 		MoveTo(left + 41, top + 61);
 		key_event(K_MOUSE1, 0);
 		Frame();
-		Check(Find("HLInspect")->y == corner.y + 60 && cvars["hli_menu_size"] != "", "the size of the menu");
+		Check(Find("HLInspect")->y > corner.y + 30 && cvars["hli_menu_size"] != "", "the size of the menu"); // A narrower one has more rows of buttons.
 		cvars["hli_menu_size"] = cvars["hli_menu_position"] = "";
 
 		// A right click on a free place keeps the pointer.
@@ -933,6 +1049,40 @@ namespace
 		Check(!hli::menu.IsOpen() && !engine_menu, "Esc closes the menu, and not the one of the game");
 		Run("hli_npc_track_del");
 
+		// The pointer can stay on.
+		Press(K_F9);
+		key_event(K_ALT, 1);
+		Press('k');
+		Frame();
+		key_event(K_ALT, 0);
+		Check(cvars["hli_menu_keep_pointer"] == "1", "its key");
+		Press('o');
+		Check(hli::menu.Tab() == 2, "the menu has the keys without holding one");
+		Press('o');
+		game_keys.clear();
+		Press('w');
+		Check(game_keys.size() == 1, "the player can still walk");
+		Press(K_ALT);
+		Frame();
+		Press('o');
+		Check(hli::menu.Tab() == 0 && game_keys.size() == 2, "the key for the pointer turns it off");
+		Has("Press ALT");
+		Press(K_ALT);
+		Press('o');
+		Check(hli::menu.Tab() == 2, "and on");
+		Press('o');
+		Press(K_ESCAPE);
+		Check(!hli::menu.IsOpen() && !engine_menu, "Esc closes the menu");
+		Press(K_F9);
+		Frame();
+		Press('k');
+		Check(cvars["hli_menu_keep_pointer"] == "0", "it's on when the menu opens");
+		Frame();
+		game_keys.clear();
+		Press('t');
+		Check(game_keys.size() == 1, "it's off again");
+		Press(K_F9);
+
 		// Without a key for the pointer, the menu has everything.
 		cvars["hli_menu_keys"] = "pointer=NONE open=F8";
 		Press(K_F8);
@@ -940,7 +1090,7 @@ namespace
 		game_keys.clear();
 		Press('o');
 		Press('w');
-		Check(game_keys.empty() && hli::menu.Tab() == 3, "the menu has all keys");
+		Check(game_keys.empty() && hli::menu.Tab() == 2, "the menu has all keys");
 		Press(K_F8);
 		Check(!hli::menu.IsOpen(), "its own key closes it");
 		cvars["hli_menu_keys"] = "";
@@ -972,6 +1122,11 @@ namespace
 		Press(K_MOUSE1);
 		Frame();
 		Check(hli::pages::Selected() && hli::pages::Selected()->index == 41, "clicking a monster in the level");
+		Check(IsTracked(41), "that also tracks it");
+		Has("41: monster_human_grunt (tracked)");
+		Press(K_MOUSE1 + 1);
+		Frame();
+		Check(!IsTracked(41) && hli::menu.IsOpen(), "a right click stops that");
 		Check(Points(BXT_LINES) == 24, "the selected one has a box");
 		MoveTo(width / 2 - 78.0f, height / 2 + 130.0f);
 		Has("42: monster_human_grunt");
@@ -1003,11 +1158,20 @@ namespace
 		Frame();
 		Check(!hli::menu.IsOpen(), "the menu is closed for picking");
 		key_event(K_ALT, 0);
-		Has("Click a monster.");
+		Has("Click monsters to track them");
+		hli::StopTracking();
 		MoveTo(width / 2 - 200.0f, height / 2 + 130.0f);
 		Press(K_MOUSE1);
 		Frame();
-		Check(hli::menu.IsOpen() && hli::pages::Selected()->index == 41, "picking opens the menu again");
+		MoveTo(width / 2 - 100.0f, height / 2 + 130.0f);
+		Press(K_MOUSE1);
+		Frame();
+		Check(!hli::menu.IsOpen() && IsTracked(41) && IsTracked(42), "picking several");
+		Press(K_MOUSE1 + 1);
+		Frame();
+		Check(!IsTracked(42), "a right click while picking");
+		Press(K_ESCAPE);
+		Check(hli::menu.IsOpen(), "the menu opens again after picking");
 		Press(K_ESCAPE);
 		Run("hli_pick");
 		Frame();
@@ -1017,7 +1181,7 @@ namespace
 		Press(K_ESCAPE);
 		Frame();
 		Check(!hli::menu.IsOpen(), "Esc stops picking");
-		HasNot("Click a monster.");
+		HasNot("Click monsters");
 
 		// In the view of a camera, which is in a corner.
 		Press(K_F9);
@@ -1090,7 +1254,16 @@ namespace
 			key_event(K_ALT, 0);
 			Press('t');
 			Frame();
-			Check(hli::pages::Selected()->tracked, which + "keys work without the pointer");
+			Check(hli::menu.Tab() == 0 && !hli::pages::Selected()->tracked, which + "keys work without the pointer");
+			cvars["hli_npc_track_all"] = "0";
+			Frame();
+			if (own) {
+				Check(IsTracked(41) && !IsTracked(57), which + "what was tracked while recording");
+				hli::TrackType("monster_human_grunt", false);
+				Check(!IsTracked(41), which + "stopping the recorded ones of a type");
+			}
+			hli::StopTracking();
+			cvars["hli_npc_track_all"] = "1";
 			Press(K_ESCAPE);
 			Check(!hli::menu.IsOpen() && !engine_menu, which + "the engine doesn't open its menu");
 			StopDemo();
@@ -1127,6 +1300,7 @@ int main()
 	TestSmooth();
 	TestTexts();
 	TestCommands();
+	TestTracking();
 	TestMenu();
 	TestPicking();
 	TestDemo();
