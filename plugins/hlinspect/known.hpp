@@ -9,7 +9,8 @@ namespace hli
 	struct KnownMonster : Monster // Its name is the one from the player.
 	{
 		std::string text; // What the player reads as its name.
-		bool tracked = false; // On its own, and not with hli_npc_track_all.
+		Choice choice = Choice::NONE;
+		bool tracked = false; // It's shown, for any reason.
 
 		bool Same(const KnownMonster& other) const { return id == other.id && entity == other.entity; }
 	};
@@ -22,12 +23,15 @@ namespace hli
 
 	// Whether hli_npc_dead leaves the monster out. This doesn't apply to monsters that are tracked on their own.
 	bool HiddenAsDead(const Monster& monster);
-	// Whether a filter leaves it out.
-	bool LeftOut(const KnownMonster& monster);
-	// Whether it has the text next to it.
-	bool HasText(const KnownMonster& monster);
+	bool TrackedByType(const Monster& monster);
 
+	// Everything is only drawn for the tracked monsters. Without tracking, the monster is hidden, also if its type is tracked.
 	void Track(const KnownMonster& monster, bool on);
+	// For a type or a name, also with *. With hli_npc_track_all, this hides them or shows them again.
+	void TrackType(const std::string& type, bool on);
+	bool IsTypeTracked(const std::string& classname);
+	// Also turns off hli_npc_track_all. The names stay, and what that leaves out.
+	void StopTracking();
 	// Without a name, it has the one from the game again.
 	void Rename(const KnownMonster& monster, const std::string& name);
 

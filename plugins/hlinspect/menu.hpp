@@ -36,7 +36,7 @@ namespace hli
 		DISABLED{ 0.36f, 0.36f, 0.36f }, GREEN{ 0.43f, 0.86f, 0.43f };
 
 	// What a key can do. The ones from PICK on are also buttons.
-	enum class Action { NONE, POINTER, OPEN, NEXT_TAB, SEARCH, OPTIONS, PICK, TRACK, RENAME, LEAVE_OUT, ALL_TEXTS, HIDE, COUNT };
+	enum class Action { NONE, POINTER, OPEN, NEXT_TAB, SEARCH, OPTIONS, PICK, TRACK, TRACK_TYPE, RENAME, TRACK_ALL, STOP_ALL, HIDE, KEEP_POINTER, COUNT };
 
 	struct Row
 	{
@@ -50,6 +50,9 @@ namespace hli
 
 		// A left click, or a right click if there are no choices. The second one goes back.
 		std::function<void(bool forward)> change = {};
+		// Makes the value a button of its own, with its own help.
+		std::function<void()> press = {};
+		std::string press_help = {};
 		// What a right click shows.
 		struct Choice
 		{
@@ -90,6 +93,8 @@ namespace hli
 		virtual std::vector<std::string> PlayerKeys() = 0;
 		// Whether the keys of the buttons only work while the player holds the one for the pointer.
 		virtual bool KeysNeedPointer() = 0;
+		// Whether the key for the pointer turns it on and off, instead of holding it.
+		virtual bool KeepsPointer() = 0;
 		virtual double Time() = 0; // Real seconds.
 	};
 

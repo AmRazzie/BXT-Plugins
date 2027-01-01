@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <type_traits>
 
+#include "filter.hpp"
+#include "known.hpp"
 #include "track.hpp"
 
 namespace hli::demo
@@ -420,11 +422,13 @@ namespace hli::demo
 			auto monsters = scene::Monsters({ true, true, true, true, true });
 			for (auto& monster : monsters) {
 				monster.step = StepToSave(monster);
-				if (const auto record = track::Find(monster.entity)) {
+				const auto record = track::Find(monster.entity);
+				if (record)
 					monster.name = record->name;
-					if (record->shown)
-						monster.label = track::Label(*record);
-				}
+				// Having this means that it was tracked.
+				const auto choice = record ? record->choice : Choice::NONE;
+				if (choice == Choice::TRACKED || (choice == Choice::NONE && TrackedByType(monster)))
+					monster.label = record ? track::Label(*record) : track::PlainLabel("", monster.classname, monster.targetname);
 			}
 			AddThings(changes, MONSTER, monsters);
 			AddThings(changes, SCRIPT, scene::Scripts());
@@ -472,10 +476,12 @@ namespace hli::demo
 
 		struct Choices
 		{
-			std::map<int, bool> shown;
+			std::map<int, Choice> monsters;
 			std::map<int, std::string> names;
 			std::set<int> radius;
-			bool hide_recorded = false;
+			// What was tracked while recording isn't anymore, for these types or for all.
+			std::vector<std::string> stopped;
+			bool stopped_all = false;
 		};
 		std::map<std::string, Choices> all_choices;
 		std::string start; // The key for that.
@@ -646,16 +652,22 @@ namespace hli::demo
 		return track::PlainLabel(Name(monster), monster.classname, monster.targetname);
 	}
 
-	bool IsTracked(const Monster& monster)
+	Choice ChoiceFor(const Monster& monster)
 	{
-		const auto& shown = Chosen().shown;
-		const auto chosen = shown.find(monster.id);
-		return chosen != shown.end() ? chosen->second : !monster.label.empty() && !Chosen().hide_recorded;
+		const auto& choices = Chosen();
+		const auto chosen = choices.monsters.find(monster.id);
+		if (chosen != choices.monsters.end())
+			return chosen->second;
+		const auto name = Name(monster);
+		const bool stopped = choices.stopped_all || std::any_of(choices.stopped.begin(), choices.stopped.end(), [&](const auto& type) {
+			return filter::Matches(type, { monster.classname, monster.targetname, name });
+		});
+		return monster.label.empty() || stopped ? Choice::NONE : Choice::TRACKED;
 	}
 
-	void Track(int id, bool on)
+	void Choose(int id, Choice choice)
 	{
-		Chosen().shown[id] = on;
+		Chosen().monsters[id] = choice;
 	}
 
 	void Rename(int id, const std::string& name)
@@ -666,11 +678,25 @@ namespace hli::demo
 			Chosen().names[id] = name;
 	}
 
-	void TrackNone()
+	void ForgetChoices()
 	{
-		Chosen().shown.clear();
+		Chosen().monsters.clear();
+		Chosen().stopped_all = true;
+	}
+
+	void ForgetChoices(const std::string& type, bool only_hidden)
+	{
+		for (const auto& monster : Monsters())
+			if ((!only_hidden || ChoiceFor(monster) == Choice::HIDDEN) && filter::Matches(type, { monster.classname, monster.targetname, Name(monster) }))
+				Choose(monster.id, Choice::NONE);
+		// The others that are like that can appear later.
+		if (!only_hidden)
+			Chosen().stopped.push_back(type);
+	}
+
+	void ForgetNames()
+	{
 		Chosen().names.clear();
-		Chosen().hide_recorded = true;
 	}
 
 	std::set<int>& Radius()

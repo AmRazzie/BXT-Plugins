@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "filter.hpp"
+
 namespace hli::track
 {
 	namespace
@@ -135,7 +137,7 @@ namespace hli::track
 
 		void ForgetUseless()
 		{
-			records.remove_if([](const Record& record) { return !record.shown && record.name.empty(); });
+			records.remove_if([](const Record& record) { return record.choice == Choice::NONE && record.name.empty(); });
 		}
 
 		std::string BaseLabel(const Record& record)
@@ -186,18 +188,27 @@ namespace hli::track
 		}
 	}
 
-	Record* Add(const game::Entity& entity)
+	Record* Choose(const game::Entity& entity, Choice choice)
 	{
-		const auto record = Remember(entity);
+		const auto record = choice == Choice::NONE ? Find(entity) : Remember(entity);
 		if (record)
-			record->shown = true;
-		return record;
+			record->choice = choice;
+		ForgetUseless();
+		return Find(entity);
 	}
 
-	void Hide(const game::Entity& entity)
+	void ForgetChoices()
 	{
-		if (const auto record = Find(entity))
-			record->shown = false;
+		for (auto& record : records)
+			record.choice = Choice::NONE;
+		ForgetUseless();
+	}
+
+	void ForgetChoices(const std::string& type, bool only_hidden)
+	{
+		for (auto& record : records)
+			if ((!only_hidden || record.choice == Choice::HIDDEN) && filter::Matches(type, { record.classname, record.targetname, record.name }))
+				record.choice = Choice::NONE;
 		ForgetUseless();
 	}
 
@@ -218,12 +229,13 @@ namespace hli::track
 		const auto label = BaseLabel(record);
 		int number = 0, count = 0;
 		for (const auto& other : records)
-			if (BaseLabel(other) == label) {
+			// Hidden ones aren't there for the player.
+			if ((other.choice != Choice::HIDDEN || !other.name.empty()) && BaseLabel(other) == label) {
 				++count;
 				if (&other == &record)
 					number = count;
 			}
-		return count > 1 ? label + " #" + std::to_string(number) : label;
+		return count > 1 && number ? label + " #" + std::to_string(number) : label;
 	}
 
 	std::string PlainLabel(const std::string& name, const std::string& classname, const std::string& targetname)

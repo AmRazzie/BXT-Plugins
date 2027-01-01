@@ -15,16 +15,25 @@ namespace hli
 		bool radius_all = false;
 		std::vector<game::Entity> radius_shown; // Scripted sequences in the game.
 
+		bool IsTracked(const KnownMonster& monster)
+		{
+			if (monster.choice != Choice::NONE)
+				return monster.choice == Choice::TRACKED;
+			return TrackedByType(monster) || (On(cvars.track_all) && !HiddenAsDead(monster)
+				&& !filter::left_out.Matches({ monster.classname, monster.targetname, monster.name }));
+		}
+
 		KnownMonster WithRecord(const Monster& monster)
 		{
 			KnownMonster known{ monster };
 			if (const auto record = track::Find(monster.entity)) {
 				known.name = record->name;
 				known.text = track::Label(*record);
-				known.tracked = record->shown;
+				known.choice = record->choice;
 			} else {
 				known.text = track::PlainLabel("", monster.classname, monster.targetname);
 			}
+			known.tracked = IsTracked(known);
 			return known;
 		}
 
@@ -62,7 +71,8 @@ namespace hli
 				auto& known = all.back();
 				known.name = demo::Name(monster);
 				known.text = demo::Label(monster);
-				known.tracked = demo::IsTracked(monster);
+				known.choice = demo::ChoiceFor(monster);
+				known.tracked = IsTracked(known);
 			}
 			return all;
 		}
@@ -103,25 +113,63 @@ namespace hli
 		return filter::Matches("monster_*_dead", monster.classname) ? level < 2 : monster.dead && level < 1;
 	}
 
-	bool LeftOut(const KnownMonster& monster)
+	bool TrackedByType(const Monster& monster)
 	{
-		return filter::Excludes({ monster.classname, monster.targetname, monster.name });
-	}
-
-	bool HasText(const KnownMonster& monster)
-	{
-		// A monster that is tracked on its own is there also if a filter matches it.
-		return monster.tracked || (On(cvars.track_all) && !HiddenAsDead(monster) && !LeftOut(monster));
+		if (!filter::types.Matches({ monster.classname, monster.targetname, monster.name }))
+			return false;
+		// Who tracks one of the types that are always dead wants to see it.
+		return !HiddenAsDead(monster) || (filter::Matches("monster_*_dead", monster.classname) && filter::types.Has(monster.classname));
 	}
 
 	void Track(const KnownMonster& monster, bool on)
 	{
+		const auto choose = [&](Choice choice) {
+			if (InDemo())
+				demo::Choose(monster.id, choice);
+			else
+				track::Choose(monster.entity, choice);
+		};
+		choose(on ? Choice::TRACKED : Choice::NONE);
+		// It can still be there because of its type, or because all are.
+		const auto now = on ? std::nullopt : Again(monster);
+		if (now && now->tracked)
+			choose(Choice::HIDDEN);
+	}
+
+	void TrackType(const std::string& type, bool on)
+	{
+		const bool all = On(cvars.track_all);
+		if (on) {
+			if (all)
+				filter::left_out.Remove(type);
+			// Another filter with * can still leave it out.
+			if (!all || filter::left_out.Matches({ type }))
+				filter::types.Add(type);
+		} else if (all) {
+			filter::types.RemoveMatching(type);
+			filter::left_out.Add(type);
+		} else {
+			filter::types.Remove(type);
+		}
 		if (InDemo())
-			demo::Track(monster.id, on);
-		else if (on)
-			track::Add(monster.entity);
+			demo::ForgetChoices(type, on);
 		else
-			track::Hide(monster.entity);
+			track::ForgetChoices(type, on);
+	}
+
+	bool IsTypeTracked(const std::string& classname)
+	{
+		return filter::types.Matches({ classname }) || (On(cvars.track_all) && !filter::left_out.Matches({ classname }));
+	}
+
+	void StopTracking()
+	{
+		Set(cvars.track_all, "0");
+		filter::types.Clear();
+		if (InDemo())
+			demo::ForgetChoices();
+		else
+			track::ForgetChoices();
 	}
 
 	void Rename(const KnownMonster& monster, const std::string& name)

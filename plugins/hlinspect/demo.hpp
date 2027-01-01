@@ -42,11 +42,13 @@ namespace hli::demo
 	// remembered by the name of the start.
 	std::string Name(const Monster& monster);
 	std::string Label(const Monster& monster);
-	// Whether it was tracked while recording, or chosen now.
-	bool IsTracked(const Monster& monster);
-	void Track(int id, bool on);
+	// From now, or from the recording.
+	Choice ChoiceFor(const Monster& monster);
+	void Choose(int id, Choice choice);
 	void Rename(int id, const std::string& name);
-	void TrackNone();
+	void ForgetChoices();
+	void ForgetChoices(const std::string& type, bool only_hidden);
+	void ForgetNames();
 	// The scripted sequences with their radius, by id.
 	std::set<int>& Radius();
 }

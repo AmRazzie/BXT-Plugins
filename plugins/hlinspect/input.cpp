@@ -42,6 +42,7 @@ namespace hli::input
 
 		int pointer_key = 0; // The player holds it to use the menu, or a right click kept the pointer after that.
 		bool pointer_down = false, pointer_stays = false;
+		bool kept_on = false; // With hli_menu_keep_pointer, the key turns it on and off instead.
 		bool picking = false, reopens = false; // The menu was open before that.
 		// The game shouldn't see that these are released.
 		std::set<int> taken;
@@ -58,9 +59,15 @@ namespace hli::input
 			return client && client->Con_IsVisible();
 		}
 
+		// The player has the pointer because of its key, or because it stays.
+		bool PointerKept()
+		{
+			return pointer_key || kept_on;
+		}
+
 		bool HasMouse()
 		{
-			return picking || (menu.IsOpen() && (pointer_key || !menu.HasPointerKey()));
+			return picking || (menu.IsOpen() && (PointerKept() || !menu.HasPointerKey()));
 		}
 
 		void UpdatePointer()
@@ -78,7 +85,14 @@ namespace hli::input
 		void StopPointer()
 		{
 			pointer_key = 0;
-			pointer_stays = false;
+			pointer_stays = kept_on = false;
+			UpdatePointer();
+		}
+
+		void KeepPointer(bool on)
+		{
+			StopPointer();
+			kept_on = on;
 			UpdatePointer();
 		}
 
@@ -90,6 +104,10 @@ namespace hli::input
 			// The system repeats keys that are held down.
 			if (std::exchange(pointer_down, true))
 				return true;
+			if (On(cvars.menu_keep_pointer)) {
+				KeepPointer(!kept_on);
+				return true;
+			}
 			if (pointer_stays) {
 				StopPointer();
 				return true;
@@ -118,6 +136,7 @@ namespace hli::input
 			frames_without_hud = 0;
 			picking = false;
 			menu.Open();
+			kept_on = On(cvars.menu_keep_pointer);
 			UpdatePointer();
 			return true;
 		}
@@ -141,16 +160,34 @@ namespace hli::input
 			}
 		}
 
-		void ChooseInLevel()
+		void ClickInLevel()
 		{
 			const auto monster = pick::Chosen();
 			if (!monster)
 				return;
-			reopens = true;
-			StopPicking();
+			Track(*monster, true);
+			// While picking, the player can take more of them.
+			if (picking)
+				return;
 			menu.ShowTab(0);
 			pages::Select(*monster);
 			menu.ShowSelected();
+		}
+
+		// Returns false if there's nothing for it.
+		bool RightClickInLevel()
+		{
+			const auto monster = pick::Chosen();
+			const auto now = monster ? Again(*monster) : std::nullopt;
+			if (!now || !now->tracked)
+				return false;
+			Track(*now, false);
+			return true;
+		}
+
+		bool RightClick()
+		{
+			return menu.PointsBeside() ? RightClickInLevel() : menu.RightClick();
 		}
 
 		// The keys that the player moves with. While a demo plays, they do nothing.
@@ -181,9 +218,9 @@ namespace hli::input
 			if (menu.PointsBeside() && wheel) {
 				pick::Step(key == K_MWHEELUP ? -1 : 1);
 			} else if (menu.PointsBeside() && key == K_MOUSE1 && !menu.ChoosingKey()) {
-				ChooseInLevel();
+				ClickInLevel();
 			} else if (key == K_MOUSE1 + 1 && !menu.Typing()) {
-				menu.RightClick();
+				RightClick();
 			} else if (Closes(key) && !menu.Typing()) {
 				CloseMenu();
 			} else {
@@ -197,7 +234,7 @@ namespace hli::input
 		bool ForMenu(int key)
 		{
 			// Names and new keys can have any key.
-			return menu.IsOpen() && (menu.Typing() || !menu.HasPointerKey() || (pointer_key && IsFixed(key)));
+			return menu.IsOpen() && (menu.Typing() || !menu.HasPointerKey() || (PointerKept() && IsFixed(key)));
 		}
 
 		void Release(int key)
@@ -230,8 +267,8 @@ namespace hli::input
 				return false;
 			if (picking) {
 				if (key == K_MOUSE1)
-					ChooseInLevel();
-				else if (key == K_MOUSE1 + 1 || key == K_ESCAPE)
+					ClickInLevel();
+				else if (key == K_ESCAPE || (key == K_MOUSE1 + 1 && !RightClickInLevel()))
 					StopPicking();
 				else if (key == K_MWHEELUP || key == K_MWHEELDOWN)
 					pick::Step(key == K_MWHEELUP ? -1 : 1);
@@ -254,12 +291,12 @@ namespace hli::input
 				return true;
 			if (key == K_MOUSE1 + 1 && HasMouse()) {
 				// Where there's nothing for it, it keeps the pointer.
-				if (!menu.RightClick())
-					pointer_stays = true;
+				if (!RightClick())
+					pointer_stays = pointer_key != 0;
 				return true;
 			}
 			// In a demo, the keys work without the pointer, but not the ones that are for what it points at.
-			if ((!pointer_key && (!InDemo() || IsFixed(key))) || IsForWalking(binding) || !menu.Uses(key) || Repeated(key))
+			if ((!PointerKept() && (!InDemo() || IsFixed(key))) || IsForWalking(binding) || !menu.Uses(key) || Repeated(key))
 				return false;
 			Give(key);
 			return true;
@@ -622,7 +659,7 @@ namespace hli::input
 					pick::Draw(canvas, x, y);
 				}
 				if (picking) {
-					const std::string text = "Click a monster. The mouse wheel goes to the next one, and a right click or Esc cancels.";
+					const std::string text = "Click monsters to track them, and right click them to stop that. The mouse wheel goes to the next one. Esc ends this.";
 					canvas.Text((canvas.width - canvas.TextWidth(text)) / 2, canvas.height / 6, text, ACCENT);
 				}
 				menu.Draw(canvas);
@@ -712,8 +749,10 @@ namespace hli::input
 
 	std::string StartPicking()
 	{
-		if (picking)
+		if (picking) {
+			StopPicking();
 			return "";
+		}
 		if (Map().empty())
 			return "Load a map first.";
 		if (KeysOff() || Hidden())
@@ -724,7 +763,7 @@ namespace hli::input
 		reopens = menu.IsOpen();
 		menu.Close();
 		pointer_key = 0;
-		pointer_stays = false;
+		pointer_stays = kept_on = false;
 		picking = true;
 		bxt_screen screen;
 		api->screen(plugin, &screen);
@@ -759,6 +798,12 @@ namespace hli::input
 		if ((KeysOff() || Hidden()) && (menu.IsOpen() || picking)) {
 			picking = reopens = false;
 			CloseMenu();
+		}
+		static bool keeps = false;
+		if (On(cvars.menu_keep_pointer) != keeps) {
+			keeps = !keeps;
+			if (menu.IsOpen())
+				KeepPointer(keeps);
 		}
 		// The player chose another key for it.
 		if (pointer_key && !menu.IsPointerKey(pointer_key))

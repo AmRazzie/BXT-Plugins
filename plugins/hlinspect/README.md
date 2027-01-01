@@ -8,19 +8,23 @@ It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chron
 
 The text of a monster starts at its feet, or higher up if the view doesn't show them. Monsters move about 10 times a second, and since version 1.6 the text moves smoothly in between, like the game draws the models. Demos also have what's needed for this since version 1.6.1. In older ones the text can shake a little. The position in the text, the boxes and the lines are where the monster really is for the game.
 
+Nothing about the monsters is shown until you [track](#tracking-monsters) some of them, which is easiest in [the menu](#the-menu).
+
 | Variable | What it shows |
 | --- | --- |
 | `hli_nodes 1` | The node graph. `hli_node_links 0` hides the links between the nodes. |
-| `hli_cine 1` | Scripted sequences as red pyramids, upside down if monsters can interrupt them, and red lines to the monsters they control. `hli_cine_possess 0` hides the lines. |
-| `hli_routes 1` | Where the monsters are walking to, as green lines. |
+| `hli_cine 1` | Scripted sequences as red pyramids, upside down if monsters can interrupt them, and red lines to the tracked monsters they control. `hli_cine_possess 0` hides the lines. |
+| `hli_routes 1` | Where the tracked monsters are walking to, as green lines. |
 | `hli_sounds 1` | Sounds that monsters can hear. |
-| `hli_sound_links 1` | Blue lines from the monsters to the sound they hear. |
-| `hli_bbox 1` | Boxes of the monsters. |
+| `hli_sound_links 1` | Blue lines from the tracked monsters to the sound they hear. |
+| `hli_bbox 1` | Boxes of the tracked monsters. |
 | `hli_bigmomma 1` | Nodes for Gonarch. |
-| `hli_npc_track_all 1` | The name, state, schedule, task, position and more next to every monster, also the ones that appear later. See [Tracking all monsters](#tracking-all-monsters). |
+| `hli_npc_text 1` | The name, state, schedule, task, position and more next to each tracked monster. It's on at first. |
+| `hli_npc_track_all 1` | Tracks all monsters, also the ones that appear later. See [Tracking monsters](#tracking-monsters). |
+| `hli_npc_track_types` | The types and names that are tracked, with `\|` between them. Set by the menu. |
 | `hli_npc_dead 1` | Which dead monsters are shown. `0` shows none, `1` (at first) the ones that died while playing, and `2` also the ones that the map places dead, such as `monster_scientist_dead`. Monsters that you track on their own are always shown. |
 | `hli_npc_spawnflags 1` | The spawn flags in the text of the monsters, with their numbers and names. |
-| `hli_squads 1` | Yellow lines from the monsters to the leader of their squad, a yellow pyramid above each leader, and the squad in the text. |
+| `hli_squads 1` | Yellow lines from the tracked monsters to the leader of their squad, a yellow pyramid above each leader, and the squad in the text. |
 | `hli_sound_range 1` | Circles around the sounds, as far as monsters hear them. Tentacles hear twice as far. |
 | `hli_hide 1` | Hides everything from this plugin. `hli_hide 0` brings back what you had on. Tracking and saving data in demos go on while it's hidden. |
 | `hli_demo 0` | Doesn't save the data in demos. It's on at first. |
@@ -28,12 +32,12 @@ The text of a monster starts at its feet, or higher up if the view doesn't show 
 | Command | What it does |
 | --- | --- |
 | `hli_menu` | Opens and closes [the menu](#the-menu). |
-| `hli_pick` | Lets you [click a monster in the level](#clicking-monsters-in-the-level), and opens the menu with it. |
-| `hli_npc_track_add` | Shows the name, state, schedule, task, position and more next to the monster you aim at. |
+| `hli_pick` | Lets you [click monsters in the level](#clicking-monsters-in-the-level) to track them, until you press Esc or use it again. |
+| `hli_npc_track_add` | Tracks the monster you aim at. |
 | `hli_npc_track_name <name>` | Gives the monster you aim at your own name, and tracks it. Without a name, removes it. |
 | `hli_npc_rename <number or name> <new name>` | Gives a monster your own name without aiming at it. Without a new name, removes it. |
-| `hli_npc_track_del` | Forgets all monsters that you tracked or named. |
-| `hli_npc_track_list` | Lists the monsters that are shown, with their numbers, and the ones that are remembered but not shown or not on this map. |
+| `hli_npc_track_del` | Forgets all monsters and types that you tracked, hid or named. |
+| `hli_npc_track_list` | Lists the tracked monsters, with their numbers, and the ones that are remembered but not tracked or not on this map. |
 | `hli_npc_track_exclude <type or name>` | Leaves monsters out of `hli_npc_track_all`. |
 | `hli_npc_track_exclude_del <type or name>` | Removes one of these filters. |
 | `hli_npc_track_exclude_list`, `hli_npc_track_exclude_clear` | Lists or removes all filters, also the ones that are there at first. |
@@ -55,11 +59,12 @@ bind F9 "hli_menu"
 
 The same key or Esc closes it. The game goes on behind it, and you can play while it's open.
 
-**Hold Alt to use the mouse and the keys of the menu.** Without it, they are for the game, and the keys that you walk with always are. A right click on a free place keeps the pointer until you press Alt again or Esc. In demos, the keys of the buttons work without Alt.
+**Hold Alt to use the mouse and the keys of the menu.** Without it, they are for the game, and the keys that you walk with always are. In demos, the keys of the buttons work without Alt.
 
-- **Monsters** lists all monsters on the map. The ones in gray are left out by a filter. Click one to see what it's doing, its squad and its spawn flags. It has an orange box in the level while the menu is open. **Right click** one for a list of what you can do with it.
-- **Show** turns on and off everything that the variables above do.
-- **Filters** has the filters of `hli_npc_track_all`.
+**Keep the pointer on**, or K, lets you use the menu without holding Alt. The pointer is also there every time you open the menu then. Press Alt to look around and shoot, and press it again to have the pointer back. It's remembered, in the variable `hli_menu_keep_pointer`. To keep the pointer only for now, right click a free place while you hold Alt. It stays until you press Alt again or Esc.
+
+- **Monsters** has the tracked monsters at the top, and below them the others on the map by their type. Click **track** or **remove** at the end of a row to change that, for one monster or for its whole type. Click the name of a monster to see what it's doing, its squad and its spawn flags. It has an orange box in the level while the menu is open. **Right click** one for a list of what you can do with it, such as tracking only this one.
+- **Show** turns on and off everything that the variables above do. What you turn on for monsters is only for the tracked ones.
 - **Options** has the look of the menu and its keybinds. Click a keybind and press the new key. Holding Esc removes it. Without a key for the pointer, the menu always has the mouse and all keys while it's open.
 
 Click a tab or press Tab to change it. **Left click** a setting for its next value, and **right click** it for the one before. The arrow keys and Enter work too. The mouse wheel only scrolls lists. The text at the bottom explains what the pointer is on.
@@ -70,12 +75,13 @@ Drag the top of the menu to move it, and an edge or a corner to change its size.
 
 ### Clicking monsters in the level
 
-While the menu is open and you hold Alt, every monster that you can see has a frame, and the orange one is what a click selects. The mouse wheel goes to the next one, for monsters that are behind each other. This also works in demos, and in the views of the camera plugin.
+While the menu is open and you have the pointer, every monster that you can see has a frame. The tracked ones are green, and the orange one is what a click takes. **Left click** a monster to track it and see what it's doing, and **right click** it to stop tracking it. The mouse wheel goes to the next one, for monsters that are behind each other. This also works in demos, and in the views of the camera plugin.
 
-**Pick in the level**, P or the command `hli_pick` close the menu until you click a monster, so that nothing is in front of them. A right click or Esc cancels.
+**Pick in the level**, P or the command `hli_pick` close the menu while you click as many monsters as you want, so that nothing is in front of them. Esc, or a right click where no tracked monster is, ends this.
 
 | Variable | What it does |
 | --- | --- |
+| `hli_menu_keep_pointer 1` | The menu has the pointer without holding a key. |
 | `hli_menu_speed 1` | How fast the mouse moves the pointer. |
 | `hli_menu_transparency 10` | How much you see through the menu, in percent. |
 | `hli_menu_position`, `hli_menu_size`, `hli_menu_keys` | Where it is, how big it is, and its keybinds. Set by the menu. Empty is how they are at first. |
@@ -84,29 +90,36 @@ The menu doesn't have the pointer on Linux while a demo plays.
 
 Nihilanth has no schedules or tasks. Its text has its level, irritation and number of spheres instead, which decide what it does.
 
-## Tracking all monsters
+## Tracking monsters
 
-`hli_npc_track_all 1` shows the text for all monsters, with their numbers in front. Filters leave some of them out, and also out of the lines of `hli_routes` and `hli_sound_links`, by their type, their name from the map or your own name. `*` is any text, and upper and lower case are the same:
+Texts, routes, boxes and lines are only for the tracked monsters. Before version 3.1, routes, boxes and lines were for all of them. To have that again, use `hli_npc_track_all 1`, and `hli_npc_text 0` if you don't want the texts.
+
+- You can track single monsters, and whole types, also with the ones that appear later. Types are remembered after restarting the game, and single monsters until you quit it.
+- If you remove a monster from a tracked type, it stays hidden. What you choose for one monster wins over its type, until you track or remove the type again.
+- **Track a type or a name** at the end of the list is for types that aren't on the map now. `*` is any text, so `monster_human_*` is for all of the soldiers. Names from the map and your own names work too.
+- **Stop tracking all** also turns off **Track all**. The names stay.
+
+`hli_npc_track_all 1`, or **Track all** in the menu, tracks everything. Then you can **hide** monsters and types in the list instead. The types that you hide are the same as the filters of `hli_npc_track_exclude`:
 
 ```
 hli_npc_track_exclude monster_human_*
 hli_npc_track_exclude monster_zombie
 ```
 
-- Cockroaches, barnacles, satchels and turrets (`monster_turret`, `monster_miniturret` and `monster_sentry`) are left out at first. To see one of these types, remove its filter, such as `hli_npc_track_exclude_del monster_barnacle`. If you already had your own filters before version 1.5, add these with `hli_npc_track_exclude_defaults`.
-- Monsters that you track with `hli_npc_track_add` or `hli_npc_track_name` are shown with their routes and sound lines even if a filter matches them.
+- Cockroaches, barnacles, satchels and turrets (`monster_turret`, `monster_miniturret` and `monster_sentry`) are hidden at first. To see one of these types, click **show type** or use `hli_npc_track_exclude_del monster_barnacle`.
+- Monsters that you track with `hli_npc_track_add` or `hli_npc_track_name` are there even if a filter matches them.
 - The filters are remembered after restarting the game, in the variable `hli_npc_track_excluded`.
 
-`hli_npc_rename 12 Bob` names the monster with the number 12. Instead of the number, you can use the text that is shown for it, your own name, its name from the map or its type, if only one monster has it. Put it in quotes if it has spaces: `hli_npc_rename "Big Bob" Tim`. The numbers can change when a level or save is loaded, but the names stay with the monsters. Naming a monster this way doesn't track it, so it's shown only with `hli_npc_track_all 1`.
+`hli_npc_rename 12 Bob` names the monster with the number 12. Instead of the number, you can use the text that is shown for it, your own name, its name from the map or its type, if only one monster has it. Put it in quotes if it has spaces: `hli_npc_rename "Big Bob" Tim`. The numbers can change when a level or save is loaded, but the names stay with the monsters. Naming a monster this way doesn't track it, so you still have to do that to see it.
 
 ## Demos
 
 While the plugin is loaded, the demos you record also have its data: the monsters with their state, schedule, task, route and sound, and the scripted sequences, sounds and nodes. Everything is saved, also what you don't have turned on. `hli_demo 0` turns this off.
 
-When you play the demo, turn on the same variables as in the game. The monsters that you tracked while recording have their text and names again. To choose others:
+When you play the demo, turn on the same variables as in the game. The monsters that you tracked while recording are tracked again, with their names. The ones that you hid while `hli_npc_track_all` was on aren't hidden. To choose others:
 
 - `hli_npc_track_add` and `hli_npc_track_name` are for the monster in the middle of the screen, also behind a wall. If there are several, it's the one that looks the largest.
-- `hli_npc_track_del` also hides the ones that were tracked while recording.
+- `hli_npc_track_del` also stops tracking the ones from the recording.
 - `hli_cine_radius_nearest_add` and `hli_cine_radius_nearest_del` use the place where the player is in the demo.
 
 `hli_npc_track_all`, its filters and `hli_npc_rename` also work in demos. Names that you gave while recording are there too, with `hli_npc_rename` since version 1.4. Removing a name that was given while recording brings back the recorded one.

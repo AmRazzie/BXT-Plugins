@@ -123,6 +123,8 @@ namespace hli
 			const struct { bxt_cvar*& cvar; const char* name; const char* value; } ALL[] = {
 				{ cvars.hide, "hli_hide", "0" },
 				{ cvars.track_all, "hli_npc_track_all", "0" },
+				{ cvars.types, "hli_npc_track_types", "" },
+				{ cvars.text, "hli_npc_text", "1" },
 				{ cvars.excluded, "hli_npc_track_excluded", filter::DEFAULTS },
 				{ cvars.dead, "hli_npc_dead", "1" },
 				{ cvars.spawnflags, "hli_npc_spawnflags", "0" },
@@ -144,6 +146,7 @@ namespace hli
 				{ cvars.menu_position, "hli_menu_position", "" },
 				{ cvars.menu_size, "hli_menu_size", "" },
 				{ cvars.menu_keys, "hli_menu_keys", "" },
+				{ cvars.menu_keep_pointer, "hli_menu_keep_pointer", "0" },
 			};
 			for (const auto& one : ALL) {
 				one.cvar = api->cvar(plugin, one.name, one.value);

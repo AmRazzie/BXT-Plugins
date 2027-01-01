@@ -19,7 +19,7 @@ namespace hli::track
 		};
 
 		game::Entity entity; // Its index is -1 if the monster isn't here.
-		bool shown = false; // Tracked. Otherwise it only has a name.
+		Choice choice = Choice::NONE; // Otherwise it only has a name.
 		std::string name;
 
 		// These don't change while the monster is alive.
@@ -39,9 +39,11 @@ namespace hli::track
 	// Call in every frame of the game.
 	void Update();
 	// Returns null if the entity is gone.
-	Record* Add(const game::Entity& entity);
-	// Without a name and tracking, there's nothing left to remember, so the record can be gone after these two.
-	void Hide(const game::Entity& entity);
+	Record* Choose(const game::Entity& entity, Choice choice);
+	// Without a name and a choice, there's nothing left to remember, so the record can be gone after these.
+	void ForgetChoices();
+	// For the monsters with this type or name. Can also be only for the hidden ones.
+	void ForgetChoices(const std::string& type, bool only_hidden);
 	void Rename(const game::Entity& entity, const std::string& name);
 	void Clear();
 	// The name of the monster, with a number if there are more with the same one.

@@ -29,17 +29,19 @@ namespace hli
 		// In the order of the actions.
 		const struct { const char* id; const char* name; const char* key; const char* help; } ACTIONS[] = {
 			{ "", "", "", "" },
-			{ "pointer", "Use the mouse and the keys", "ALT", "Hold it to use the menu. Without it, the menu always has the mouse and all keys while it's open." },
+			{ "pointer", "Use the mouse and the keys", "ALT", "Hold it to use the menu, or press it if the pointer is kept on. Without a key, the menu always has the mouse and all keys while it's open." },
 			{ "open", "Open and close the menu", "", "Works everywhere in the game. You can also use the console: bind F9 hli_menu" },
 			{ "tab", "Next tab", "TAB", "Goes through the tabs." },
 			{ "search", "Search", "I", "Finds monsters, settings and keys in all tabs." },
 			{ "options", "Options", "O", "Opens the options, and goes back again." },
-			{ "pick", "Pick in the level", "P", "Closes the menu until you click a monster in the level. While the menu is open, you can also click the monsters next to it." },
-			{ "track", "Always show text", "T", "The selected monster always has its text, also if a filter leaves it out." },
+			{ "pick", "Pick in the level", "P", "Closes the menu until you press Esc. Click monsters in the level to track them, and right click them to stop that." },
+			{ "track", "Track", "T", "Tracks the selected monster, or stops that. Everything that hlinspect shows about monsters is only for the tracked ones." },
+			{ "leave_out", "Track type", "L", "Tracks all monsters with the type of the selected one, also the ones that appear later, or stops that." },
 			{ "rename", "Rename", "N", "Gives the selected monster a name that is easier to find. An empty name brings back the old one." },
-			{ "leave_out", "Leave out type", "L", "Adds the type of the selected monster to the filters, or removes it from there." },
-			{ "all", "Text next to all", "M", "All monsters have their text, except for the ones that the filters leave out." },
+			{ "all", "Track all", "M", "Tracks all monsters, except for the ones that you hide then." },
+			{ "stop", "Stop tracking all", "", "Only the names of the monsters stay, and what you hid for \"Track all\"." },
 			{ "hide", "Hide everything", "H", "Hides everything that hlinspect draws in the level, and shows it again." },
+			{ "keep_pointer", "Keep the pointer on", "K", "The menu has the pointer without holding a key, also when you open it. The key for the pointer then turns it off and on, to look around." },
 		};
 		static_assert(std::size(ACTIONS) == static_cast<size_t>(Action::COUNT), "every action needs its texts");
 
@@ -412,8 +414,9 @@ namespace hli
 				break;
 			host.Run(action);
 			ReadLists();
-			for (const auto& list : lists)
-				for (const auto& row : list.rows)
+			// The details are in the last list.
+			for (auto list = lists.rbegin(); list != lists.rend(); ++list)
+				for (const auto& row : list->rows)
 					if (row.types) {
 						Type(Row(row));
 						return;
@@ -553,14 +556,15 @@ namespace hli
 		if (focused_list >= static_cast<int>(lists.size()))
 			return;
 		auto& list = lists[focused_list];
-		focus_shown = true;
 		const int count = static_cast<int>(list.rows.size()), direction = rows > 0 ? 1 : -1;
 		int at = list.focus;
-		// It starts at the selected one.
-		if (at < 0 || at >= count)
+		const bool any_selected = std::any_of(list.rows.begin(), list.rows.end(), [](const Row& row) { return row.selected; });
+		// It starts at the selected one, which can be at another place by now.
+		if (at < 0 || at >= count || (!std::exchange(focus_shown, true) && any_selected))
 			at = static_cast<int>(std::find_if(list.rows.begin(), list.rows.end(), [](const Row& row) { return row.selected; }) - list.rows.begin());
 		if (at == count)
 			at = direction > 0 ? -1 : count;
+		focus_shown = true;
 		int found = -1;
 		for (int left = std::abs(rows); at + direction >= 0 && at + direction < count && left > 0;) {
 			at += direction;
@@ -634,7 +638,7 @@ namespace hli
 						&& !(row.kind == Row::Kind::KEY && LowerCase(row.value) == wanted)))
 						continue;
 					Row result;
-					result.text = tabs[i] + ": " + row.text;
+					result.text = tabs[i] + ": " + row.text.substr(std::min(row.text.find_first_not_of(' '), row.text.size()));
 					result.value = row.value;
 					result.value_color = row.value_color;
 					result.help = row.help;
@@ -907,6 +911,14 @@ namespace hli
 			// The name on the left is more important, but the value gets at least a half.
 			value = Fit(canvas, value, std::max(area.width - canvas.TextWidth(row.text) - 2 * GAP, area.width / 2 - GAP));
 			const int width = canvas.TextWidth(value);
+			if (row.press) {
+				const Area spot{ area.x + area.width - width - GAP, area.y, width + GAP, area.height - 1 };
+				canvas.Fill(spot, BUTTON);
+				if (hovered && spot.Has(mouse_x, mouse_y))
+					canvas.Fill(spot, HOVER);
+				const auto press = row.press;
+				spots.push_back({ spot, [this, press] { press(); if (open) ReadLists(); }, row.press_help });
+			}
 			canvas.Text(area.x + area.width - width - GAP / 2, text_y, value, value_color);
 			room -= width + GAP;
 		}
@@ -1085,9 +1097,10 @@ namespace hli
 			text = message;
 			color = &ACCENT;
 		} else if (text.empty() && !pointing && HasPointerKey()) {
-			text = "Hold " + KeyOf(Action::POINTER) + " to use the mouse and the keys of the menu. A right click on a free place keeps the pointer.";
+			text = host.KeepsPointer() ? "Press " + KeyOf(Action::POINTER) + " to use the mouse and the keys of the menu again."
+				: "Hold " + KeyOf(Action::POINTER) + " to use the mouse and the keys of the menu. \"" + ActionName(Action::KEEP_POINTER) + "\" is a button for that.";
 		} else if (text.empty()) {
-			text = "Click a setting for its next value, and right click it for the one before. Click a monster in the level to select it.";
+			text = "Click a setting for its next value, and right click it for the one before. Click a monster in the level to track it, and right click it to stop that.";
 		}
 		DrawWrapped(canvas, panel.x + GAP, y, panel.width - 2 * GAP, text, *color);
 
