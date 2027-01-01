@@ -41,6 +41,9 @@ namespace hli::filter
 	void AddDefaults();
 	bool HasDefaults();
 	bool Valid(const std::string& name);
+	// Several names of maps, with / between them.
+	std::vector<std::string> Maps(const std::string& maps);
+	bool MatchesMap(const std::string& maps, const std::string& map);
 	// Upper and lower case are the same, and * is any text.
 	bool Matches(const std::string& pattern, const std::string& name);
 	bool Matches(const std::string& pattern, std::initializer_list<std::string> names);

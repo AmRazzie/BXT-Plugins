@@ -6,15 +6,18 @@
 #include "filter.hpp"
 #include "input.hpp"
 #include "names.hpp"
+#include "presets.hpp"
+#include "track.hpp"
 
 namespace hli
 {
 	namespace
 	{
 		using Kind = Row::Kind;
-		enum Tab { MONSTERS, SHOW, OPTIONS };
+		enum Tab { MONSTERS, SHOW, PRESETS, OPTIONS };
 
 		std::optional<KnownMonster> selected; // It can be gone by now.
+		std::string selected_preset; // Its name.
 
 		Row Header(const std::string& text)
 		{
@@ -167,6 +170,13 @@ namespace hli
 				{ (type ? "Stop tracking all of " : "Track all of ") + monster.classname, [monster, type] { TrackType(monster.classname, !type); } },
 				{ "Rename", [monster] { AskForName(monster); } },
 			};
+			if (!InDemo())
+				for (const auto record : track::CouldBe(monster.entity)) {
+					constexpr size_t MOST = 12;
+					if (row.choices.size() < MOST)
+						row.choices.push_back({ "This is " + track::PlainLabel(record->name, record->classname, record->targetname),
+							[id = record->id, entity = monster.entity] { track::Recognize(id, entity); } });
+				}
 			row.selected = selected && monster.Same(*selected);
 			return row;
 		}
@@ -233,6 +243,23 @@ namespace hli
 			AddGroups(rows, tracked_groups, all ? "hide type" : "remove type", false);
 			if (rows.size() == 1)
 				rows.push_back(Note("Nothing yet. Click \"track\"."));
+
+			// Monsters that were here before, but can't be told from others in this save, or are gone.
+			std::vector<Row> missing;
+			if (!InDemo())
+				for (const auto& record : track::All())
+					if (record.choice == Choice::TRACKED && !record.entity.Get() && record.samples.count(presets::CurrentMap())) {
+						Row row{ Kind::VALUE, "  " + track::PlainLabel(record.name, record.classname, record.targetname), "forget",
+							"If you see it, right click it in this list and choose \"This is\". Then it's found the next time.", &GRAY, &GRAY };
+						row.change = [](bool) { menu.Tell("It isn't found here. Right click the right monster in this list and choose \"This is\"."); };
+						row.press = [id = record.id] { track::Forget(id); };
+						row.press_help = "Stops looking for this monster. A preset that has it still does.";
+						missing.push_back(row);
+					}
+			if (!missing.empty()) {
+				rows.push_back(Header("Tracked, but not found here: " + std::to_string(missing.size())));
+				rows.insert(rows.end(), missing.begin(), missing.end());
+			}
 
 			rows.push_back(Header((all ? "Hidden: " : "Others here: ") + std::to_string(others.size())));
 			const auto other_groups = TakeGroups(all ? filter::left_out.Names() : TypesOf(others), others);
@@ -308,6 +335,98 @@ namespace hli
 			};
 		}
 
+		void SavePreset(const std::string& name)
+		{
+			menu.Tell(presets::Save(name));
+			if (presets::Find(name))
+				selected_preset = name;
+		}
+
+		void RenamePreset(const std::string& name, const std::string& new_name)
+		{
+			menu.Tell(presets::Rename(name, new_name));
+			if (!presets::Find(name))
+				selected_preset = new_name;
+		}
+
+		Row PresetRow(const presets::Preset& preset, const std::string& map)
+		{
+			const auto name = preset.name;
+			const bool loaded = presets::IsLoaded(preset), here = presets::IsFor(preset, map);
+			Row row{ Kind::VALUE, name + (preset.map.empty() || SameName(name, preset.map) ? "" : " (" + preset.map + ")"), loaded ? "load again" : "load",
+				"Click it to see what it has. A right click shows what you can do.", here ? &ACCENT : &WHITE, loaded ? &GRAY : &GREEN };
+			row.follows = true;
+			row.selected = SameName(name, selected_preset);
+			row.change = [name](bool) { selected_preset = name; };
+			row.press = [name] { selected_preset = name; menu.Tell(presets::Load(name)); };
+			row.press_help = "Tracks and shows what this preset has, instead of what you have now.";
+			row.choices = {
+				{ "Load it", row.press },
+				{ "Replace it with what you have now", [name] { SavePreset(name); } },
+				{ "Delete it", [name] { menu.Tell(presets::Delete(name)); } },
+			};
+			if (!map.empty() && !here)
+				row.choices.insert(row.choices.begin() + 2, { (preset.map.empty() ? "Load it by itself on " : "Also load it by itself on ") + map,
+					[name, maps = preset.map.empty() ? map : preset.map + "/" + map] { menu.Tell(presets::SetMaps(name, maps)); } });
+			return row;
+		}
+
+		std::vector<Row> PresetDetails(const presets::Preset& preset)
+		{
+			const auto name = preset.name;
+			std::vector<Row> rows = { Header(name) };
+			rows.push_back(Button("Load it", "Tracks and shows what this preset has, instead of what you have now.", [name] { menu.Tell(presets::Load(name)); }));
+			rows.push_back(Button("Replace it with what you have now", "Saves what you track and show now in this preset.", [name] { SavePreset(name); }));
+			Row map{ Kind::VALUE, "Loads by itself on", preset.map.empty() ? "no map" : preset.map,
+				"Maps with / between them, such as c1a4/c1a4i. * is any text: c1a* is for all maps that start like that, and only * is for all without their own preset.",
+				&WHITE, preset.map.empty() ? &GRAY : &WHITE };
+			map.types = [name](const std::string& text) { menu.Tell(presets::SetMaps(name, text)); };
+			map.typed_first = preset.map.empty() ? presets::CurrentMap() : preset.map;
+			rows.push_back(map);
+			Row rename{ Kind::VALUE, "Name of the preset", name, "Click it to type another name." };
+			rename.types = [name](const std::string& text) { RenamePreset(name, text); };
+			rename.typed_first = name;
+			rows.push_back(rename);
+			rows.push_back(Button("Delete it", "What you track and show now stays.", [name] { menu.Tell(presets::Delete(name)); }));
+
+			rows.push_back(Header("What it has"));
+			for (const auto& fact : presets::Describe(preset))
+				rows.push_back(Fact(fact.first, fact.second));
+			return rows;
+		}
+
+		Lists PresetsTab()
+		{
+			const auto map = presets::CurrentMap();
+			const auto& all = presets::All();
+			std::vector<Row> rows = { Header(map.empty() ? "Presets" : "Presets, this map is " + map) };
+			Row save{ Kind::VALUE, "Save as a new preset", "click to type", "Saves the monsters and types that you track, and everything in the tab Show.", &WHITE, &GRAY };
+			save.types = [](const std::string& name) {
+				if (presets::Find(name))
+					menu.Tell("There's already a preset with this name. Right click it to replace it.");
+				else if (!name.empty())
+					SavePreset(name);
+			};
+			const bool taken = presets::Find(map) || std::any_of(all.begin(), all.end(), [&](const auto& preset) { return presets::IsFor(preset, map); });
+			save.typed_first = taken ? "" : map;
+			rows.push_back(save);
+			rows.push_back(Variable("Load the preset of a map by itself", cvars.preset_auto, "When you enter a map that has a preset. Loading a save on the same map doesn't load it again."));
+
+			rows.push_back(Header("Saved: " + std::to_string(all.size())));
+			std::vector<const presets::Preset*> sorted;
+			for (const auto& preset : all)
+				sorted.push_back(&preset);
+			// The ones for this map are the most interesting.
+			std::stable_sort(sorted.begin(), sorted.end(), [&](const auto a, const auto b) { return presets::IsFor(*a, map) && !presets::IsFor(*b, map); });
+			for (const auto preset : sorted)
+				rows.push_back(PresetRow(*preset, map));
+			if (all.empty())
+				rows.push_back(Note("None yet."));
+
+			const auto chosen = presets::Find(selected_preset);
+			return { rows, chosen ? PresetDetails(*chosen) : std::vector<Row>{ Header("Details"), Note("Click a preset in the list.") } };
+		}
+
 		// For something that the player drags. The value is empty while it's automatic.
 		Row Automatic(const std::string& text, bxt_cvar* cvar, const std::string& how)
 		{
@@ -346,11 +465,11 @@ namespace hli
 		class Pages : public MenuHost
 		{
 		public:
-			std::vector<std::string> Tabs() override { return { "Monsters", "Show", "Options" }; }
+			std::vector<std::string> Tabs() override { return { "Monsters", "Show", "Presets", "Options" }; }
 
 			Lists Rows(int tab) override
 			{
-				return tab == MONSTERS ? MonstersTab() : tab == SHOW ? ShowTab() : OptionsTab();
+				return tab == MONSTERS ? MonstersTab() : tab == SHOW ? ShowTab() : tab == PRESETS ? PresetsTab() : OptionsTab();
 			}
 
 			bool Enabled(Action button) override

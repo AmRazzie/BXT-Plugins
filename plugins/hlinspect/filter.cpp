@@ -12,11 +12,11 @@ namespace hli::filter
 	{
 		constexpr char SEPARATOR = '|';
 
-		std::vector<std::string> Split(const std::string& text)
+		std::vector<std::string> Split(const std::string& text, char separator = SEPARATOR)
 		{
 			std::vector<std::string> names;
 			std::istringstream stream(text);
-			for (std::string name; std::getline(stream, name, SEPARATOR);)
+			for (std::string name; std::getline(stream, name, separator);)
 				if (!name.empty())
 					names.push_back(name);
 			return names;
@@ -97,6 +97,17 @@ namespace hli::filter
 	bool Valid(const std::string& name)
 	{
 		return !name.empty() && name.find(SEPARATOR) == std::string::npos;
+	}
+
+	std::vector<std::string> Maps(const std::string& maps)
+	{
+		return Split(maps, '/');
+	}
+
+	bool MatchesMap(const std::string& maps, const std::string& map)
+	{
+		const auto all = Maps(maps);
+		return std::any_of(all.begin(), all.end(), [&](const auto& one) { return Matches(one, map); });
 	}
 
 	bool Matches(const std::string& pattern, const std::string& name)

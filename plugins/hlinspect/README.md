@@ -28,6 +28,7 @@ Nothing about the monsters is shown until you [track](#tracking-monsters) some o
 | `hli_sound_range 1` | Circles around the sounds, as far as monsters hear them. Tentacles hear twice as far. |
 | `hli_hide 1` | Hides everything from this plugin. `hli_hide 0` brings back what you had on. Tracking and saving data in demos go on while it's hidden. |
 | `hli_demo 0` | Doesn't save the data in demos. It's on at first. |
+| `hli_preset_auto 0` | Doesn't load the [preset](#presets) of a map by itself. It's on at first. |
 
 | Command | What it does |
 | --- | --- |
@@ -45,6 +46,10 @@ Nothing about the monsters is shown until you [track](#tracking-monsters) some o
 | `hli_cine_radius_nearest_add` | Shows the radius of the nearest scripted sequence. Needs `hli_cine 1`. |
 | `hli_cine_radius_nearest_del` | Hides the nearest of the shown ones. |
 | `hli_cine_radius_all`, `hli_cine_radius_clear` | Shows or hides all of them. |
+| `hli_preset_save <name>` | Saves what you track and show as a [preset](#presets), or replaces the one with this name. |
+| `hli_preset_load <name>`, `hli_preset_delete <name>` | Loads or deletes a preset. |
+| `hli_preset_map <preset> [maps]` | The preset loads by itself on these maps, such as `c1a4/c1a4i`. Without a map, it only loads when you choose it. |
+| `hli_preset_list` | Lists the presets and their maps. |
 | `hli_status` | Shows what the plugin found in the game's library. |
 
 Tracked monsters are remembered when you change the level or load a save, until you quit the game or unload the plugin. The game makes all monsters anew then, so the plugin finds them by their type, names from the map, model and the places where it has seen them. Monsters with the same name are numbered. Identical monsters that stand or walk very close together can get each other's numbers.
@@ -65,6 +70,7 @@ The same key or Esc closes it. The game goes on behind it, and you can play whil
 
 - **Monsters** has the tracked monsters at the top, and below them the others on the map by their type. Click **track** or **remove** at the end of a row to change that, for one monster or for its whole type. Click the name of a monster to see what it's doing, its squad and its spawn flags. It has an orange box in the level while the menu is open. **Right click** one for a list of what you can do with it, such as tracking only this one.
 - **Show** turns on and off everything that the variables above do. What you turn on for monsters is only for the tracked ones.
+- **Presets** saves all of this for a map, or to use it again later. See [Presets](#presets).
 - **Options** has the look of the menu and its keybinds. Click a keybind and press the new key. Holding Esc removes it. Without a key for the pointer, the menu always has the mouse and all keys while it's open.
 
 Click a tab or press Tab to change it. **Left click** a setting for its next value, and **right click** it for the one before. The arrow keys and Enter work too. The mouse wheel only scrolls lists. The text at the bottom explains what the pointer is on.
@@ -94,7 +100,7 @@ Nihilanth has no schedules or tasks. Its text has its level, irritation and numb
 
 Texts, routes, boxes and lines are only for the tracked monsters. Before version 3.1, routes, boxes and lines were for all of them. To have that again, use `hli_npc_track_all 1`, and `hli_npc_text 0` if you don't want the texts.
 
-- You can track single monsters, and whole types, also with the ones that appear later. Types are remembered after restarting the game, and single monsters until you quit it.
+- You can track single monsters, and whole types, also with the ones that appear later. Types are remembered after restarting the game, and single monsters until you quit it. A [preset](#presets) also keeps single monsters.
 - If you remove a monster from a tracked type, it stays hidden. What you choose for one monster wins over its type, until you track or remove the type again.
 - **Track a type or a name** at the end of the list is for types that aren't on the map now. `*` is any text, so `monster_human_*` is for all of the soldiers. Names from the map and your own names work too.
 - **Stop tracking all** also turns off **Track all**. The names stay.
@@ -111,6 +117,32 @@ hli_npc_track_exclude monster_zombie
 - The filters are remembered after restarting the game, in the variable `hli_npc_track_excluded`.
 
 `hli_npc_rename 12 Bob` names the monster with the number 12. Instead of the number, you can use the text that is shown for it, your own name, its name from the map or its type, if only one monster has it. Put it in quotes if it has spaces: `hli_npc_rename "Big Bob" Tim`. The numbers can change when a level or save is loaded, but the names stay with the monsters. Naming a monster this way doesn't track it, so you still have to do that to see it.
+
+## Presets
+
+A preset has the monsters and types that you track or hide, the names that you gave, and everything in the tab **Show**. It doesn't have the look and the keybinds of the menu, `hli_hide` and `hli_demo`.
+
+**Save as a new preset** in the tab **Presets** asks for a name. The first preset that you save on a map is for that map, and loads by itself when you enter it. Turn off **Load the preset of a map by itself** if you don't want this.
+
+- Click **load** at the end of a row to load a preset now. It replaces what you track and show on this map.
+- Click the name of a preset to see what it has, to rename it, or to change the map. **Right click** it to replace it with what you have now, or to delete it.
+- Changes aren't saved in the preset by themselves. Use **Replace it with what you have now** for that.
+- **Loads by itself on** can be for several maps, with `/` between them: `c1a4/c1a4i`. `*` is any text, so `c1a*` is for all maps that start like that, and only `*` is for all maps without their own preset. The name of the map itself wins over these, and a longer text over a shorter one. Each map can only be in one preset.
+- On a map without a preset, everything stays as it was on the map before.
+- Loading a save or restarting on the same map doesn't load the preset again, so your changes stay. Neither does going to another map that has the same preset.
+- Tracked monsters that change the level with you stay tracked, also if the preset doesn't have them.
+
+### Single monsters in saves
+
+A save doesn't tell which monster is which, so the plugin finds them by their type, model, names from the map, their number, and where they were at which time. If a save has as many monsters of that kind as when you tracked it, their order tells which one it is, wherever it has gone. While a preset is loaded, it also learns more about its monsters, for the saves that you make while you track them.
+
+If some monsters of the same kind are already gone in a save, this isn't always certain. A monster that isn't found is in the list of the tab **Monsters** under **Tracked, but not found here**. Right click the right monster in the list and choose **This is**, and the preset remembers it for this save. Do the same if the plugin took the wrong one. The only one of its kind is always taken.
+
+Monsters that the map makes later, such as soldiers from a helicopter, often can't be found when you start the map again, so track their type or name instead.
+
+Loading a preset while a demo plays changes the settings and types, but not the single monsters. Presets don't load by themselves in demos.
+
+They are in `presets.txt` in the folder of the plugin. Keep this file when you update the plugin. You can also give it to others.
 
 ## Demos
 

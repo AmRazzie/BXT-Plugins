@@ -19,7 +19,7 @@ namespace hli
 		constexpr int GAP = 8, BAR_WIDTH = 6, STRIP = 3;
 		constexpr int LEAST_WIDTH = 480, LEAST_ROWS = 3;
 		constexpr double HOLD_SECONDS = 0.8, MESSAGE_SECONDS = 5;
-		constexpr size_t LONGEST_TEXT = 40;
+		constexpr size_t LONGEST_TEXT = 150;
 		constexpr int SEARCH_LISTS = -1; // Where the menu remembers that the lists are from a search. Tabs start at 0.
 		// For an action that shouldn't have a key.
 		const char NO_KEY[] = "NONE";
@@ -896,7 +896,14 @@ namespace hli
 			canvas.Fill(inside, HOVER);
 
 		const bool types = typing.done && row.types && row.text == typing.row, chooses = row.kind == Row::Kind::KEY && ChoosingKey() && row.action == choosing;
-		std::string value = types ? typing.text + "_" : chooses ? "press a key" : row.value;
+		auto typed = typing.text + "_";
+		// The end is where the player types.
+		if (types && canvas.TextWidth(typed) > area.width / 2 - GAP) {
+			while (!typed.empty() && canvas.TextWidth("..." + typed) > area.width / 2 - GAP)
+				typed.erase(0, 1);
+			typed = "..." + typed;
+		}
+		std::string value = types ? typed : chooses ? "press a key" : row.value;
 		const auto& color = !row.available ? DISABLED : *row.color;
 		const auto& value_color = types || chooses ? ACCENT : !row.available ? DISABLED : *row.value_color;
 		int room = area.width - GAP;
