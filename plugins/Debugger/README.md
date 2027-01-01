@@ -48,8 +48,8 @@ Set `bxt_debug_log 1` to write everything that goes wrong to files, and how long
 The files have:
 
 - **Errors**, with the time, the map or the demo, and the explanation if there is one. If the same error happens many times, it's written once, and then how many times it came again.
-- **A summary every 10 seconds**: how long an average frame and the slowest one took, and how much of that each plugin used. If maps were loaded, it says how many times and how long that took.
-- **Slow frames**, right away, except for loading a map. That's a frame that took over 20 ms and three times as long as usual, or a plugin that took over 5 ms and three times as long as usual.
+- **A summary every 10 seconds**: how long an average frame and the slowest one took, and how much of that each plugin used. It also has `fps_max`. If maps were loaded, it says how many times and how long that took.
+- **Slow frames**, right away, except for loading a map. That's a frame that took three times as long as usual, and over 20 ms longer than `fps_max` allows. So it's fine to change `fps_max` while you play. A plugin that took over 5 ms and three times as long as usual is listed too.
 
 `bxt_debug_times 1` shows the times on the screen instead. The two work together or alone.
 

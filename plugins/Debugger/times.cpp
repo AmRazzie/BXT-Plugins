@@ -20,6 +20,13 @@ namespace debugger
 			return text;
 		}
 
+		std::string Number(double number)
+		{
+			char text[32];
+			std::snprintf(text, sizeof(text), "%.6g", number);
+			return text;
+		}
+
 		std::string Split(const FrameTimes::Parts& parts, double frames)
 		{
 			char text[160];
@@ -81,19 +88,40 @@ namespace debugger
 		plugin.slowest = std::max(plugin.slowest, plugin.last.All());
 	}
 
+	void FrameTimes::SetFpsMax(double value)
+	{
+		// The newest frame may have started before a change.
+		previous_fps_max = fps_max;
+		fps_max = std::max(value, 0.0);
+		if (fps_max == previous_fps_max || fps_max == 0)
+			return;
+		// What was usual before the change isn't usual now.
+		usual = 1 / fps_max;
+		measured = std::max(measured, FIRST_FRAMES);
+	}
+
 	void FrameTimes::AddFrame(double seconds, size_t plugin_count, bool loaded_map)
 	{
 		plugins.resize(std::min(plugins.size(), plugin_count));
-		if (measured++ > 0)
+		// A frame during a change says nothing about what's usual.
+		const bool changed = fps_max != previous_fps_max;
+		if (measured++ > 0 && !changed && !last_changed)
 			Follow(usual, last, measured - 2);
+		last_changed = changed;
 		last = seconds;
 		sum += seconds;
 		auto& most = loaded_map ? slowest_load : slowest;
 		most = std::max(most, seconds);
 		loads += loaded_map;
+		lowest_fps_max = frames ? std::min(lowest_fps_max, fps_max) : fps_max;
+		highest_fps_max = frames ? std::max(highest_fps_max, fps_max) : fps_max;
 		++frames;
 
-		slow = !loaded_map && measured >= FIRST_FRAMES && seconds > SLOW_FRAME && seconds > usual * TIMES_SLOWER;
+		double wanted = 0; // By fps_max.
+		for (const double limit : { fps_max, previous_fps_max })
+			if (limit > 0)
+				wanted = std::max(wanted, 1 / limit);
+		slow = !loaded_map && measured >= FIRST_FRAMES && seconds > wanted + SLOW_FRAME && seconds > usual * TIMES_SLOWER;
 		for (const auto& plugin : plugins)
 			slow |= !SlowPlugin(plugin).empty();
 		slow = slow && ++slow_frames <= MOST_SLOW_FRAMES;
@@ -118,7 +146,7 @@ namespace debugger
 			if (plugin.last.All() >= SHOWN)
 				names += plugin.name + ' ' + Milliseconds(plugin.last.All()) + ", ";
 		}
-		return "SLOW FRAME: " + Milliseconds(last) + ", usually " + Milliseconds(usual) + '.'
+		return "SLOW FRAME: " + Milliseconds(last) + ", usually " + Milliseconds(usual) + (fps_max > 0 ? " with fps_max " + Number(fps_max) : "") + '.'
 			+ (plugins.empty() ? "" : " " + names + "everything else " + Milliseconds(std::max(rest, 0.0)) + '.');
 	}
 
@@ -135,6 +163,10 @@ namespace debugger
 		std::string result = text;
 		if (!plugins.empty())
 			result += " All plugins together took " + Milliseconds(all / static_cast<double>(frames)) + " of it.";
+		if (highest_fps_max > 0) {
+			result += " fps_max was " + (lowest_fps_max == highest_fps_max ? Number(fps_max)
+				: "changed between " + Number(lowest_fps_max) + " and " + Number(highest_fps_max)) + '.';
+		}
 		if (loads)
 			result += " Maps were loaded " + std::to_string(loads) + (loads == 1 ? " time, in " : " times, in at most ") + Milliseconds(slowest_load) + '.';
 		if (slow_frames > MOST_SLOW_FRAMES)
