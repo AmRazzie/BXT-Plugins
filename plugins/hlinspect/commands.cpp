@@ -8,6 +8,7 @@
 #include "filter.hpp"
 #include "input.hpp"
 #include "known.hpp"
+#include "presets.hpp"
 #include "show.hpp"
 #include "track.hpp"
 
@@ -131,7 +132,7 @@ namespace hli
 			if (!InDemo())
 				for (const auto& record : track::All()) {
 					if (!record.entity.Get())
-						print(track::Label(record) + " (not here, last seen on " + record.last_map + ")");
+						print(track::Label(record) + (record.last_map.empty() ? " (not here)" : " (not here, last seen on " + record.last_map + ")"));
 					else if (record.choice == Choice::HIDDEN)
 						print(std::to_string(record.entity.index) + ": " + track::Label(record) + " (hidden)");
 					else if (record.choice == Choice::NONE && !On(cvars.track_all) && !filter::types.Matches({ record.classname, record.targetname, record.name }))
@@ -202,6 +203,32 @@ namespace hli
 			Print("Nihilanth: " + found.nihilanth);
 		}
 
+		// The names can have spaces, so these take all that is typed as the name.
+		void PresetCommand(const Args& args, const char* usage, std::string (*run)(const std::string& name))
+		{
+			const auto name = Join(args);
+			Print(name.empty() ? std::string("Usage: ") + usage : run(name));
+		}
+
+		void ListPresets(const Args&)
+		{
+			for (const auto& preset : presets::All())
+				Print(preset.name + (preset.map.empty() ? "" : " (for " + preset.map + ")") + (presets::IsLoaded(preset) ? ", loaded" : ""));
+			if (presets::All().empty())
+				Print("There are no presets. hli_preset_save <name> makes one.");
+		}
+
+		void SetPresetMap(const Args& args)
+		{
+			if (args.empty() || args[0].empty()) {
+				Print("Usage: hli_preset_map <preset> [map]");
+				Print("The preset loads by itself on this map. * is any text, such as c1a*. Without a map, it only loads when you choose it.");
+				Print("If the name of the preset has spaces, put it in quotes.");
+				return;
+			}
+			Print(presets::SetMap(args[0], Join(args, 1)));
+		}
+
 		const struct Command
 		{
 			const char* name;
@@ -233,6 +260,11 @@ namespace hli
 			} },
 			{ "hli_cine_radius_nearest_del", [](const Args&) { HideNearestRadius(); } },
 			{ "hli_cine_radius_clear", [](const Args&) { ShowAllRadius(false); } },
+			{ "hli_preset_save", [](const Args& args) { PresetCommand(args, "hli_preset_save <name>", presets::Save); } },
+			{ "hli_preset_load", [](const Args& args) { PresetCommand(args, "hli_preset_load <name>", presets::Load); } },
+			{ "hli_preset_delete", [](const Args& args) { PresetCommand(args, "hli_preset_delete <name>", presets::Delete); } },
+			{ "hli_preset_map", SetPresetMap },
+			{ "hli_preset_list", ListPresets },
 			{ "hli_status", Status },
 		};
 

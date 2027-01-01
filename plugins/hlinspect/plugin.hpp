@@ -43,7 +43,7 @@ namespace hli
 	extern struct Cvars
 	{
 		bxt_cvar *hide, *track_all, *types, *excluded, *text, *dead, *spawnflags, *squads, *nodes, *node_links, *cine, *cine_possess, *routes, *bbox, *sounds,
-			*sound_range, *sound_links, *bigmomma, *demo;
+			*sound_range, *sound_links, *bigmomma, *demo, *preset_auto;
 		bxt_cvar *menu_speed, *menu_transparency, *menu_position, *menu_size, *menu_keys, *menu_keep_pointer;
 	} cvars;
 

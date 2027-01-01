@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -35,7 +36,9 @@
 #include "filter.hpp"
 #include "menu.hpp"
 #include "pages.hpp"
+#include "presets.hpp"
 #include "smooth.hpp"
+#include "track.hpp"
 
 #ifdef _WIN32
 #define GL_CALL __stdcall
@@ -640,6 +643,8 @@ namespace
 
 	// Tests.
 
+	std::filesystem::path preset_file; // The plugin looks for it next to this program.
+
 	void TestFilters()
 	{
 		using hli::filter::Matches;
@@ -1057,7 +1062,7 @@ namespace
 		key_event(K_ALT, 0);
 		Check(cvars["hli_menu_keep_pointer"] == "1", "its key");
 		Press('o');
-		Check(hli::menu.Tab() == 2, "the menu has the keys without holding one");
+		Check(hli::menu.Tab() == 3, "the menu has the keys without holding one");
 		Press('o');
 		game_keys.clear();
 		Press('w');
@@ -1069,7 +1074,7 @@ namespace
 		Has("Press ALT");
 		Press(K_ALT);
 		Press('o');
-		Check(hli::menu.Tab() == 2, "and on");
+		Check(hli::menu.Tab() == 3, "and on");
 		Press('o');
 		Press(K_ESCAPE);
 		Check(!hli::menu.IsOpen() && !engine_menu, "Esc closes the menu");
@@ -1090,7 +1095,7 @@ namespace
 		game_keys.clear();
 		Press('o');
 		Press('w');
-		Check(game_keys.empty() && hli::menu.Tab() == 2, "the menu has all keys");
+		Check(game_keys.empty() && hli::menu.Tab() == 3, "the menu has all keys");
 		Press(K_F8);
 		Check(!hli::menu.IsOpen(), "its own key closes it");
 		cvars["hli_menu_keys"] = "";
@@ -1190,10 +1195,170 @@ namespace
 		cvars["hli_menu_position"] = cvars["hli_menu_size"] = "";
 	}
 
-	void TestDemo()
+	// Everything in the level is made anew, and the player could be on another map.
+	void Enter(const std::string& map)
 	{
+		level = "maps/" + map + ".bsp";
+		for (int i = 2; i < EDICTS; ++i)
+			if (edicts[i].pvPrivateData)
+				edicts[i].serialnumber += 1000;
+		Fire(BXT_EVENT_MAP);
+		Frame();
+	}
+
+	void TestPresets()
+	{
+		using namespace hli;
+		const auto track = [](int index, bool on = true) {
+			for (const auto& monster : Everyone())
+				if (monster.index == index)
+					Track(monster, on);
+		};
+		const auto place = [](int index) -> float& { return edicts[index].v.origin[0]; };
+		const auto fresh = [] {
+			StopTracking();
+			track::Clear();
+			cvars["hli_routes"] = "0";
+		};
+		const auto text = [] {
+			std::ifstream stream(preset_file);
+			return std::string((std::istreambuf_iterator<char>(stream)), {});
+		};
+		const float first = place(41), second = place(42);
 		key_event(K_ALT, 0);
 		Press(K_ESCAPE);
+		std::vector<int> serials;
+		for (const auto& edict : edicts)
+			serials.push_back(edict.serialnumber);
+		fresh();
+		Enter("c1a3");
+
+		// The monster is tracked after it has walked away, and is found again where it starts.
+		place(41) = 1000;
+		Frame();
+		track(41);
+		Rename(Everyone()[0], "Big \"B\" ob");
+		TrackType("monster_scientist", true);
+		cvars["hli_routes"] = "1";
+		Run("hli_preset_save", { "My", "preset" });
+		Check(Printed("loads by itself on c1a3"), "saving a preset for this map");
+		Run("hli_preset_save", { "other" });
+		Check(presets::Find("other")->map.empty(), "the map already has a preset");
+		fresh();
+		place(41) = first;
+		Enter("c1a4");
+		Check(!IsTracked(41) && !IsTracked(57), "a map without a preset");
+		presets::Read(); // As after starting the game again.
+		Enter("c1a3");
+		Check(Printed("Loaded the preset \"My preset\" for c1a3") && cvars["hli_routes"] == "1", "the preset of a map loads by itself");
+		Check(IsTracked(41) && !IsTracked(42) && IsTracked(57), "the monster is found where it starts");
+		Check(Everyone()[0].name == "Big \"B\" ob", "its name");
+
+		// Loading a save on the same map keeps what has changed.
+		track(42);
+		cvars["hli_routes"] = "0";
+		Enter("c1a3");
+		Check(IsTracked(41) && IsTracked(42) && cvars["hli_routes"] == "0", "the preset doesn't load again on the same map");
+		Run("hli_preset_load", { "my", "PRESET" });
+		Check(IsTracked(41) && !IsTracked(42) && cvars["hli_routes"] == "1", "loading it again");
+		fresh();
+		place(41) = 1000;
+		Run("hli_preset_load", { "My preset" });
+		Check(IsTracked(41) && track::All().size() == 1, "loading it after the monster has walked away");
+		place(41) = first;
+
+		// A monster that comes with the player stays tracked, although the preset doesn't have it.
+		fresh();
+		Enter("c1a2");
+		track(43);
+		Frame();
+		Enter("c1a3");
+		Check(IsTracked(43) && IsTracked(41), "the company of the player stays tracked");
+
+		cvars["hli_preset_auto"] = "0";
+		fresh();
+		Enter("c1a2");
+		Enter("c1a3");
+		Check(!IsTracked(41) && cvars["hli_routes"] == "0", "not by itself");
+		cvars["hli_preset_auto"] = "1";
+
+		// For several maps.
+		cvars["hli_bbox"] = "1";
+		Run("hli_preset_save", { "other" });
+		cvars["hli_bbox"] = "0";
+		Run("hli_preset_map", { "other", "c1*" });
+		Enter("c1a2");
+		Check(cvars["hli_bbox"] == "1", "a preset for several maps");
+		cvars["hli_bbox"] = "0";
+		Enter("c1a5");
+		Check(cvars["hli_bbox"] == "0", "changes stay on the next map with the same preset");
+		Enter("c1a3");
+		Check(IsTracked(41), "the exact map wins");
+		Run("hli_preset_map", { "other", "c1a3" });
+		Check(Printed("\"My preset\" doesn't anymore") && presets::Find("My preset")->map.empty(), "only one for a map");
+		Run("hli_preset_map", { "My preset", "c1a3" });
+
+		// What another version has saved stays.
+		auto saved = text();
+		saved.insert(saved.find("hli_bbox"), "something_new \"1 2\"\n");
+		std::ofstream(preset_file) << saved;
+		Run("hli_preset_list");
+		Run("hli_preset_delete", { "other" });
+		Check(!presets::Find("other") && text().find("something_new \"1 2\"") != std::string::npos, "unknown values stay");
+		Run("hli_preset_load", { "other" });
+		Check(Printed("There's no preset"), "one that isn't there");
+
+		// The menu.
+		Press(K_F9);
+		key_event(K_ALT, 1);
+		Frame();
+		Click("Presets");
+		Has("this map is c1a3");
+		Click("My preset (c1a3)");
+		Has("What it has");
+		Has("monster_scientist");
+		SavePicture("presets");
+		Click("Save as a new preset");
+		Type("menu");
+		Press(K_ENTER);
+		Frame();
+		Check(presets::Find("menu") != nullptr, "saving in the menu");
+		Click("Name of the preset");
+		for (int i = 0; i < 4; ++i)
+			Press(K_BACKSPACE);
+		Type("new");
+		Press(K_ENTER);
+		Frame();
+		Check(!presets::Find("menu") && presets::Find("new"), "renaming in the menu");
+		fresh();
+		Frame();
+		ClickValue("My preset", "load");
+		Check(IsTracked(41), "loading in the menu");
+		Click("My preset (c1a3)", K_MOUSE2);
+		Has("Replace it with what you have now");
+		Click("Delete it");
+		Check(!presets::Find("My preset"), "deleting in the menu");
+		Click("Monsters");
+		key_event(K_ALT, 0);
+		Press(K_ESCAPE);
+
+		// A file that can't be written.
+		Run("hli_preset_delete", { "new" });
+		std::filesystem::remove(preset_file);
+		std::filesystem::create_directory(preset_file);
+		Run("hli_preset_save", { "lost" });
+		Check(Printed("nothing was") && !presets::Find("lost"), "a file that can't be used");
+		std::filesystem::remove(preset_file);
+		presets::Read();
+		place(42) = second;
+		fresh();
+		for (int i = 0; i < EDICTS; ++i)
+			edicts[i].serialnumber = serials[i];
+		cvars["hli_bbox"] = "0";
+	}
+
+	void TestDemo()
+	{
 		Check(!hli::menu.IsOpen(), "closed before the demo");
 		for (auto& edict : edicts)
 			edict.v.origin.z = 0;
@@ -1283,8 +1448,10 @@ namespace
 	}
 }
 
-int main()
+int main(int, char** arguments)
 {
+	preset_file = std::filesystem::absolute(arguments[0]).parent_path() / "presets.txt";
+	std::filesystem::remove(preset_file);
 	if (!UseRealImage())
 		MakeImage();
 	MakeLevel();
@@ -1303,6 +1470,7 @@ int main()
 	TestTracking();
 	TestMenu();
 	TestPicking();
+	TestPresets();
 	TestDemo();
 	Fire(BXT_EVENT_UNLOAD);
 	std::cout << (failures ? std::to_string(failures) + " failed\n" : "All tests passed\n");

@@ -1,5 +1,5 @@
 add_plugin(hlinspect commands.cpp demo.cpp draw.cpp filter.cpp game.cpp input.cpp known.cpp menu.cpp names.cpp pages.cpp pick.cpp plugin.cpp
-	scene.cpp show.cpp smooth.cpp track.cpp typing.cpp)
+	presets.cpp scene.cpp show.cpp smooth.cpp track.cpp typing.cpp)
 if (WIN32)
 	target_link_libraries(hlinspect PRIVATE opengl32)
 else()

@@ -27,8 +27,9 @@ namespace hli::track
 		// These can, but usually tell identical looking monsters apart.
 		int body = 0, skin = 0;
 		std::map<std::string, std::vector<Sample>> samples; // By map.
-		std::string last_map;
+		std::string last_map; // Empty if it's from a preset and wasn't here yet.
 		Vec3 last_origin;
+		bool came_along = false; // It changed the level with the player.
 	};
 
 	const std::list<Record>& All();
@@ -46,6 +47,11 @@ namespace hli::track
 	void ForgetChoices(const std::string& type, bool only_hidden);
 	void Rename(const game::Entity& entity, const std::string& name);
 	void Clear();
+	// For presets: the monsters that have been on one of the maps, with less places. * is any text, and no text is all maps.
+	std::vector<Record> Copy(const std::string& maps);
+	// Forgets the monsters of this map and of the maps that the new ones have been on, and remembers the new ones instead. The
+	// ones that came here with the player can stay.
+	void Replace(const std::vector<Record>& saved, bool keep_company);
 	// The name of the monster, with a number if there are more with the same one.
 	std::string Label(const Record& record);
 	// For all monsters. The names are what a demo or the game says.

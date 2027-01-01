@@ -12,6 +12,7 @@
 #include "input.hpp"
 #include "pages.hpp"
 #include "pick.hpp"
+#include "presets.hpp"
 #include "show.hpp"
 #include "smooth.hpp"
 #include "track.hpp"
@@ -141,6 +142,7 @@ namespace hli
 				{ cvars.sound_links, "hli_sound_links", "0" },
 				{ cvars.bigmomma, "hli_bigmomma", "0" },
 				{ cvars.demo, "hli_demo", "1" },
+				{ cvars.preset_auto, "hli_preset_auto", "1" },
 				{ cvars.menu_speed, "hli_menu_speed", "1" },
 				{ cvars.menu_transparency, "hli_menu_transparency", "10" },
 				{ cvars.menu_position, "hli_menu_position", "" },
@@ -175,6 +177,7 @@ namespace hli
 				// Only once in a frame, also with several views.
 				if (!InDemo()) {
 					track::Update();
+					presets::Update();
 					demo::Record();
 				}
 				show::Hud();
@@ -243,6 +246,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	if (!AddCvars() || !AddCommands() || !input::Hook())
 		return 0;
 
+	presets::Read();
 	for (const auto event : { BXT_EVENT_FRAME, BXT_EVENT_HUD, BXT_EVENT_WORLD, BXT_EVENT_MAP, BXT_EVENT_DEMO_RECORD, BXT_EVENT_DEMO_PLAY,
 			BXT_EVENT_DEMO_STOP, BXT_EVENT_DEMO_DATA, BXT_EVENT_UNLOAD, BXT_EVENT_LABELS })
 		if (event != BXT_EVENT_LABELS || api->version >= 8)
