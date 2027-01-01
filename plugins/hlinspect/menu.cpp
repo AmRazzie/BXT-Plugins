@@ -1,0 +1,1113 @@
+// Works like the menu of the camera plugin, and looks like it.
+
+#include "menu.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <iterator>
+#include <sstream>
+#include <utility>
+
+#include "HLSDK/public/keydefs.h"
+
+namespace hli
+{
+	namespace
+	{
+		constexpr int GAP = 8, BAR_WIDTH = 6, STRIP = 3;
+		constexpr int LEAST_WIDTH = 480, LEAST_ROWS = 3;
+		constexpr double HOLD_SECONDS = 0.8, MESSAGE_SECONDS = 5;
+		constexpr size_t LONGEST_TEXT = 40;
+		constexpr int SEARCH_LISTS = -1; // Where the menu remembers that the lists are from a search. Tabs start at 0.
+		// For an action that shouldn't have a key.
+		const char NO_KEY[] = "NONE";
+		constexpr Action FIRST_BUTTON = Action::PICK;
+		constexpr int BUTTON_COUNT = static_cast<int>(Action::COUNT) - static_cast<int>(FIRST_BUTTON);
+
+		// In the order of the actions.
+		const struct { const char* id; const char* name; const char* key; const char* help; } ACTIONS[] = {
+			{ "", "", "", "" },
+			{ "pointer", "Use the mouse and the keys", "ALT", "Hold it to use the menu. Without it, the menu always has the mouse and all keys while it's open." },
+			{ "open", "Open and close the menu", "", "Works everywhere in the game. You can also use the console: bind F9 hli_menu" },
+			{ "tab", "Next tab", "TAB", "Goes through the tabs." },
+			{ "search", "Search", "I", "Finds monsters, settings and keys in all tabs." },
+			{ "options", "Options", "O", "Opens the options, and goes back again." },
+			{ "pick", "Pick in the level", "P", "Closes the menu until you click a monster in the level. While the menu is open, you can also click the monsters next to it." },
+			{ "track", "Always show text", "T", "The selected monster always has its text, also if a filter leaves it out." },
+			{ "rename", "Rename", "N", "Gives the selected monster a name that is easier to find. An empty name brings back the old one." },
+			{ "leave_out", "Leave out type", "L", "Adds the type of the selected monster to the filters, or removes it from there." },
+			{ "all", "Text next to all", "M", "All monsters have their text, except for the ones that the filters leave out." },
+			{ "hide", "Hide everything", "H", "Hides everything that hlinspect draws in the level, and shows it again." },
+		};
+		static_assert(std::size(ACTIONS) == static_cast<size_t>(Action::COUNT), "every action needs its texts");
+
+		// The same names as in the console.
+		const struct { int key; const char* name; } KEY_NAMES[] = {
+			{ K_TAB, "TAB" }, { K_ENTER, "ENTER" }, { K_ESCAPE, "ESCAPE" }, { K_SPACE, "SPACE" },
+			{ K_BACKSPACE, "BACKSPACE" }, { K_UPARROW, "UPARROW" }, { K_DOWNARROW, "DOWNARROW" },
+			{ K_LEFTARROW, "LEFTARROW" }, { K_RIGHTARROW, "RIGHTARROW" }, { K_ALT, "ALT" }, { K_CTRL, "CTRL" },
+			{ K_SHIFT, "SHIFT" }, { K_INS, "INS" }, { K_DEL, "DEL" }, { K_PGDN, "PGDN" }, { K_PGUP, "PGUP" },
+			{ K_HOME, "HOME" }, { K_END, "END" }, { K_KP_HOME, "KP_HOME" }, { K_KP_UPARROW, "KP_UPARROW" },
+			{ K_KP_PGUP, "KP_PGUP" }, { K_KP_LEFTARROW, "KP_LEFTARROW" }, { K_KP_5, "KP_5" },
+			{ K_KP_RIGHTARROW, "KP_RIGHTARROW" }, { K_KP_END, "KP_END" }, { K_KP_DOWNARROW, "KP_DOWNARROW" },
+			{ K_KP_PGDN, "KP_PGDN" }, { K_KP_ENTER, "KP_ENTER" }, { K_KP_INS, "KP_INS" }, { K_KP_DEL, "KP_DEL" },
+			{ K_KP_SLASH, "KP_SLASH" }, { K_KP_MINUS, "KP_MINUS" }, { K_KP_PLUS, "KP_PLUS" }, { K_KP_MUL, "KP_MUL" },
+			{ K_CAPSLOCK, "CAPSLOCK" }, { K_MWHEELDOWN, "MWHEELDOWN" }, { K_MWHEELUP, "MWHEELUP" }, { K_PAUSE, "PAUSE" },
+			{ ';', "SEMICOLON" },
+		};
+		// The names that have a number at the end.
+		const struct { int first, count; const char* name; } NUMBERED_KEYS[] = {
+			{ K_F1, 12, "F" }, { K_MOUSE1, 5, "MOUSE" }, { K_JOY1, 4, "JOY" }, { K_AUX1, 32, "AUX" },
+		};
+
+		enum Edge { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
+
+		std::string LowerCase(std::string text)
+		{
+			for (auto& letter : text)
+				letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+			return text;
+		}
+
+		int Limit(int value, int min, int max)
+		{
+			return std::max(std::min(value, max), min);
+		}
+
+		// Removes the last character, which can be several bytes.
+		void Erase(std::string& text)
+		{
+			while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xC0) == 0x80)
+				text.pop_back();
+			if (!text.empty())
+				text.pop_back();
+		}
+
+		// What a key adds to a typed text, or 0.
+		char Letter(int key, bool shift)
+		{
+			if (key < ' ' || key >= K_BACKSPACE || key == '"' || key == '\\')
+				return 0;
+			const auto letter = static_cast<char>(key);
+			if (shift && letter >= 'a' && letter <= 'z')
+				return static_cast<char>(letter - 'a' + 'A');
+			return shift && letter == '-' ? '_' : letter;
+		}
+
+		// Up to two lines, split between words.
+		void DrawWrapped(Canvas& canvas, int x, int y, int width, const std::string& text, const Color& color)
+		{
+			auto end = text.size();
+			while (end != std::string::npos && end > 0 && canvas.TextWidth(text.substr(0, end)) > width)
+				end = text.rfind(' ', end - 1);
+			if (end == std::string::npos || end == 0)
+				end = text.size();
+			canvas.Text(x, y, Fit(canvas, text.substr(0, end), width), color);
+			if (end < text.size())
+				canvas.Text(x, y + canvas.line, Fit(canvas, text.substr(end + 1), width), color);
+		}
+
+		// The chosen keys, by the names of the actions.
+		std::map<std::string, std::string> ReadKeys(const std::string& text)
+		{
+			std::map<std::string, std::string> keys;
+			std::istringstream stream(text);
+			for (std::string word; stream >> word;) {
+				const auto equals = word.find('=');
+				if (equals != std::string::npos && equals + 1 < word.size())
+					keys[word.substr(0, equals)] = word.substr(equals + 1);
+			}
+			return keys;
+		}
+
+		std::string TwoNumbers(float a, float b)
+		{
+			char text[64];
+			std::snprintf(text, sizeof(text), "%.4f %.4f", a, b);
+			return text;
+		}
+
+		bool ReadTwo(const std::string& text, float& a, float& b)
+		{
+			return std::sscanf(text.c_str(), "%f %f", &a, &b) == 2 && std::isfinite(a) && std::isfinite(b);
+		}
+
+		bool CanFocus(const Row& row)
+		{
+			return row.change || row.types || row.set || row.kind == Row::Kind::KEY;
+		}
+	}
+
+	std::string KeyName(int key)
+	{
+		for (const auto& name : KEY_NAMES)
+			if (name.key == key)
+				return name.name;
+		for (const auto& name : NUMBERED_KEYS)
+			if (key >= name.first && key < name.first + name.count)
+				return name.name + std::to_string(key - name.first + 1);
+		if (key <= ' ' || key >= K_BACKSPACE || key == '"')
+			return "";
+		return std::string(1, static_cast<char>(std::toupper(key)));
+	}
+
+	bool IsFixed(int key)
+	{
+		const int fixed[] = { K_ESCAPE, K_ENTER, K_KP_ENTER, K_MOUSE1, K_MWHEELUP, K_MWHEELDOWN, K_UPARROW, K_DOWNARROW, K_LEFTARROW,
+			K_RIGHTARROW, K_KP_UPARROW, K_KP_DOWNARROW, K_KP_LEFTARROW, K_KP_RIGHTARROW, K_PGUP, K_PGDN, K_KP_PGUP, K_KP_PGDN };
+		return std::find(std::begin(fixed), std::end(fixed), key) != std::end(fixed);
+	}
+
+	bool SameName(const std::string& a, const std::string& b)
+	{
+		return LowerCase(a) == LowerCase(b);
+	}
+
+	const char* ActionName(Action action)
+	{
+		return ACTIONS[static_cast<int>(action)].name;
+	}
+
+	const char* ActionHelp(Action action)
+	{
+		return ACTIONS[static_cast<int>(action)].help;
+	}
+
+	std::string Fit(Canvas& canvas, std::string text, int width)
+	{
+		if (canvas.TextWidth(text) <= width)
+			return text;
+		while (!text.empty() && canvas.TextWidth(text + "...") > width)
+			Erase(text);
+		return text + "...";
+	}
+
+	// Lists.
+
+	void Menu::List::Scroll(int new_first)
+	{
+		first = Limit(new_first, 0, std::max(static_cast<int>(rows.size()) - count, 0));
+	}
+
+	void Menu::List::Show(int row)
+	{
+		// The header above it is good to see too.
+		if (row <= first)
+			Scroll(row - 1);
+		else if (row >= first + count)
+			Scroll(row - count + 1);
+	}
+
+	Area Menu::List::Bar() const
+	{
+		return { area.x + area.width - 2 * BAR_WIDTH, area.y, 2 * BAR_WIDTH, area.height };
+	}
+
+	int Menu::List::RowAt(float x, float y, int row_height) const
+	{
+		if (!area.Has(x, y) || (static_cast<int>(rows.size()) > count && Bar().Has(x, y)))
+			return -1;
+		const int row = first + static_cast<int>(y - area.y) / row_height;
+		return row < static_cast<int>(rows.size()) && row < first + count ? row : -1;
+	}
+
+	Area Menu::List::RowArea(int row, int row_height) const
+	{
+		const int bar = static_cast<int>(rows.size()) > count ? 2 * BAR_WIDTH + 2 : 0;
+		return { area.x, area.y + (row - first) * row_height, area.width - bar, row_height };
+	}
+
+	Area Menu::List::SliderArea(int row, int row_height) const
+	{
+		const auto whole = RowArea(row, row_height);
+		const int width = whole.width * 2 / 5;
+		return { whole.x + whole.width - width - GAP / 2, whole.y, width, whole.height };
+	}
+
+	// Input.
+
+	void Menu::StopInput()
+	{
+		drag = Drag::NONE;
+		typing = {};
+		searching = false;
+		choosing = Action::NONE;
+		escape_since = -1;
+		choices.clear();
+	}
+
+	void Menu::Open()
+	{
+		StopInput();
+		open = true;
+		focus_shown = false;
+		message.clear();
+		spots.clear();
+		ReadLists();
+	}
+
+	void Menu::Close()
+	{
+		StopInput();
+		open = false;
+	}
+
+	void Menu::ShowTab(int new_tab)
+	{
+		StopInput();
+		if (kept.erase(SEARCH_LISTS))
+			lists = kept[tab];
+		if (tab != new_tab) {
+			kept[tab] = lists;
+			lists = kept[new_tab];
+		}
+		tab = new_tab;
+		focused_list = 0;
+		focus_shown = false;
+		ReadLists();
+	}
+
+	void Menu::ScrollToTop(bool only_second)
+	{
+		for (size_t i = only_second ? 1 : 0; i < lists.size(); ++i) {
+			lists[i].first = 0;
+			lists[i].focus = -1;
+		}
+	}
+
+	void Menu::ShowSelected()
+	{
+		ReadLists();
+		for (size_t i = 0; !lists.empty() && i < lists[0].rows.size(); ++i)
+			if (lists[0].rows[i].selected) {
+				lists[0].focus = static_cast<int>(i);
+				lists[0].Show(static_cast<int>(i));
+			}
+	}
+
+	void Menu::SetScreen(int width, int height)
+	{
+		screen_width = width;
+		screen_height = height;
+	}
+
+	void Menu::Tell(const std::string& text)
+	{
+		message = text;
+		message_time = host.Time();
+	}
+
+	void Menu::Point(bool on)
+	{
+		pointing = on;
+		if (mouse_x < 0)
+			PutPointer(panel.x + panel.width / 2.0f, panel.y + panel.height / 2.0f);
+		if (!on && (drag == Drag::MOVE || drag == Drag::SIZE))
+			KeyUp(K_MOUSE1);
+		if (!on) {
+			drag = Drag::NONE;
+			choices.clear();
+		}
+	}
+
+	void Menu::PutPointer(float x, float y)
+	{
+		mouse_x = std::min(std::max(x, 0.0f), screen_width - 1.0f);
+		mouse_y = std::min(std::max(y, 0.0f), screen_height - 1.0f);
+	}
+
+	void Menu::MoveMouse(float right, float down)
+	{
+		if (right == 0 && down == 0)
+			return;
+		PutPointer(mouse_x + right, mouse_y + down);
+		focus_shown = false;
+		if (drag == Drag::SLIDER)
+			Slide();
+	}
+
+	bool Menu::PointsBeside() const
+	{
+		return pointing && drag == Drag::NONE && !(open && (panel.Has(mouse_x, mouse_y) || EdgesAtPointer() || !choices.empty()));
+	}
+
+	std::string Menu::KeyOf(Action action)
+	{
+		const auto& known = ACTIONS[static_cast<int>(action)];
+		const auto keys = ReadKeys(host.Keys());
+		const auto chosen = keys.find(known.id);
+		return chosen == keys.end() ? known.key : chosen->second == NO_KEY ? "" : chosen->second;
+	}
+
+	void Menu::SetKey(Action action, const std::string& key)
+	{
+		// Another one that has it gets the old key of this one.
+		const auto old = KeyOf(action);
+		auto keys = ReadKeys(host.Keys());
+		for (int i = 1; i < static_cast<int>(Action::COUNT); ++i)
+			if (static_cast<Action>(i) != action && !key.empty() && SameName(KeyOf(static_cast<Action>(i)), key)) {
+				keys[ACTIONS[i].id] = old.empty() ? NO_KEY : old;
+				Tell(std::string("\"") + ACTIONS[i].name + (old.empty() ? "\" had this key, and has none now." : "\" had this key, and has " + old + " now."));
+			}
+		keys[ACTIONS[static_cast<int>(action)].id] = key.empty() ? NO_KEY : key;
+		std::string text;
+		for (const auto& one : keys)
+			text += (text.empty() ? "" : " ") + one.first + "=" + one.second;
+		host.SetKeys(text);
+	}
+
+	bool Menu::Is(int key, Action action)
+	{
+		const auto name = KeyName(key);
+		return !name.empty() && SameName(name, KeyOf(action));
+	}
+
+	void Menu::TypeText(const std::string& text)
+	{
+		auto& typed = searching ? query : typing.text;
+		if (text == "\"" || text.empty() || typed.size() + text.size() > LONGEST_TEXT)
+			return;
+		typed += text;
+		if (searching)
+			ReadLists();
+	}
+
+	void Menu::Type(const Row& row)
+	{
+		StopInput();
+		typing.row = row.text;
+		typing.text = row.typed_first;
+		typing.done = row.types;
+		// It has to be on the screen.
+		for (auto& list : lists)
+			for (size_t i = 0; i < list.rows.size(); ++i)
+				if (list.rows[i].types && list.rows[i].text == row.text)
+					list.Show(static_cast<int>(i));
+	}
+
+	void Menu::Do(Action action)
+	{
+		switch (action) {
+		case Action::NEXT_TAB:
+			ShowTab((tab + 1) % static_cast<int>(host.Tabs().size()));
+			return;
+		case Action::SEARCH:
+			StopInput();
+			searching = true;
+			query.clear();
+			focused_list = 0;
+			ReadLists();
+			return;
+		case Action::OPTIONS: {
+			const int options = static_cast<int>(host.Tabs().size()) - 1;
+			if (tab != options)
+				tab_before_options = tab;
+			ShowTab(tab == options ? tab_before_options : options);
+			return;
+		}
+		case Action::RENAME:
+			if (!host.Enabled(action))
+				break;
+			host.Run(action);
+			ReadLists();
+			for (const auto& list : lists)
+				for (const auto& row : list.rows)
+					if (row.types) {
+						Type(Row(row));
+						return;
+					}
+			return;
+		default:
+			if (host.Enabled(action)) {
+				const auto text = host.Run(action);
+				if (!text.empty())
+					Tell(text);
+				return;
+			}
+		}
+		Tell("Select a monster first.");
+	}
+
+	void Menu::ClickRow(const Row& clicked, bool forward)
+	{
+		// The row can be made again while its function runs.
+		const Row row = clicked;
+		if (row.kind == Row::Kind::KEY && forward) {
+			StopInput();
+			choosing = row.action;
+		} else if (row.types && forward) {
+			Type(row);
+		} else if (row.change) {
+			row.change(forward);
+		}
+		if (open)
+			ReadLists();
+	}
+
+	void Menu::Click()
+	{
+		if (!choices.empty()) {
+			const auto shown = std::exchange(choices, {});
+			const int at = static_cast<int>(mouse_y - dropdown_area.y) / row_height;
+			if (dropdown_area.Has(mouse_x, mouse_y) && at < static_cast<int>(shown.size()))
+				shown[at].run();
+			if (open)
+				ReadLists();
+			return;
+		}
+		// Clicking somewhere else ends typing. The results of a search are still there for this click.
+		typing = {};
+		choosing = Action::NONE;
+		if (const int edges = EdgesAtPointer()) {
+			drag = Drag::SIZE;
+			drag_edges = edges;
+			drag_start = panel;
+			drag_x = mouse_x;
+			drag_y = mouse_y;
+			return;
+		}
+		for (auto it = spots.rbegin(); it != spots.rend(); ++it)
+			if (it->area.Has(mouse_x, mouse_y)) {
+				const auto click = it->click;
+				if (click)
+					click();
+				return;
+			}
+		for (size_t i = 0; i < lists.size(); ++i) {
+			auto& list = lists[i];
+			if (static_cast<int>(list.rows.size()) > list.count && list.Bar().Has(mouse_x, mouse_y)) {
+				drag = Drag::BAR;
+				drag_list = static_cast<int>(i);
+				drag_y = mouse_y;
+				drag_row = list.first;
+				return;
+			}
+			const int row = list.RowAt(mouse_x, mouse_y, row_height);
+			if (row < 0)
+				continue;
+			focused_list = static_cast<int>(i);
+			list.focus = row;
+			if (list.rows[row].set) {
+				drag = Drag::SLIDER;
+				drag_list = static_cast<int>(i);
+				drag_row = row;
+				// The name is only for reading.
+				if (list.SliderArea(row, row_height).Has(mouse_x, mouse_y))
+					Slide();
+				else
+					drag = Drag::NONE;
+				return;
+			}
+			ClickRow(list.rows[row], true);
+			return;
+		}
+	}
+
+	bool Menu::RightClick()
+	{
+		if (!pointing || !open)
+			return false;
+		if (!choices.empty()) {
+			choices.clear();
+			return true;
+		}
+		for (size_t i = 0; i < lists.size(); ++i) {
+			const int row = lists[i].RowAt(mouse_x, mouse_y, row_height);
+			if (row < 0)
+				continue;
+			const Row clicked = lists[i].rows[row];
+			if (!clicked.choices.empty()) {
+				// What is chosen is for this one, so the player sees which one it is.
+				if (clicked.follows)
+					ClickRow(clicked, true);
+				choices = clicked.choices;
+				choices_x = mouse_x;
+				choices_y = mouse_y;
+				return true;
+			}
+			if (!clicked.change || clicked.follows)
+				return false;
+			ClickRow(clicked, false);
+			return true;
+		}
+		return false;
+	}
+
+	void Menu::Slide()
+	{
+		if (drag_list >= static_cast<int>(lists.size()) || drag_row >= static_cast<int>(lists[drag_list].rows.size()))
+			return;
+		const Row row = lists[drag_list].rows[drag_row];
+		if (!row.set)
+			return;
+		const auto area = lists[drag_list].SliderArea(drag_row, row_height);
+		const float part = std::min(std::max((mouse_x - area.x) / std::max(area.width - 1, 1), 0.0f), 1.0f);
+		row.set(std::min(row.min + std::round(part * (row.max - row.min) / row.step) * row.step, row.max));
+		ReadLists();
+	}
+
+	void Menu::MoveFocus(int rows)
+	{
+		if (focused_list >= static_cast<int>(lists.size()))
+			return;
+		auto& list = lists[focused_list];
+		focus_shown = true;
+		const int count = static_cast<int>(list.rows.size()), direction = rows > 0 ? 1 : -1;
+		int at = list.focus;
+		// It starts at the selected one.
+		if (at < 0 || at >= count)
+			at = static_cast<int>(std::find_if(list.rows.begin(), list.rows.end(), [](const Row& row) { return row.selected; }) - list.rows.begin());
+		if (at == count)
+			at = direction > 0 ? -1 : count;
+		int found = -1;
+		for (int left = std::abs(rows); at + direction >= 0 && at + direction < count && left > 0;) {
+			at += direction;
+			if (!CanFocus(list.rows[at]))
+				continue;
+			found = at;
+			--left;
+		}
+		if (found < 0) {
+			// There can still be something to read.
+			list.Scroll(list.first + direction);
+			return;
+		}
+		list.focus = found;
+		list.Show(found);
+		if (list.rows[found].follows && !searching)
+			ClickRow(list.rows[found], true);
+	}
+
+	void Menu::ChangeFocused(int direction, bool enter)
+	{
+		if (focused_list >= static_cast<int>(lists.size()))
+			return;
+		focus_shown = true;
+		auto& list = lists[focused_list];
+		const Row* row = list.focus >= 0 && list.focus < static_cast<int>(list.rows.size()) ? &list.rows[list.focus] : nullptr;
+		if (row && row->set && !enter) {
+			const auto set = row->set;
+			set(std::min(std::max(row->number + direction * row->step, row->min), row->max));
+			ReadLists();
+			return;
+		}
+		if (row && (enter || (row->change && !row->follows && !searching))) {
+			ClickRow(*row, direction > 0);
+			return;
+		}
+		// Otherwise left and right go to the other list.
+		focused_list = Limit(focused_list + (enter ? 0 : direction), 0, static_cast<int>(lists.size()) - 1);
+		if (lists[focused_list].focus < 0)
+			MoveFocus(1);
+	}
+
+	void Menu::GoTo(int new_tab, int list, int row)
+	{
+		ShowTab(new_tab);
+		if (list >= static_cast<int>(lists.size()) || row >= static_cast<int>(lists[list].rows.size()))
+			return;
+		focused_list = list;
+		lists[list].focus = row;
+		// The size of the list isn't known if the tab was never open.
+		if (lists[list].count == 0)
+			lists[list].count = 1;
+		lists[list].Show(row);
+		focus_shown = true;
+		if (lists[list].rows[row].follows)
+			ClickRow(lists[list].rows[row], true);
+	}
+
+	Lists Menu::Results()
+	{
+		Lists results(1);
+		const auto wanted = LowerCase(query);
+		results[0].push_back({ Row::Kind::HEADER, wanted.empty() ? "Type a part of a name" : "Results" });
+		const auto tabs = host.Tabs();
+		for (int i = 0; i < static_cast<int>(tabs.size()) && !wanted.empty(); ++i) {
+			const auto all = host.Rows(i);
+			for (int list = 0; list < static_cast<int>(all.size()); ++list)
+				for (int at = 0; at < static_cast<int>(all[list].size()); ++at) {
+					const auto& row = all[list][at];
+					if (!CanFocus(row) || (LowerCase(row.text).find(wanted) == std::string::npos
+						&& !(row.kind == Row::Kind::KEY && LowerCase(row.value) == wanted)))
+						continue;
+					Row result;
+					result.text = tabs[i] + ": " + row.text;
+					result.value = row.value;
+					result.value_color = row.value_color;
+					result.help = row.help;
+					result.change = [this, i, list, at](bool) { GoTo(i, list, at); };
+					results[0].push_back(result);
+				}
+		}
+		if (results[0].size() == 1 && !wanted.empty())
+			results[0].push_back({ Row::Kind::FACT, "Nothing has this name." });
+		return results;
+	}
+
+	void Menu::ReadLists()
+	{
+		auto rows = searching ? Results() : host.Rows(tab);
+		// A search has its own list, and the ones of the tab stay where they are.
+		if (searching && !kept.count(SEARCH_LISTS)) {
+			kept[SEARCH_LISTS] = {};
+			kept[tab] = std::exchange(lists, {});
+		} else if (!searching && kept.erase(SEARCH_LISTS)) {
+			lists = kept[tab];
+		}
+		lists.resize(rows.size());
+		for (size_t i = 0; i < rows.size(); ++i) {
+			lists[i].rows = std::move(rows[i]);
+			lists[i].Scroll(lists[i].first);
+			if (lists[i].focus >= static_cast<int>(lists[i].rows.size()))
+				lists[i].focus = -1;
+		}
+		focused_list = Limit(focused_list, 0, std::max(static_cast<int>(lists.size()) - 1, 0));
+	}
+
+	void Menu::ChooseKey(int key)
+	{
+		if (key == K_ESCAPE) {
+			// Holding it removes the key.
+			if (escape_since < 0)
+				escape_since = host.Time();
+			return;
+		}
+		if (key == K_MOUSE1) {
+			Click();
+			return;
+		}
+		const auto name = KeyName(key);
+		if (name.empty() || IsFixed(key)) {
+			Tell("The menu needs this key for something else.");
+			return;
+		}
+		SetKey(std::exchange(choosing, Action::NONE), name);
+		ReadLists();
+	}
+
+	void Menu::KeyDown(int key, bool shift)
+	{
+		if (!open)
+			return;
+		message.clear();
+		if (ChoosingKey()) {
+			ChooseKey(key);
+			return;
+		}
+		const bool enter = key == K_ENTER || key == K_KP_ENTER;
+		if (key == K_MOUSE1) {
+			Click();
+			return;
+		}
+		if (key == K_MWHEELUP || key == K_MWHEELDOWN) {
+			constexpr int ROWS = 3;
+			for (auto& list : lists)
+				if (list.area.Has(mouse_x, mouse_y) && choices.empty())
+					list.Scroll(list.first + (key == K_MWHEELUP ? -ROWS : ROWS));
+			return;
+		}
+		if (!choices.empty()) {
+			choices.clear();
+			return;
+		}
+		if (key == K_ESCAPE) {
+			if (typing.done || searching) {
+				StopInput();
+				ReadLists();
+			} else {
+				Close();
+			}
+			return;
+		}
+		if (typing.done) {
+			if (enter) {
+				const auto done = std::exchange(typing, {});
+				done.done(done.text);
+				ReadLists();
+			} else if (key == K_BACKSPACE) {
+				Erase(typing.text);
+			} else if (!system_typing) {
+				if (const char letter = Letter(key, shift))
+					TypeText(std::string(1, letter));
+			}
+			return;
+		}
+		const int page = focused_list < static_cast<int>(lists.size()) ? std::max(lists[focused_list].count - 1, 1) : 1;
+		switch (key) {
+		case K_UPARROW: case K_KP_UPARROW: MoveFocus(-1); return;
+		case K_DOWNARROW: case K_KP_DOWNARROW: MoveFocus(1); return;
+		case K_PGUP: case K_KP_PGUP: MoveFocus(-page); return;
+		case K_PGDN: case K_KP_PGDN: MoveFocus(page); return;
+		case K_LEFTARROW: case K_KP_LEFTARROW: ChangeFocused(-1, false); return;
+		case K_RIGHTARROW: case K_KP_RIGHTARROW: ChangeFocused(1, false); return;
+		}
+		if (enter) {
+			// The first result is the most likely one.
+			if (searching && !lists.empty() && lists[0].focus < 1)
+				lists[0].focus = 1;
+			ChangeFocused(1, true);
+			return;
+		}
+		if (searching) {
+			if (key == K_BACKSPACE) {
+				Erase(query);
+				ReadLists();
+			} else if (!system_typing) {
+				if (const char letter = Letter(key, shift))
+					TypeText(std::string(1, letter));
+			}
+			return;
+		}
+		for (int i = 1; i < static_cast<int>(Action::COUNT); ++i) {
+			const auto action = static_cast<Action>(i);
+			if (action != Action::POINTER && action != Action::OPEN && Is(key, action)) {
+				Do(action);
+				if (open)
+					ReadLists();
+				return;
+			}
+		}
+	}
+
+	void Menu::KeyUp(int key)
+	{
+		if (key == K_ESCAPE && ChoosingKey() && escape_since >= 0) {
+			choosing = Action::NONE;
+			escape_since = -1;
+		}
+		if (key != K_MOUSE1)
+			return;
+		const auto was = std::exchange(drag, Drag::NONE);
+		if (was == Drag::MOVE || was == Drag::SIZE) {
+			// Parts of the free room, so that it's at the same place with another resolution.
+			const auto part = [](int place, int room) { return room > 0 ? static_cast<float>(place) / room : 0; };
+			if (mouse_x != drag_x || mouse_y != drag_y)
+				host.SetPosition(TwoNumbers(part(panel.x, screen_width - panel.width), part(panel.y, screen_height - panel.height)));
+			ReadLists();
+		}
+	}
+
+	bool Menu::Uses(int key)
+	{
+		if (!open)
+			return false;
+		if (Typing() || IsFixed(key))
+			return true;
+		for (int i = 1; i < static_cast<int>(Action::COUNT); ++i)
+			if (static_cast<Action>(i) != Action::OPEN && Is(key, static_cast<Action>(i)))
+				return true;
+		return false;
+	}
+
+	// Drawing.
+
+	int Menu::EdgesAtPointer() const
+	{
+		if (!pointing || !open)
+			return 0;
+		constexpr int OUTSIDE = 4, INSIDE = 3, CORNER = 10;
+		const Area around{ panel.x - OUTSIDE, panel.y - OUTSIDE, panel.width + 2 * OUTSIDE, panel.height + 2 * OUTSIDE };
+		if (!around.Has(mouse_x, mouse_y))
+			return 0;
+		const auto near_left = [&](int reach) { return mouse_x < panel.x + reach; };
+		const auto near_right = [&](int reach) { return mouse_x >= panel.x + panel.width - reach; };
+		const auto near_top = [&](int reach) { return mouse_y < panel.y + reach; };
+		const auto near_bottom = [&](int reach) { return mouse_y >= panel.y + panel.height - reach; };
+		// A corner is easier to hit than a side.
+		const int across = near_top(INSIDE) || near_bottom(INSIDE) ? CORNER : INSIDE, along = near_left(INSIDE) || near_right(INSIDE) ? CORNER : INSIDE;
+		return (near_left(across) ? LEFT : near_right(across) ? RIGHT : 0) | (near_top(along) ? TOP : near_bottom(along) ? BOTTOM : 0);
+	}
+
+	void Menu::Resize()
+	{
+		const float right = mouse_x - drag_x, down = mouse_y - drag_y;
+		if (right == 0 && down == 0)
+			return;
+		const float width = drag_start.width + (drag_edges & LEFT ? -right : drag_edges & RIGHT ? right : 0);
+		const float height = drag_start.height + (drag_edges & TOP ? -down : drag_edges & BOTTOM ? down : 0);
+		host.SetSize(TwoNumbers(std::max(width, static_cast<float>(LEAST_WIDTH)) / row_height,
+			std::max(std::round((height - other_height) / row_height), static_cast<float>(LEAST_ROWS))));
+	}
+
+	void Menu::Place(Canvas& canvas, int button_rows)
+	{
+		// The title, the tabs, the buttons and two lines of help are always there.
+		other_height = row_height + GAP / 2 + row_height + GAP + GAP / 2 + button_rows * (row_height + 4) + GAP / 2 + 2 * canvas.line + GAP;
+		float wide = 0, rows = 0, x = 0, y = 0;
+		if (!ReadTwo(host.Size(), wide, rows)) {
+			wide = std::min(std::max(canvas.width * 0.55f, 580.0f), 900.0f) / row_height;
+			rows = std::min(std::max((canvas.height * 0.85f - other_height) / row_height, 6.0f), 18.0f);
+		}
+		const int most_rows = std::max((canvas.height - other_height) / row_height, 1);
+		panel.width = Limit(static_cast<int>(std::lround(std::min(wide, 1000.0f) * row_height)), std::min(LEAST_WIDTH, canvas.width), canvas.width);
+		panel.height = other_height + Limit(static_cast<int>(std::min(rows, 1000.0f)), std::min(LEAST_ROWS, most_rows), most_rows) * row_height;
+
+		const int room_x = std::max(canvas.width - panel.width, 0), room_y = std::max(canvas.height - panel.height, 0);
+		if (drag == Drag::MOVE) {
+			panel.x = static_cast<int>(drag_start.x + mouse_x - drag_x);
+			panel.y = static_cast<int>(drag_start.y + mouse_y - drag_y);
+		} else if (drag == Drag::SIZE) {
+			panel.x = drag_edges & LEFT ? drag_start.x + drag_start.width - panel.width : drag_start.x;
+			panel.y = drag_edges & TOP ? drag_start.y + drag_start.height - panel.height : drag_start.y;
+		} else if (ReadTwo(host.Position(), x, y)) {
+			panel.x = static_cast<int>(std::lround(std::min(std::max(x, 0.0f), 1.0f) * room_x));
+			panel.y = static_cast<int>(std::lround(std::min(std::max(y, 0.0f), 1.0f) * room_y));
+		} else {
+			panel.x = 20;
+			panel.y = room_y / 2;
+		}
+		panel.x = Limit(panel.x, 0, room_x);
+		panel.y = Limit(panel.y, 0, room_y);
+	}
+
+	std::string Menu::KeyText(Action action)
+	{
+		const auto key = KeyOf(action);
+		if (key.empty())
+			return "";
+		for (const auto& other : host.PlayerKeys())
+			if (SameName(key, other))
+				return "";
+		return key;
+	}
+
+	void Menu::DrawRow(Canvas& canvas, const Row& row, const Area& area, bool hovered, bool focused)
+	{
+		const int text_y = area.y + (row_height - canvas.line) / 2;
+		if (row.kind == Row::Kind::HEADER) {
+			canvas.Fill({ area.x, area.y + 2, area.width, area.height - 3 }, { ACCENT.r, ACCENT.g, ACCENT.b, 0.22f });
+			canvas.Fill({ area.x, area.y + 2, STRIP, area.height - 3 }, ACCENT);
+			canvas.Text(area.x + GAP, text_y, Fit(canvas, row.text, area.width - 2 * GAP), ACCENT);
+			return;
+		}
+		const Area inside{ area.x, area.y, area.width, area.height - 1 };
+		if (row.selected)
+			canvas.Fill(inside, SELECTED);
+		else if (CanFocus(row))
+			canvas.Fill(inside, { 1, 1, 1, 0.04f });
+		if ((hovered || focused) && CanFocus(row))
+			canvas.Fill(inside, HOVER);
+
+		const bool types = typing.done && row.types && row.text == typing.row, chooses = row.kind == Row::Kind::KEY && ChoosingKey() && row.action == choosing;
+		std::string value = types ? typing.text + "_" : chooses ? "press a key" : row.value;
+		const auto& color = !row.available ? DISABLED : *row.color;
+		const auto& value_color = types || chooses ? ACCENT : !row.available ? DISABLED : *row.value_color;
+		int room = area.width - GAP;
+		if (row.set) {
+			const int width = area.width * 2 / 5, right = area.x + area.width - GAP / 2;
+			const float part = row.max > row.min ? std::min(std::max((row.number - row.min) / (row.max - row.min), 0.0f), 1.0f) : 0;
+			canvas.Fill({ right - width, area.y + 3, width, area.height - 7 }, DARK);
+			canvas.Fill({ right - width, area.y + 3, static_cast<int>(width * part), area.height - 7 }, HOVER);
+			canvas.Text(right - width / 2 - canvas.TextWidth(value) / 2, text_y, value, value_color);
+			room -= width + GAP;
+		} else if (!value.empty()) {
+			// The name on the left is more important, but the value gets at least a half.
+			value = Fit(canvas, value, std::max(area.width - canvas.TextWidth(row.text) - 2 * GAP, area.width / 2 - GAP));
+			const int width = canvas.TextWidth(value);
+			canvas.Text(area.x + area.width - width - GAP / 2, text_y, value, value_color);
+			room -= width + GAP;
+		}
+		canvas.Text(area.x + GAP / 2, text_y, Fit(canvas, row.text, room), color);
+	}
+
+	void Menu::DrawList(Canvas& canvas, size_t number)
+	{
+		auto& list = lists[number];
+		canvas.Fill(list.area, DARK);
+		const int hovered = pointing && !focus_shown && drag == Drag::NONE && choices.empty() ? list.RowAt(mouse_x, mouse_y, row_height) : -1;
+		const int size = static_cast<int>(list.rows.size());
+		for (int i = list.first; i < size && i < list.first + list.count; ++i)
+			DrawRow(canvas, list.rows[i], list.RowArea(i, row_height), i == hovered || (drag == Drag::SLIDER && drag_list == static_cast<int>(number) && drag_row == i),
+				focus_shown && focused_list == static_cast<int>(number) && i == list.focus);
+		if (size <= list.count)
+			return;
+		const auto bar = list.Bar();
+		const int length = std::max(bar.height * list.count / size, 12), x = bar.x + bar.width - BAR_WIDTH - 1;
+		canvas.Fill({ x, bar.y, BAR_WIDTH, bar.height }, BUTTON);
+		canvas.Fill({ x, bar.y + (bar.height - length) * list.first / (size - list.count), BAR_WIDTH, length },
+			(pointing && bar.Has(mouse_x, mouse_y)) || drag == Drag::BAR ? ACCENT : GRAY);
+	}
+
+	void Menu::DrawButton(Canvas& canvas, const Area& area, Action action)
+	{
+		const bool enabled = host.Enabled(action), on = host.IsOn(action);
+		canvas.Fill(area, on ? SELECTED : BUTTON);
+		if (enabled && pointing && choices.empty() && area.Has(mouse_x, mouse_y))
+			canvas.Fill(area, HOVER);
+		auto key = KeyText(action);
+		if (!key.empty())
+			key = " " + key;
+		const int key_width = canvas.TextWidth(key);
+		const auto name = Fit(canvas, ActionName(action), area.width - key_width - GAP);
+		const int x = area.x + (area.width - canvas.TextWidth(name) - key_width) / 2, y = area.y + (area.height - canvas.line) / 2;
+		canvas.Text(x, y, name, !enabled ? DISABLED : on ? ACCENT : WHITE);
+		// The keys are darker while they are for the player.
+		canvas.Text(x + canvas.TextWidth(name), y, key, enabled && (pointing || !host.KeysNeedPointer()) ? ACCENT : DISABLED);
+		spots.push_back({ area, [this, action] { Do(action); if (open) ReadLists(); }, ActionHelp(action) });
+	}
+
+	void Menu::DrawChoices(Canvas& canvas)
+	{
+		if (choices.empty())
+			return;
+		int width = 0;
+		for (const auto& choice : choices)
+			width = std::max(width, canvas.TextWidth(choice.text) + 2 * GAP);
+		const int height = static_cast<int>(choices.size()) * row_height;
+		dropdown_area = { Limit(static_cast<int>(choices_x), 0, std::max(canvas.width - width, 0)), Limit(static_cast<int>(choices_y), 0, std::max(canvas.height - height, 0)), width, height };
+		canvas.Fill({ dropdown_area.x - 1, dropdown_area.y - 1, width + 2, height + 2 }, ACCENT);
+		canvas.Fill(dropdown_area, BACKGROUND);
+		for (size_t i = 0; i < choices.size(); ++i) {
+			const Area row{ dropdown_area.x, dropdown_area.y + static_cast<int>(i) * row_height, width, row_height };
+			if (row.Has(mouse_x, mouse_y))
+				canvas.Fill(row, HOVER);
+			canvas.Text(row.x + GAP, row.y + (row_height - canvas.line) / 2, choices[i].text, WHITE);
+		}
+	}
+
+	std::string Menu::Hint() const
+	{
+		if (ChoosingKey())
+			return "Press the new key. Esc keeps the old one, and holding Esc removes the key.";
+		if (typing.done)
+			return "Type the new name and press Enter. Esc keeps the old one.";
+		for (auto it = spots.rbegin(); pointing && !focus_shown && it != spots.rend(); ++it)
+			if (it->area.Has(mouse_x, mouse_y) && !it->help.empty())
+				return it->help;
+		for (size_t i = 0; i < lists.size(); ++i) {
+			const int row = focus_shown ? (static_cast<int>(i) == focused_list ? lists[i].focus : -1) : pointing ? lists[i].RowAt(mouse_x, mouse_y, row_height) : -1;
+			if (row >= 0 && row < static_cast<int>(lists[i].rows.size()) && !lists[i].rows[row].help.empty())
+				return lists[i].rows[row].help;
+		}
+		return "";
+	}
+
+	void Menu::Draw(Canvas& canvas)
+	{
+		if (!open)
+			return;
+		SetScreen(canvas.width, canvas.height);
+		row_height = canvas.line + 6;
+		if (choosing != Action::NONE && escape_since >= 0 && host.Time() - escape_since >= HOLD_SECONDS) {
+			SetKey(std::exchange(choosing, Action::NONE), "");
+			escape_since = -1;
+		}
+		if (drag == Drag::SIZE)
+			Resize();
+		if (drag == Drag::BAR && drag_list < static_cast<int>(lists.size())) {
+			auto& list = lists[drag_list];
+			const int size = static_cast<int>(list.rows.size()), length = std::max(list.area.height * list.count / std::max(size, 1), 12);
+			list.Scroll(drag_row + static_cast<int>(std::lround((mouse_y - drag_y) * (size - list.count) / std::max(list.area.height - length, 1))));
+		}
+		ReadLists();
+
+		// The buttons are in as few rows as their texts allow. That changes the height, and the width doesn't depend on it.
+		int longest = 0;
+		for (int i = 0; i < BUTTON_COUNT; ++i) {
+			const auto action = static_cast<Action>(static_cast<int>(FIRST_BUTTON) + i);
+			longest = std::max(longest, canvas.TextWidth(ActionName(action) + std::string(" ") + KeyText(action)) + 2 * GAP);
+		}
+		Place(canvas, 1);
+		int columns = BUTTON_COUNT;
+		while (columns > 1 && (panel.width - 2 * GAP) / columns < longest)
+			--columns;
+		const int button_rows = (BUTTON_COUNT + columns - 1) / columns;
+		Place(canvas, button_rows);
+		spots.clear();
+
+		auto background = BACKGROUND;
+		background.a = 1 - host.Transparency();
+		canvas.Fill(panel, background);
+
+		// The top.
+		const Area top{ panel.x, panel.y, panel.width, row_height };
+		const int text_down = (row_height - canvas.line) / 2;
+		canvas.Fill(top, SELECTED);
+		canvas.Text(top.x + GAP, top.y + text_down, "HLInspect", ACCENT);
+		spots.push_back({ top, [this] {
+			drag = Drag::MOVE;
+			drag_start = panel;
+			drag_x = mouse_x;
+			drag_y = mouse_y;
+		}, "Drag this to move the menu. Drag an edge or a corner to change its size." });
+		const auto button = [&](const Area& area, const std::string& text, bool on, const std::function<void()>& click, const std::string& help) {
+			canvas.Fill(area, on ? SELECTED : BUTTON);
+			if (pointing && choices.empty() && area.Has(mouse_x, mouse_y))
+				canvas.Fill(area, HOVER);
+			canvas.Text(area.x + GAP, area.y + text_down, Fit(canvas, text, area.width - GAP), on ? ACCENT : WHITE);
+			spots.push_back({ area, click, help });
+		};
+		const int close_width = canvas.TextWidth("Close ESC") + 2 * GAP;
+		button({ top.x + top.width - close_width, top.y, close_width, row_height - 1 }, "Close ESC", false, [this] { Close(); }, "The key that opened the menu also closes it.");
+
+		// Tabs and the search.
+		int x = panel.x + GAP;
+		int y = panel.y + row_height + GAP / 2;
+		const auto tabs = host.Tabs();
+		for (int i = 0; i < static_cast<int>(tabs.size()); ++i) {
+			const int width = canvas.TextWidth(tabs[i]) + 2 * GAP;
+			button({ x, y, width, row_height - 1 }, tabs[i], !searching && i == tab, [this, i] { ShowTab(i); }, "");
+			x += width + GAP / 2;
+		}
+		const int right = panel.x + panel.width - GAP, field = std::min(right - x - GAP, 260);
+		if (field > 60) {
+			const auto key = KeyText(Action::SEARCH);
+			button({ right - field, y, field, row_height - 1 }, searching ? query + "_" : "Search" + (key.empty() ? "" : " " + key), searching, [this] { Do(Action::SEARCH); },
+				ActionHelp(Action::SEARCH));
+		}
+
+		// The lists.
+		y += row_height + GAP;
+		const int height = panel.height - other_height, count = static_cast<int>(lists.size());
+		for (int i = 0; i < count; ++i) {
+			const int width = (panel.width - GAP * (count + 1)) / count;
+			lists[i].area = { panel.x + GAP + i * (width + GAP), y, width, height };
+			lists[i].count = height / row_height;
+			lists[i].Scroll(lists[i].first);
+			DrawList(canvas, i);
+		}
+
+		// The buttons.
+		y += height + GAP / 2;
+		const int button_width = (panel.width - 2 * GAP + 4) / columns;
+		for (int i = 0; i < BUTTON_COUNT; ++i)
+			DrawButton(canvas, { panel.x + GAP + i % columns * button_width, y + i / columns * (row_height + 4), button_width - 4, row_height },
+				static_cast<Action>(static_cast<int>(FIRST_BUTTON) + i));
+		y += button_rows * (row_height + 4) + GAP / 2;
+
+		// Help.
+		auto text = Hint();
+		const Color* color = &GRAY;
+		if (!message.empty() && host.Time() - message_time < MESSAGE_SECONDS && !Typing()) {
+			text = message;
+			color = &ACCENT;
+		} else if (text.empty() && !pointing && HasPointerKey()) {
+			text = "Hold " + KeyOf(Action::POINTER) + " to use the mouse and the keys of the menu. A right click on a free place keeps the pointer.";
+		} else if (text.empty()) {
+			text = "Click a setting for its next value, and right click it for the one before. Click a monster in the level to select it.";
+		}
+		DrawWrapped(canvas, panel.x + GAP, y, panel.width - 2 * GAP, text, *color);
+
+		const int edges = drag == Drag::SIZE ? drag_edges : drag == Drag::NONE && choices.empty() ? EdgesAtPointer() : 0;
+		if (edges & (LEFT | RIGHT))
+			canvas.Fill({ edges & LEFT ? panel.x - 1 : panel.x + panel.width - STRIP + 1, panel.y, STRIP, panel.height }, ACCENT);
+		if (edges & (TOP | BOTTOM))
+			canvas.Fill({ panel.x, edges & TOP ? panel.y - 1 : panel.y + panel.height - STRIP + 1, panel.width, STRIP }, ACCENT);
+		DrawChoices(canvas);
+	}
+
+	void Menu::DrawPointer(Canvas& canvas) const
+	{
+		if (!pointing)
+			return;
+		const int x = static_cast<int>(mouse_x), y = static_cast<int>(mouse_y);
+		constexpr int SIZE = 14;
+		for (int i = 0; i < SIZE; ++i)
+			canvas.Fill({ x - 1, y + i - 1, i * 3 / 4 + 4, 3 }, { 0, 0, 0 });
+		for (int i = 0; i < SIZE; ++i)
+			canvas.Fill({ x, y + i, i * 3 / 4 + 1, 1 }, WHITE);
+	}
+}
