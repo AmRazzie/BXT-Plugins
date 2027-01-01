@@ -1,0 +1,6 @@
+{
+	"version": "1.4",
+	"author": "BunnymodXT-Plugin",
+	"description": "Console QoL: hide, combine, highlight, search and save its lines, and find commands.",
+	"api": 3
+}
