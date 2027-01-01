@@ -715,6 +715,35 @@ static void TestRestore(const bxt_api& api)
 	CHECK(Value("bxt_hud") == "7" && Printed("The preset \"keys\" from the last time isn't there anymore.") && ReadFile(file) == "run2\n");
 }
 
+// The player hides the plugin or turns off the keybinds of all plugins, with the commands of Bunnymod XT.
+static void TestToggles()
+{
+	static bool hidden, keys_off;
+	static auto api = MakeApi();
+	api.version = 9;
+	api.hud_hidden = [](bxt_plugin*) { return static_cast<int>(hidden); };
+	api.keys_off = [](bxt_plugin*) { return static_cast<int>(keys_off); };
+	CHECK(bxt_plugin_main(&api, nullptr));
+	const auto open = [] {
+		fake.drawn.clear();
+		Frame();
+		return !fake.drawn.empty();
+	};
+	for (const auto off : { &hidden, &keys_off }) {
+		CHECK(!open());
+		Command("bxt_presets");
+		CHECK(open());
+		*off = true;
+		Frame();
+		CHECK(!open());
+		fake.console.clear();
+		Command("bxt_presets");
+		CHECK(!open() && Printed(off == &hidden ? "bxt_plugins_hud presets 1" : "bxt_plugins_keys 1"));
+		*off = false;
+		CHECK(!open());
+	}
+}
+
 int main(int, char** argv)
 {
 	// The folder of this program is the folder of the plugin.
@@ -751,6 +780,7 @@ int main(int, char** argv)
 	TestInput();
 	static const auto api = MakeApi();
 	TestRestore(api);
+	TestToggles();
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;
 }

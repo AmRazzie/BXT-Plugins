@@ -37,15 +37,15 @@ extern "C" {
 #endif
 
 /* Functions are only ever added to the end of bxt_api, and the version increases when that happens. */
-#define BXT_PLUGIN_API_VERSION 6
+#define BXT_PLUGIN_API_VERSION 9
 
 typedef struct bxt_plugin bxt_plugin;
 typedef struct bxt_cvar bxt_cvar;
 
 typedef enum bxt_event
 {
-	BXT_EVENT_HUD,    /* Drawing the HUD. */
-	BXT_EVENT_WORLD,  /* Drawing the transparent part of the world. */
+	BXT_EVENT_HUD,    /* Drawing the HUD. Doesn't come while the player has hidden it, see hud_hidden(). */
+	BXT_EVENT_WORLD,  /* Drawing the transparent part of the world. Doesn't come either while the HUD is hidden. */
 	BXT_EVENT_FRAME,  /* Every client frame. */
 	BXT_EVENT_MAP,    /* The server has loaded a map. The text is its name. */
 	BXT_EVENT_TIMER,  /* The BXT timer has changed. The text is "start", "stop" or "reset". */
@@ -54,6 +54,13 @@ typedef enum bxt_event
 	/* The events below were added in version 5, and older versions never send them. */
 	BXT_EVENT_PLUGIN_LOAD,   /* Another plugin has been loaded. The text is its name. */
 	BXT_EVENT_PLUGIN_UNLOAD, /* Another plugin is about to be unloaded. The text is its name. See request(). */
+	/* The events below were added in version 7. See demo_write(). */
+	BXT_EVENT_DEMO_RECORD, /* Recording a demo has started, or goes on in another level. */
+	BXT_EVENT_DEMO_PLAY,   /* A demo has started to play, or goes on in another level. */
+	BXT_EVENT_DEMO_STOP,   /* Recording or playing has ended. */
+	BXT_EVENT_DEMO_DATA,   /* The playing demo has data from this plugin. See demo_read(). */
+	/* The event below was added in version 8. See draw_labels(). */
+	BXT_EVENT_LABELS,      /* Drawing texts that belong to places in the level, right after BXT_EVENT_HUD. */
 	BXT_EVENT_COUNT
 } bxt_event;
 
@@ -252,6 +259,56 @@ typedef struct bxt_api
 	 * printing. Returns NULL if the text isn't from a plugin.
 	 */
 	const char* (BXT_CALL *printing_plugin)(bxt_plugin* plugin);
+
+	/* The functions below were added in version 7. */
+
+	/*
+	 * Saves any data of up to 1 MB in the demo that is being recorded. When the demo is played, the plugin gets it back
+	 * at the same moment, with BXT_EVENT_DEMO_DATA. The game and other plugins ignore it, so the demo also plays without
+	 * the plugin. The data belongs to the name of the plugin's folder.
+	 *
+	 * Start your data with a number for its version, so that newer versions of the plugin can still read old demos.
+	 *
+	 * At BXT_EVENT_DEMO_RECORD, save everything that is needed from there on. A demo that is played can start again at
+	 * any time, so at BXT_EVENT_DEMO_PLAY, forget everything from before. Plugins that are loaded in the middle of a demo
+	 * get these events too.
+	 *
+	 * Returns 0 if no demo is being recorded, if BXT_EVENT_DEMO_RECORD hasn't come yet, or if the data is too big.
+	 */
+	int (BXT_CALL *demo_write)(bxt_plugin* plugin, const void* data, size_t size);
+	/* The data for BXT_EVENT_DEMO_DATA, only valid during the event. Returns NULL at other times. */
+	const void* (BXT_CALL *demo_read)(bxt_plugin* plugin, size_t* size);
+
+	/* The function below was added in version 8. */
+
+	/*
+	 * Sends BXT_EVENT_LABELS to all plugins again. For a plugin that shows another view of the level, such as a camera:
+	 * it changes where world_to_screen() puts points, and calls this once for each view. Only call it while the HUD is
+	 * drawn, and not from an event.
+	 */
+	void (BXT_CALL *draw_labels)(bxt_plugin* plugin);
+
+	/* The functions below were added in version 9. */
+
+	/*
+	 * Returns 1 while the player has hidden everything that this plugin draws, with bxt_plugins_hud. The plugin doesn't
+	 * get the events for drawing then, and draw_text() and draw_vertices() do nothing. If it also draws in other places,
+	 * such as detours, check this there. Close an open menu, so that it doesn't keep the mouse.
+	 */
+	int (BXT_CALL *hud_hidden)(bxt_plugin* plugin);
+	/*
+	 * Returns 1 while the player has turned off the keybinds of all plugins, with bxt_plugins_keys. Close an open menu
+	 * that needs keys then.
+	 *
+	 * Meanwhile the detours of "engine:Key_Event" and "client:HUD_Key_Event" are only called when a key is released, and
+	 * keys don't run the commands of plugins. Commands that start with a minus still come.
+	 */
+	int (BXT_CALL *keys_off)(bxt_plugin* plugin);
+	/*
+	 * For a plugin that needs its detours of those two functions for something else than its keybinds. After this they are
+	 * always called, and the plugin has to check keys_off() there and give all keys to the game.
+	 */
+	void (BXT_CALL *always_get_keys)(bxt_plugin* plugin);
 } bxt_api;
 
 typedef int (BXT_CALL *bxt_plugin_main_fn)(const bxt_api* api, bxt_plugin* plugin);
