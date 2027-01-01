@@ -112,8 +112,11 @@ namespace hli::presets
 				} else if (key == "place") {
 					std::string map;
 					track::Record::Sample sample;
-					if (!preset.monsters.empty() && stream >> std::quoted(map) >> sample.origin.x >> sample.origin.y >> sample.origin.z >> sample.time)
+					if (!preset.monsters.empty() && stream >> std::quoted(map) >> sample.origin.x >> sample.origin.y >> sample.origin.z >> sample.from) {
+						if (!(stream >> sample.until))
+							sample.until = sample.from;
 						preset.monsters.back().samples[map].push_back(sample);
+					}
 				} else {
 					std::string value;
 					if (!(stream >> std::quoted(value)))
@@ -149,7 +152,7 @@ namespace hli::presets
 						for (const auto& map : monster.samples)
 							for (const auto& sample : map.second)
 								file << "place " << std::quoted(map.first) << ' ' << sample.origin.x << ' ' << sample.origin.y << ' ' << sample.origin.z << ' '
-									<< sample.time << '\n';
+									<< sample.from << ' ' << sample.until << '\n';
 					}
 				}
 				file.close();
@@ -192,7 +195,10 @@ namespace hli::presets
 
 		const Preset* ExactlyFor(const std::string& map)
 		{
-			const auto found = std::find_if(all.begin(), all.end(), [&](const auto& preset) { return !preset.map.empty() && SameName(preset.map, map); });
+			const auto found = std::find_if(all.begin(), all.end(), [&](const auto& preset) {
+				const auto maps = filter::Maps(preset.map);
+				return std::any_of(maps.begin(), maps.end(), [&](const auto& one) { return SameName(one, map); });
+			});
 			return found == all.end() ? nullptr : &*found;
 		}
 
@@ -202,9 +208,13 @@ namespace hli::presets
 			const Preset* best = ExactlyFor(map);
 			if (best)
 				return best;
+			size_t longest = 0;
 			for (const auto& preset : all)
-				if (IsFor(preset, map) && (!best || preset.map.size() > best->map.size()))
-					best = &preset;
+				for (const auto& one : filter::Maps(preset.map))
+					if (one.size() > longest && filter::Matches(one, map)) {
+						longest = one.size();
+						best = &preset;
+					}
 			return best;
 		}
 
@@ -247,7 +257,7 @@ namespace hli::presets
 
 	bool IsFor(const Preset& preset, const std::string& map)
 	{
-		return !preset.map.empty() && !map.empty() && filter::Matches(preset.map, map);
+		return !preset.map.empty() && !map.empty() && filter::MatchesMap(preset.map, map);
 	}
 
 	std::string CurrentMap()
@@ -301,7 +311,9 @@ namespace hli::presets
 			auto preset = FindOwn(name);
 			if (!preset) {
 				const auto map = CurrentMap();
-				all.push_back({ name, ExactlyFor(map) ? "" : map });
+				// The one for all other maps doesn't count.
+				const auto taken = BestFor(map);
+				all.push_back({ name, taken && !SameName(taken->map, "*") ? "" : map });
 				preset = &all.back();
 			}
 			for (const auto& variable : VARIABLES)
@@ -317,6 +329,7 @@ namespace hli::presets
 
 	std::string Load(const std::string& name)
 	{
+		Learn();
 		const auto preset = Find(name);
 		if (!preset)
 			return NoPreset(name);
@@ -354,22 +367,61 @@ namespace hli::presets
 		});
 	}
 
-	std::string SetMap(const std::string& name, const std::string& map)
+	std::string SetMaps(const std::string& name, const std::string& typed)
 	{
-		if (!Writable(map) || map.find(' ') != std::string::npos)
-			return "The name of a map can't have spaces.";
+		if (!Writable(typed))
+			return "These can't be the names of maps.";
+		const auto join = [](const std::vector<std::string>& maps) {
+			std::string text;
+			for (const auto& one : maps)
+				text += (text.empty() ? "" : "/") + one;
+			return text;
+		};
+		auto text = typed;
+		text.erase(std::remove(text.begin(), text.end(), ' '), text.end());
+		const auto maps = filter::Maps(text);
+		const auto map = join(maps);
 		return Edit([&] {
 			const auto preset = FindOwn(name);
 			if (!preset)
 				return NoPreset(name);
 			std::string text = map.empty() ? "\"" + preset->name + "\" only loads when you choose it." : "\"" + preset->name + "\" loads by itself on " + map + ".";
 			for (auto& other : all)
-				if (&other != preset && !map.empty() && SameName(other.map, map)) {
-					other.map.clear();
-					text += " \"" + other.name + "\" doesn't anymore.";
+				if (&other != preset) {
+					auto left = filter::Maps(other.map);
+					const auto count = left.size();
+					left.erase(std::remove_if(left.begin(), left.end(), [&](const auto& one) {
+						return std::any_of(maps.begin(), maps.end(), [&](const auto& taken) { return SameName(one, taken); });
+					}), left.end());
+					if (left.size() == count)
+						continue;
+					other.map = join(left);
+					text += " \"" + other.name + (left.empty() ? "\" doesn't anymore." : "\" is now only for " + other.map + ".");
 				}
 			preset->map = map;
 			return text;
+		});
+	}
+
+	void Learn()
+	{
+		const auto known = Find(loaded);
+		const auto news = known ? track::News(known->map) : std::vector<track::Record>();
+		if (news.empty())
+			return;
+		// The player didn't ask for this, so there are no messages.
+		Edit([&] {
+			const auto preset = FindOwn(loaded);
+			for (const auto& record : news) {
+				if (!preset || record.in_preset >= static_cast<int>(preset->monsters.size()))
+					continue;
+				auto& monster = preset->monsters[record.in_preset];
+				// Another game could have saved other monsters.
+				if (monster.classname == record.classname && monster.targetname == record.targetname && monster.model == record.model)
+					for (const auto& map : record.samples)
+						monster.samples[map.first] = map.second;
+			}
+			return std::string();
 		});
 	}
 
@@ -377,6 +429,13 @@ namespace hli::presets
 	{
 		if (!game::Player())
 			return;
+		// The game could also end without telling.
+		constexpr double LEARN_SECONDS = 60;
+		static double learned = Now();
+		if (Now() - learned > LEARN_SECONDS) {
+			learned = Now();
+			Learn();
+		}
 		const auto map = Map();
 		if (map.empty() || map == entered)
 			return;

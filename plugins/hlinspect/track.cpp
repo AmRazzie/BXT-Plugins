@@ -10,10 +10,12 @@ namespace hli::track
 	{
 		constexpr float CLOSE = 128; // How far a monster can be from where it was seen.
 		constexpr float STEP = 32; // A position is remembered after the monster has moved this much.
-		constexpr size_t SAMPLE_LIMIT = 2000; // For every monster on every map.
+		constexpr size_t SAMPLE_LIMIT = 2000, KEPT_LIMIT = 600; // For every monster on every map.
+		constexpr float SAME_TIME = 2;
 		constexpr int ATTEMPTS = 30; // Frames to look for the monsters after loading.
 
 		std::list<Record> records;
+		int last_id = 0;
 		int attempts = 0;
 		// Where the monsters and the player were last seen, and the same from before loading.
 		struct Seen
@@ -38,7 +40,7 @@ namespace hli::track
 			firsts.clear();
 			for (const auto& entity : game::Find("monster_*"))
 				if (const auto edict = entity.Get())
-					firsts[entity.index] = { entity, { Vector3(edict->v.origin), time } };
+					firsts[entity.index] = { entity, { Vector3(edict->v.origin), time, time } };
 			firsts_known = true;
 		}
 
@@ -54,6 +56,36 @@ namespace hli::track
 				&& game::String(edict.v.model) == record.model;
 		}
 
+		// The player often plays the same part again, so the same places come many times.
+		std::vector<Record::Sample> WithLess(const std::vector<Record::Sample>& samples)
+		{
+			std::vector<Record::Sample> kept;
+			for (const auto& sample : samples) {
+				const auto same = std::find_if(kept.begin(), kept.end(), [&](const auto& other) {
+					return (other.origin - sample.origin).Length() < CLOSE / 2 && sample.from <= other.until + SAME_TIME && sample.until >= other.from - SAME_TIME;
+				});
+				if (same == kept.end()) {
+					kept.push_back(sample);
+				} else {
+					same->from = std::min(same->from, sample.from);
+					same->until = std::max(same->until, sample.until);
+				}
+			}
+			// The first one is often where it is when the level starts.
+			if (kept.size() > KEPT_LIMIT)
+				kept.erase(kept.begin() + 1, kept.end() - (KEPT_LIMIT - 1));
+			return kept;
+		}
+
+		std::map<std::string, std::vector<Record::Sample>> WithLess(const Record& record, const std::string& maps)
+		{
+			std::map<std::string, std::vector<Record::Sample>> kept;
+			for (const auto& map : record.samples)
+				if (maps.empty() || filter::MatchesMap(maps, map.first))
+					kept[map.first] = WithLess(map.second);
+			return kept;
+		}
+
 		void Observe(Record& record, const edict_t& edict, const std::string& map, float time)
 		{
 			const auto origin = Vector3(edict.v.origin);
@@ -61,15 +93,22 @@ namespace hli::track
 			record.skin = edict.v.skin;
 			record.last_map = map;
 			record.last_origin = origin;
+			// Wrong places would make it harder to find the next time.
+			if (record.guessed)
+				return;
 			auto& samples = record.samples[map];
 			if (!samples.empty()) {
-				const auto& newest = samples.back();
-				if ((origin - newest.origin).Length() < STEP && time >= newest.time && time - newest.time < 1)
+				auto& newest = samples.back();
+				if ((origin - newest.origin).Length() < STEP && time >= newest.until && time - newest.until < 1) {
+					record.has_news = record.has_news || time > newest.until;
+					newest.until = time;
 					return;
+				}
 			}
-			samples.push_back({ origin, time });
+			samples.push_back({ origin, time, time });
+			record.has_news = true;
 			if (samples.size() > SAMPLE_LIMIT)
-				samples.erase(samples.begin() + 1); // The first one is often where it is when the level starts.
+				samples = WithLess(samples);
 		}
 
 		// How unlikely it is that the entity is the remembered monster. Lower is better, nothing is no. The shift is how far
@@ -77,7 +116,7 @@ namespace hli::track
 		std::optional<float> Score(const Record& record, const game::Entity& entity, const edict_t& edict, const std::string& map, float time, const std::optional<Vec3>& shift)
 		{
 			const auto origin = Vector3(edict.v.origin);
-			std::vector<Record::Sample> places = { { origin, time } };
+			std::vector<Record::Sample> places = { { origin, time, time } };
 			if (const auto first = FirstOf(entity))
 				places.push_back(*first);
 			std::optional<float> best;
@@ -89,7 +128,7 @@ namespace hli::track
 						const float distance = (place.origin - sample.origin).Length();
 						// A position from about the same game time is the best, as after loading a save.
 						if (distance <= CLOSE)
-							better(distance + (std::abs(sample.time - place.time) > 2 ? CLOSE : 0));
+							better(distance + (place.from < sample.from - SAME_TIME || place.from > sample.until + SAME_TIME ? CLOSE : 0));
 					}
 			// After a level change, the monsters that came with you are where they were next to you.
 			if (shift && before && record.last_map == before->map) {
@@ -144,6 +183,30 @@ namespace hli::track
 				if (here.size() == 1 && alike == 1 && !Find(here[0]))
 					record.entity = here[0];
 			}
+
+			// The player can load a save from before the monster was tracked, where it's somewhere else. If only one monster like
+			// that is left here, it's most likely the one.
+			for (auto& record : records) {
+				const auto like_it = [&](const edict_t& edict) {
+					// Scientists have their heads from this. The others change it, such as by dropping their weapon.
+					return Matches(record, edict) && (record.classname != "monster_scientist" || record.body == edict.v.body);
+				};
+				if (record.entity.Get() || !record.samples.count(map))
+					continue;
+				std::vector<game::Entity> free;
+				for (const auto& entity : game::Find(record.classname))
+					if (const auto edict = entity.Get())
+						if (like_it(*edict) && !Find(entity))
+							free.push_back(entity);
+				const auto missing = std::count_if(records.begin(), records.end(), [&](const Record& other) {
+					return !other.entity.Get() && other.samples.count(map) && other.classname == record.classname && other.targetname == record.targetname
+						&& other.globalname == record.globalname && other.model == record.model;
+				});
+				if (free.size() == 1 && missing == 1) {
+					record.entity = free[0];
+					record.guessed = true;
+				}
+			}
 			if (shift)
 				for (auto& record : records)
 					if (record.entity.Get() && record.last_map == before->map)
@@ -165,7 +228,8 @@ namespace hli::track
 			record.model = game::String(edict->v.model);
 			if (const auto first = FirstOf(entity))
 				record.samples[Map()].push_back(*first);
-			Observe(record, *edict, Map(), GameTime());
+			record.id = ++last_id;
+			Observe(record, *edict, Map(), game::Time());
 			records.push_back(record);
 			return &records.back();
 		}
@@ -202,7 +266,7 @@ namespace hli::track
 		firsts.clear();
 		firsts_known = false;
 		for (auto& record : records)
-			record.came_along = false;
+			record.came_along = record.guessed = false;
 		attempts = ATTEMPTS;
 	}
 
@@ -212,7 +276,7 @@ namespace hli::track
 		if (!player)
 			return;
 		const auto map = Map();
-		const float time = GameTime();
+		const float time = game::Time();
 		const auto place = Vector3(player->v.origin);
 		if (!firsts_known)
 			RememberFirsts(time);
@@ -267,26 +331,20 @@ namespace hli::track
 
 	std::vector<Record> Copy(const std::string& maps)
 	{
-		constexpr float APART = CLOSE / 2;
-		constexpr size_t LIMIT = 200; // For every monster on every map.
 		std::vector<Record> copies;
-		for (const auto& record : records) {
+		for (auto& record : records) {
+			record.in_preset = -1;
 			auto copy = record;
 			copy.entity = {};
 			copy.entity.index = -1;
 			copy.last_map.clear();
-			copy.came_along = false;
-			copy.samples.clear();
-			for (const auto& map : record.samples) {
-				if (!maps.empty() && !filter::Matches(maps, map.first))
-					continue;
-				auto& kept = copy.samples[map.first];
-				for (const auto& sample : map.second)
-					if (kept.size() < LIMIT && std::none_of(kept.begin(), kept.end(), [&](const auto& other) { return (other.origin - sample.origin).Length() < APART; }))
-						kept.push_back(sample);
-			}
-			if (!copy.samples.empty())
-				copies.push_back(copy);
+			copy.came_along = copy.guessed = false;
+			copy.samples = WithLess(record, maps);
+			if (copy.samples.empty())
+				continue;
+			record.in_preset = static_cast<int>(copies.size());
+			record.has_news = false;
+			copies.push_back(copy);
 		}
 		return copies;
 	}
@@ -304,14 +362,65 @@ namespace hli::track
 			if (keep_company && record.came_along && record.entity.Get())
 				company.push_back(record);
 		records.remove_if(covered);
-		records.insert(records.end(), saved.begin(), saved.end());
+		for (auto& record : records)
+			record.in_preset = -1;
+		for (size_t i = 0; i < saved.size(); ++i) {
+			records.push_back(saved[i]);
+			records.back().id = ++last_id;
+			records.back().in_preset = static_cast<int>(i);
+			records.back().has_news = false;
+		}
 		if (!keep_company)
 			before.reset();
 		if (const auto player = game::Player())
-			Bind(map, GameTime(), Vector3(player->v.origin));
+			Bind(map, game::Time(), Vector3(player->v.origin));
 		for (const auto& record : company)
-			if (!Find(record.entity))
+			if (!Find(record.entity)) {
 				records.push_back(record);
+				records.back().in_preset = -1;
+			}
+	}
+
+	std::vector<Record> News(const std::string& maps)
+	{
+		std::vector<Record> news;
+		for (auto& record : records)
+			if (record.in_preset >= 0 && record.has_news) {
+				record.has_news = false;
+				auto copy = record;
+				copy.samples = WithLess(record, maps);
+				news.push_back(copy);
+			}
+		return news;
+	}
+
+	std::vector<const Record*> CouldBe(const game::Entity& entity)
+	{
+		std::vector<const Record*> found;
+		if (const auto edict = entity.Get())
+			for (const auto& record : records)
+				if (!record.entity.Get() && record.classname == game::String(edict->v.classname) && Matches(record, *edict))
+					found.push_back(&record);
+		return found;
+	}
+
+	void Recognize(int id, const game::Entity& entity)
+	{
+		const auto edict = entity.Get();
+		const auto wanted = std::find_if(records.begin(), records.end(), [&](const Record& record) { return record.id == id; });
+		if (!edict || wanted == records.end())
+			return;
+		records.remove_if([&](const Record& record) { return record.entity == entity && record.id != id; });
+		wanted->entity = entity;
+		wanted->guessed = false;
+		if (const auto first = FirstOf(entity))
+			wanted->samples[Map()].push_back(*first);
+		Observe(*wanted, *edict, Map(), game::Time());
+	}
+
+	void Forget(int id)
+	{
+		records.remove_if([&](const Record& record) { return record.id == id; });
 	}
 
 	std::string Label(const Record& record)

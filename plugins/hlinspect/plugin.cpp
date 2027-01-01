@@ -194,6 +194,7 @@ namespace hli
 				show::World();
 				break;
 			case BXT_EVENT_MAP:
+				presets::Learn();
 				game::NewLevel();
 				smooth::Forget();
 				track::Loaded();
@@ -219,6 +220,7 @@ namespace hli
 				break;
 			}
 			case BXT_EVENT_UNLOAD:
+				presets::Learn();
 				input::StopHooks();
 				break;
 			default:

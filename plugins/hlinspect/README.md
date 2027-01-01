@@ -48,7 +48,7 @@ Nothing about the monsters is shown until you [track](#tracking-monsters) some o
 | `hli_cine_radius_all`, `hli_cine_radius_clear` | Shows or hides all of them. |
 | `hli_preset_save <name>` | Saves what you track and show as a [preset](#presets), or replaces the one with this name. |
 | `hli_preset_load <name>`, `hli_preset_delete <name>` | Loads or deletes a preset. |
-| `hli_preset_map <preset> [map]` | The preset loads by itself on this map. Without a map, it only loads when you choose it. |
+| `hli_preset_map <preset> [maps]` | The preset loads by itself on these maps, such as `c1a4/c1a4i`. Without a map, it only loads when you choose it. |
 | `hli_preset_list` | Lists the presets and their maps. |
 | `hli_status` | Shows what the plugin found in the game's library. |
 
@@ -127,12 +127,18 @@ A preset has the monsters and types that you track or hide, the names that you g
 - Click **load** at the end of a row to load a preset now. It replaces what you track and show on this map.
 - Click the name of a preset to see what it has, to rename it, or to change the map. **Right click** it to replace it with what you have now, or to delete it.
 - Changes aren't saved in the preset by themselves. Use **Replace it with what you have now** for that.
-- **Loads by itself on** can also be for several maps. `c1a*` is for all maps that start like that, and only `*` is for all maps without their own preset. The name of the map itself wins over these, and a longer text over a shorter one. Each map or text can only have one preset.
+- **Loads by itself on** can be for several maps, with `/` between them: `c1a4/c1a4i`. `*` is any text, so `c1a*` is for all maps that start like that, and only `*` is for all maps without their own preset. The name of the map itself wins over these, and a longer text over a shorter one. Each map can only be in one preset.
 - On a map without a preset, everything stays as it was on the map before.
 - Loading a save or restarting on the same map doesn't load the preset again, so your changes stay. Neither does going to another map that has the same preset.
 - Tracked monsters that change the level with you stay tracked, also if the preset doesn't have them.
 
-Single monsters are found by their type, model, names from the map and the places where they have been, mostly where they are when the map starts. Monsters that the map makes later, such as soldiers from a helicopter, often can't be found this way, so track their type or name instead. If you save the preset after loading a save in the middle of a map, the plugin doesn't know where the monsters started. Then it may not find the ones that had already moved when you start the map from the beginning.
+### Single monsters in saves
+
+A save doesn't tell which monster is which, so the plugin finds them by their type, model, names from the map, and where they were at which time. While a preset is loaded, it also learns where its monsters go. So they are found when you start the map, and in saves that you make while you track them.
+
+In a save from before that, a monster is found if it's the only one of its kind there. Otherwise it's in the list of the tab **Monsters** under **Tracked, but not found here**. Right click the right monster in the list and choose **This is**, and the preset remembers it for this save. Do the same if the plugin took the wrong one.
+
+Monsters that the map makes later, such as soldiers from a helicopter, often can't be found when you start the map again, so track their type or name instead.
 
 Loading a preset while a demo plays changes the settings and types, but not the single monsters. Presets don't load by themselves in demos.
 

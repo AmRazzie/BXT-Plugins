@@ -320,6 +320,12 @@ namespace hli::game
 		return { static_cast<int>(edict - Edicts()), edict->serialnumber };
 	}
 
+	float Time()
+	{
+		const auto globals = Globals();
+		return globals ? globals->time : GameTime();
+	}
+
 	std::string String(string_t text)
 	{
 		const auto globals = Globals();

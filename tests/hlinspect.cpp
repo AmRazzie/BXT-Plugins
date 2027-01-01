@@ -474,6 +474,7 @@ namespace
 		vertices.clear();
 		picture.str("");
 		game_time += 0.1f;
+		globals.time = game_time;
 		usercmd_t cmd = {};
 		if (!playing)
 			create_move(0.01f, &cmd, 1);
@@ -1297,6 +1298,84 @@ namespace
 		Run("hli_preset_map", { "other", "c1a3" });
 		Check(Printed("\"My preset\" doesn't anymore") && presets::Find("My preset")->map.empty(), "only one for a map");
 		Run("hli_preset_map", { "My preset", "c1a3" });
+
+		// Lists of maps.
+		Run("hli_preset_map", { "other", "c1a4 / c1a5/c1a3" });
+		Check(presets::Find("other")->map == "c1a4/c1a5/c1a3", "a list of maps");
+		Run("hli_preset_map", { "My preset", "c1a3" });
+		Check(Printed("is now only for c1a4/c1a5") && presets::Find("other")->map == "c1a4/c1a5", "one of them is taken");
+		cvars["hli_bbox"] = "0";
+		Enter("c1a5");
+		Check(cvars["hli_bbox"] == "1", "a map in the list");
+		cvars["hli_bbox"] = "0";
+		Enter("c1a50");
+		Check(cvars["hli_bbox"] == "0", "only the maps in the list");
+
+		// Saves, in which the monsters are somewhere else. What the preset learns while playing is there after a restart.
+		const auto load_save = [&](float time) {
+			Enter("c1a50");
+			track::Clear();
+			StopTracking();
+			presets::Read();
+			game_time = time;
+			Enter("c1a3");
+		};
+		fresh();
+		Enter("c1a3");
+		Run("hli_npc_track_del");
+		track(100);
+		track(60);
+		Run("hli_preset_save", { "My preset" });
+		const float crab = place(100), boss = place(60);
+		for (int i = 0; i < 20; ++i) {
+			place(100) += 100;
+			Frame();
+		}
+		const float saved_time = game_time, saved_place = place(100);
+		for (int i = 0; i < 50; ++i) {
+			place(100) += 100;
+			Frame();
+		}
+		place(101) = saved_place + 20; // Another one is there later.
+		Enter("c1a50");
+		place(100) = saved_place;
+		place(101) = crab + 1;
+		load_save(saved_time);
+		Check(IsTracked(100) && !IsTracked(101), "a monster in a save from after tracking it");
+		place(100) = -9000;
+		place(101) = -9100;
+		for (int i = 102; i < 130; ++i)
+			place(i) -= 20000;
+		place(60) = 7000;
+		load_save(3);
+		Check(!IsTracked(100) && !IsTracked(101), "no wrong one when it isn't known");
+		Check(IsTracked(60), "the only one of its kind is found anywhere");
+		Press(K_F9);
+		key_event(K_ALT, 1);
+		Frame();
+		Has("Tracked, but not found here: 1");
+		SavePicture("missing");
+		Click("100: monster_headcrab", K_MOUSE2);
+		Click("This is monster_headcrab");
+		Check(IsTracked(100), "the player tells which one it is");
+		HasNot("not found here");
+		key_event(K_ALT, 0);
+		Press(K_ESCAPE);
+		load_save(3);
+		Check(IsTracked(100) && !IsTracked(101), "then it's found the next time");
+		place(100) = crab;
+		place(101) = crab + 1;
+		for (int i = 102; i < 130; ++i)
+			place(i) += 20000;
+		place(60) = boss;
+		fresh();
+		Enter("c1a50");
+		Enter("c1a3");
+		Check(IsTracked(100) && !IsTracked(101), "still where the level starts");
+		Run("hli_npc_track_del");
+		track(41);
+		TrackType("monster_scientist", true);
+		Run("hli_preset_save", { "My preset" });
 
 		// What another version has saved stays.
 		auto saved = text();

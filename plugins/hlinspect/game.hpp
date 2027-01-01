@@ -23,6 +23,7 @@ namespace hli::game
 
 	bool ServerActive();
 	edict_t* Player();
+	float Time(); // Of the server. A save has it, so it's the same every time that the save is loaded.
 	Entity Of(const edict_t* edict);
 	// A star at the end matches all names that start like that.
 	std::vector<Entity> Find(const std::string& classname);

@@ -15,7 +15,7 @@ namespace hli::track
 		struct Sample
 		{
 			Vec3 origin;
-			float time;
+			float from, until; // When it was there.
 		};
 
 		game::Entity entity; // Its index is -1 if the monster isn't here.
@@ -30,6 +30,11 @@ namespace hli::track
 		std::string last_map; // Empty if it's from a preset and wasn't here yet.
 		Vec3 last_origin;
 		bool came_along = false; // It changed the level with the player.
+
+		int id = 0; // No other record has it.
+		int in_preset = -1; // Its number in the loaded preset.
+		bool guessed = false; // It's only found because no other monster like that is here.
+		bool has_news = false; // It has been somewhere since the preset was last told.
 	};
 
 	const std::list<Record>& All();
@@ -47,11 +52,19 @@ namespace hli::track
 	void ForgetChoices(const std::string& type, bool only_hidden);
 	void Rename(const game::Entity& entity, const std::string& name);
 	void Clear();
-	// For presets: the monsters that have been on one of the maps, with less places. * is any text, and no text is all maps.
+	// The remembered monsters that aren't found here and could be this one.
+	std::vector<const Record*> CouldBe(const game::Entity& entity);
+	// The player says that the entity is the remembered monster.
+	void Recognize(int id, const game::Entity& entity);
+	void Forget(int id);
+
+	// For presets: the monsters that have been on one of the maps, with less places. No text is all maps.
 	std::vector<Record> Copy(const std::string& maps);
 	// Forgets the monsters of this map and of the maps that the new ones have been on, and remembers the new ones instead. The
 	// ones that came here with the player can stay.
 	void Replace(const std::vector<Record>& saved, bool keep_company);
+	// The monsters of the loaded preset that have been somewhere since the last time.
+	std::vector<Record> News(const std::string& maps);
 	// The name of the monster, with a number if there are more with the same one.
 	std::string Label(const Record& record);
 	// For all monsters. The names are what a demo or the game says.

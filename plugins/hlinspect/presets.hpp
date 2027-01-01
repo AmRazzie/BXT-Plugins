@@ -11,7 +11,7 @@ namespace hli::presets
 	struct Preset
 	{
 		std::string name;
-		// It loads by itself on this map. Can have * for any text. Empty if it only loads when the player chooses it.
+		// It loads by itself on these maps, with / between them. Can have * for any text. Empty if it only loads when the player chooses it.
 		std::string map;
 		std::map<std::string, std::string> values; // Variables, and what newer versions of the plugin have saved.
 		std::vector<track::Record> monsters;
@@ -32,9 +32,12 @@ namespace hli::presets
 	std::string Load(const std::string& name);
 	std::string Delete(const std::string& name);
 	std::string Rename(const std::string& name, const std::string& new_name);
-	// Another preset for the same map isn't for it anymore.
-	std::string SetMap(const std::string& name, const std::string& map);
+	// Other presets for the same maps aren't for them anymore.
+	std::string SetMaps(const std::string& name, const std::string& maps);
 
 	// Call in every frame of the game, after the one of track. Loads the preset of a map that the player enters.
 	void Update();
+	// Saves where the monsters of the loaded preset have been, so that they are found in the saves from now. Call before the
+	// monsters are made anew, and at the end.
+	void Learn();
 }

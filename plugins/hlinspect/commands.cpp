@@ -221,12 +221,12 @@ namespace hli
 		void SetPresetMap(const Args& args)
 		{
 			if (args.empty() || args[0].empty()) {
-				Print("Usage: hli_preset_map <preset> [map]");
-				Print("The preset loads by itself on this map. * is any text, such as c1a*. Without a map, it only loads when you choose it.");
+				Print("Usage: hli_preset_map <preset> [maps]");
+				Print("The preset loads by itself on these maps, such as c1a4/c1a4i. * is any text, such as c1a*. Without a map, it only loads when you choose it.");
 				Print("If the name of the preset has spaces, put it in quotes.");
 				return;
 			}
-			Print(presets::SetMap(args[0], Join(args, 1)));
+			Print(presets::SetMaps(args[0], Join(args, 1)));
 		}
 
 		const struct Command

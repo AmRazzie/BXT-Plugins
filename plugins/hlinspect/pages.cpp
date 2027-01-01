@@ -7,6 +7,7 @@
 #include "input.hpp"
 #include "names.hpp"
 #include "presets.hpp"
+#include "track.hpp"
 
 namespace hli
 {
@@ -169,6 +170,13 @@ namespace hli
 				{ (type ? "Stop tracking all of " : "Track all of ") + monster.classname, [monster, type] { TrackType(monster.classname, !type); } },
 				{ "Rename", [monster] { AskForName(monster); } },
 			};
+			if (!InDemo())
+				for (const auto record : track::CouldBe(monster.entity)) {
+					constexpr size_t MOST = 12;
+					if (row.choices.size() < MOST)
+						row.choices.push_back({ "This is " + track::PlainLabel(record->name, record->classname, record->targetname),
+							[id = record->id, entity = monster.entity] { track::Recognize(id, entity); } });
+				}
 			row.selected = selected && monster.Same(*selected);
 			return row;
 		}
@@ -235,6 +243,23 @@ namespace hli
 			AddGroups(rows, tracked_groups, all ? "hide type" : "remove type", false);
 			if (rows.size() == 1)
 				rows.push_back(Note("Nothing yet. Click \"track\"."));
+
+			// Monsters that were here before, but can't be told from others in this save, or are gone.
+			std::vector<Row> missing;
+			if (!InDemo())
+				for (const auto& record : track::All())
+					if (record.choice == Choice::TRACKED && !record.entity.Get() && record.samples.count(presets::CurrentMap())) {
+						Row row{ Kind::VALUE, "  " + track::PlainLabel(record.name, record.classname, record.targetname), "forget",
+							"If you see it, right click it in this list and choose \"This is\". Then it's found the next time.", &GRAY, &GRAY };
+						row.change = [](bool) { menu.Tell("It isn't found here. Right click the right monster in this list and choose \"This is\"."); };
+						row.press = [id = record.id] { track::Forget(id); };
+						row.press_help = "Stops looking for this monster. A preset that has it still does.";
+						missing.push_back(row);
+					}
+			if (!missing.empty()) {
+				rows.push_back(Header("Tracked, but not found here: " + std::to_string(missing.size())));
+				rows.insert(rows.end(), missing.begin(), missing.end());
+			}
 
 			rows.push_back(Header((all ? "Hidden: " : "Others here: ") + std::to_string(others.size())));
 			const auto other_groups = TakeGroups(all ? filter::left_out.Names() : TypesOf(others), others);
@@ -340,8 +365,9 @@ namespace hli
 				{ "Replace it with what you have now", [name] { SavePreset(name); } },
 				{ "Delete it", [name] { menu.Tell(presets::Delete(name)); } },
 			};
-			if (!map.empty() && !SameName(preset.map, map))
-				row.choices.insert(row.choices.begin() + 2, { "Load it by itself on " + map, [name, map] { menu.Tell(presets::SetMap(name, map)); } });
+			if (!map.empty() && !here)
+				row.choices.insert(row.choices.begin() + 2, { (preset.map.empty() ? "Load it by itself on " : "Also load it by itself on ") + map,
+					[name, maps = preset.map.empty() ? map : preset.map + "/" + map] { menu.Tell(presets::SetMaps(name, maps)); } });
 			return row;
 		}
 
@@ -352,9 +378,9 @@ namespace hli
 			rows.push_back(Button("Load it", "Tracks and shows what this preset has, instead of what you have now.", [name] { menu.Tell(presets::Load(name)); }));
 			rows.push_back(Button("Replace it with what you have now", "Saves what you track and show now in this preset.", [name] { SavePreset(name); }));
 			Row map{ Kind::VALUE, "Loads by itself on", preset.map.empty() ? "no map" : preset.map,
-				"The name of a map, such as c1a3. * is any text: c1a* is for all maps that start like that, and only * is for all maps without their own preset.",
+				"Maps with / between them, such as c1a4/c1a4i. * is any text: c1a* is for all maps that start like that, and only * is for all without their own preset.",
 				&WHITE, preset.map.empty() ? &GRAY : &WHITE };
-			map.types = [name](const std::string& text) { menu.Tell(presets::SetMap(name, text)); };
+			map.types = [name](const std::string& text) { menu.Tell(presets::SetMaps(name, text)); };
 			map.typed_first = preset.map.empty() ? presets::CurrentMap() : preset.map;
 			rows.push_back(map);
 			Row rename{ Kind::VALUE, "Name of the preset", name, "Click it to type another name." };
@@ -381,7 +407,7 @@ namespace hli
 				else if (!name.empty())
 					SavePreset(name);
 			};
-			const bool taken = presets::Find(map) || std::any_of(all.begin(), all.end(), [&](const auto& preset) { return SameName(preset.map, map); });
+			const bool taken = presets::Find(map) || std::any_of(all.begin(), all.end(), [&](const auto& preset) { return presets::IsFor(preset, map); });
 			save.typed_first = taken ? "" : map;
 			rows.push_back(save);
 			rows.push_back(Variable("Load the preset of a map by itself", cvars.preset_auto, "When you enter a map that has a preset. Loading a save on the same map doesn't load it again."));
