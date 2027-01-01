@@ -55,7 +55,7 @@ bxt_camera_size "0.3"
 
 // Plugins that are loaded
 bxt_plugins_load camera
-bxt_plugins_unload tankfird
+bxt_plugins_unload gem
 
 // Key binds
 bind "F" "impulse 100"

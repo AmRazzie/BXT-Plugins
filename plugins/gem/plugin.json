@@ -1,0 +1,5 @@
+{
+	"version": "1.1",
+	"author": "Tankfird (original), ported to a plugin for BunnymodXT-Plugin",
+	"description": "Ground Entity Manipulation: setup check, entity finder, push trace and entity lists. Based on Tankfird's Bunnymod XT."
+}

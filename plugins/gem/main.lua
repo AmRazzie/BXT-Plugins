@@ -1,7 +1,10 @@
--- The features which Tankfird added to Bunnymod XT, as a plugin.
+-- GEM, a tool for Ground Entity Manipulation. It started as the features which Tankfird added to Bunnymod XT.
 -- Original: https://github.com/Tankfird/BunnymodXT/tree/testing
 --
--- The commands and variables have the same names as in the original, except for bxt_hud_entities_range.
+-- The commands and variables from the original have the same names here, except for bxt_hud_entities_range.
+
+local push = require("push")
+local setup = require("setup")
 
 local MOVETYPE_PUSH = 7
 local SOLID_NOT = 0
@@ -23,6 +26,9 @@ local hud_rotate_trace_offset = bxt.cvar("bxt_hud_rotate_trace_offset", "")
 local hud_rotate_trace_anchor = bxt.cvar("bxt_hud_rotate_trace_anchor", "0 0")
 local show_rotate_trace = bxt.cvar("bxt_show_rotate_trace", "0")
 
+-- Whether the push stops at the entity's next think, like in the engine.
+local rot_limit = bxt.cvar("bxt_ch_rot_limit", "1")
+
 local set_groundentity = bxt.cvar("bxt_ch_set_groundentity", "0")
 
 -- The rotating entity for the push trace.
@@ -31,7 +37,9 @@ local rot = {
 	ang = vector.create(0, 0, 0),
 	avel = vector.create(0, 0, 0),
 	frametime = 0.01,
+	time_left = nil, -- Until the entity's next think. Not known if the values were typed.
 }
+local follow = nil -- Number of the entity whose values are used in every frame.
 local save_trace = false
 local saved_trace = nil
 
@@ -142,35 +150,34 @@ end
 
 -- Where the rotating entity would push the player.
 
+local function copy_rotation(entity)
+	rot.pos = entity.origin
+	rot.ang = entity.angles
+	rot.avel = entity.avelocity
+	rot.time_left = push.time_left(entity)
+end
+
+local function push_time()
+	if rot_limit:bool() and rot.time_left then
+		return math.min(rot.frametime, rot.time_left)
+	end
+	return rot.frametime
+end
+
 local function trace_rotation()
 	local player = bxt.player_entity()
 	if not player then
 		return nil
 	end
 
-	-- Same as in the engine's SV_PushRotate().
-	local forward, right, up = bxt.angle_vectors(rot.ang)
-	local f, r, u = bxt.angle_vectors(rot.ang + rot.avel * rot.frametime)
-
-	local origin = player.origin
-	local start = origin - rot.pos
-	local x, y, z = vector.dot(forward, start), -vector.dot(right, start), vector.dot(up, start)
-	local finish = vector.create(
-		f.x * x - r.x * y + u.x * z,
-		f.y * x - r.y * y + u.y * z,
-		f.z * x - r.z * y + u.z * z
-	)
-
-	local push = finish - start
-	local target = origin + push
-	return {
-		push = push,
-		origin = origin,
-		target = target,
-		mins = player.mins,
-		maxs = player.maxs,
-		result = bxt.trace(origin, target, { entity = player }),
-	}
+	if follow then
+		local entity = bxt.entity(follow)
+		if not entity or not entity.valid then
+			return nil
+		end
+		copy_rotation(entity)
+	end
+	return push.rotate(player, rot, push_time())
 end
 
 local function draw_rotate_trace_info(hud)
@@ -178,7 +185,7 @@ local function draw_rotate_trace_info(hud)
 
 	local trace = trace_rotation()
 	if not trace then
-		hud:text(x, y, "Trace:\nNot found")
+		hud:text(x, y, if follow then `Trace:\nEntity {follow} not found` else "Trace:\nNot found")
 		return
 	end
 
@@ -186,12 +193,18 @@ local function draw_rotate_trace_info(hud)
 		return if value then 1 else 0
 	end
 
+	local frametime = string.format("Frametime: %g", rot.frametime)
+	local time = push_time()
+	if time < rot.frametime then
+		frametime ..= string.format(", moves for %g", time)
+	end
+
 	local tr = trace.result
-	hud:list(x, y, {
+	local lines = {
 		"Trace:",
 		"Push: " .. format_vector(trace.push),
 		"EndPos: " .. format_vector(trace.target),
-		string.format("Frametime: %g", rot.frametime),
+		frametime,
 		`fAllSolid: {flag(tr.all_solid)}`,
 		`fStartSolid: {flag(tr.start_solid)}`,
 		`fInOpen: {flag(tr.in_open)}`,
@@ -202,7 +215,12 @@ local function draw_rotate_trace_info(hud)
 		"vecPlaneNormal: " .. format_vector(tr.normal),
 		"pHit: " .. (if tr.entity then `{tr.entity.classname or ""} {tr.entity.index}` else "N/A"),
 		`iHitgroup: {tr.hitgroup}`,
-	})
+	}
+	local entity = follow and bxt.entity(follow)
+	if entity then
+		table.insert(lines, 2, "Entity: " .. describe(entity))
+	end
+	hud:list(x, y, lines)
 end
 
 local function draw_trace(world, trace)
@@ -256,6 +274,8 @@ local function vector_command(name, key)
 			return
 		end
 		rot[key] = vector.create(x, y, z)
+		rot.time_left = nil
+		follow = nil
 	end)
 end
 
@@ -273,18 +293,54 @@ bxt.command("bxt_ch_rot_ft", function(value)
 	rot.frametime = math.clamp(frametime, 0.001, 0.25)
 end)
 
-bxt.command("bxt_ch_rot_ent", function()
+-- The entity with the number, or the one in front of the camera if there's no number.
+local function choose_entity(name, text)
+	if text then
+		local number = tonumber(text)
+		local entity = number and bxt.entity(number)
+		if not entity or not entity.valid then
+			bxt.print(`There's no entity {text}. Usage: {name} [number]`)
+			return nil
+		end
+		return entity
+	end
+
 	local origin, angles = bxt.view()
 	local tr = bxt.trace(origin, origin + bxt.angle_vectors(angles) * 8192)
 	if not tr or not tr.entity then
 		bxt.print("There's no entity in front of the camera.")
+		return nil
+	end
+	return tr.entity
+end
+
+bxt.command("bxt_ch_rot_ent", function(text)
+	local entity = choose_entity("bxt_ch_rot_ent", text)
+	if entity then
+		follow = nil
+		copy_rotation(entity)
+		print_rotation()
+	end
+end)
+
+bxt.command("bxt_ch_rot_follow", function(text)
+	if text == "0" then
+		follow = nil
+		bxt.print("The push trace keeps the values that it has now.")
 		return
 	end
 
-	rot.pos = tr.entity.origin
-	rot.ang = tr.entity.angles
-	rot.avel = tr.entity.avelocity
-	print_rotation()
+	local entity = choose_entity("bxt_ch_rot_follow", text)
+	if not entity then
+		return
+	end
+	if entity.index == 0 then
+		bxt.print("That's the world. Look at an entity, or give its number.")
+		return
+	end
+	follow = entity.index
+	copy_rotation(entity)
+	bxt.print("The push trace follows " .. describe(entity))
 end)
 
 bxt.command("bxt_ch_rot_trace", function()
@@ -304,6 +360,7 @@ bxt.on("hud", function(hud)
 	if hud_rotate_trace:bool() then
 		draw_rotate_trace_info(hud)
 	end
+	setup.draw_hud(hud, place, rot.frametime, rot_limit:bool())
 end)
 
 bxt.on("world", function(world)
@@ -313,9 +370,13 @@ bxt.on("world", function(world)
 	if show_rotate_trace:bool() then
 		draw_rotate_traces(world)
 	end
+	setup.draw_world(world)
 end)
 
+bxt.on("map", setup.on_map)
+
 bxt.on("stuck", function()
+	setup.on_stuck()
 	local index = set_groundentity:int()
 	if index > 0 then
 		bxt.set_ground_entity(index)
