@@ -16,10 +16,12 @@
 #include "HLSDK/common/cvardef.h"
 #include "HLSDK/public/keydefs.h"
 
+#include "earlier.hpp"
 #include "filters.hpp"
 #include "lines.hpp"
 #include "record.hpp"
 #include "typed.hpp"
+#include "window.hpp"
 
 using namespace console;
 
@@ -244,6 +246,102 @@ static void TestTyped(const std::filesystem::path& path)
 		typed.Add(std::to_string(i));
 	CHECK(typed.All().size() == TypedCommands::MAX_COMMANDS && typed.All()[0] == "0");
 	std::filesystem::remove(path);
+}
+
+static void TestEarlierLines(const std::filesystem::path& folder)
+{
+	const auto add = [&](std::vector<std::string> existing, std::vector<std::string> earlier) {
+		Record record(folder);
+		for (const auto& line : existing)
+			record.AddLine(line);
+		record.AddEarlier(earlier);
+		std::vector<std::string> result;
+		for (const auto& line : record.Lines()) {
+			CHECK(line.moment.time.empty() == (result.size() < record.Lines().size() - existing.size()));
+			result.push_back(line.text);
+		}
+		return result;
+	};
+	using Texts = std::vector<std::string>;
+	CHECK((add({}, { "a", "b" }) == Texts{ "a", "b" }));
+	CHECK((add({ "c", "d" }, { "a", "b" }) == Texts{ "a", "b", "c", "d" }));
+	CHECK((add({ "c", "d" }, { "a", "c", "b", "c", "d" }) == Texts{ "a", "c", "b", "c", "d" }));
+	// The file was written before the last line.
+	CHECK((add({ "c", "d", "e" }, { "a", "c", "d" }) == Texts{ "a", "c", "d", "e" }));
+	CHECK((add({ "c", "d" }, { "a", "c", "x" }) == Texts{ "a", "c", "d" }));
+
+	std::filesystem::remove_all(folder);
+	std::filesystem::create_directories(folder);
+	std::ofstream(folder / "condump000.txt") << "of the player";
+	EarlierLines lines;
+	lines.Start({ folder, folder / "missing" });
+	std::vector<std::string> read;
+	CHECK(!lines.Read(read) && read.empty());
+	std::ofstream(folder / "condump1.log") << "something else";
+	std::ofstream(folder / "condump001.txt", std::ios::binary) << "one\r\n\r\ntwo\n";
+	CHECK(lines.Read(read) && (read == Texts{ "one", "", "two" }));
+	CHECK(!std::filesystem::exists(folder / "condump001.txt") && std::filesystem::exists(folder / "condump000.txt"));
+	std::filesystem::remove_all(folder);
+}
+
+static void TestWindow()
+{
+	Record record("");
+	Window window(record);
+	const std::vector<std::string> typed{ "old", "new" };
+	const auto press = [&](Key key) { return window.Press(key, typed); };
+	CHECK(!window.IsOpen());
+	window.Open();
+	CHECK(window.IsOpen());
+
+	window.Type("mp\x16");
+	press(Key::LEFT);
+	window.Type("a");
+	CHECK(window.Input() == "map" && window.Caret() == 2);
+	press(Key::DELETE_NEXT);
+	press(Key::DELETE_NEXT);
+	press(Key::BACKSPACE);
+	CHECK(window.Input() == "m" && window.Caret() == 1);
+	press(Key::HOME);
+	press(Key::BACKSPACE);
+	press(Key::LEFT);
+	CHECK(window.Caret() == 0);
+	press(Key::END);
+	press(Key::RIGHT);
+	CHECK(window.Caret() == 1);
+
+	press(Key::OLDER);
+	CHECK(window.Input() == "new" && window.Caret() == 3);
+	press(Key::OLDER);
+	press(Key::OLDER);
+	CHECK(window.Input() == "old");
+	press(Key::NEWER);
+	press(Key::NEWER);
+	press(Key::NEWER);
+	CHECK(window.Input() == "m");
+	window.Type("ap c1a0\nquit");
+	CHECK(press(Key::ENTER) == "map c1a0" && window.Input().empty());
+	window.Type("  ");
+	CHECK(press(Key::ENTER).empty());
+	window.Type(std::string(1000, 'a'));
+	CHECK(window.Input().size() == Window::MAX_INPUT);
+	press(Key::ENTER);
+
+	CHECK(window.Rows(10, 3).empty());
+	for (const auto line : { "1", "] map", "Unknown command: x", "", "abcdefghijKLM" })
+		record.AddLine(line);
+	auto rows = window.Rows(10, 3);
+	CHECK(rows.size() == 3 && rows[0].text.empty() && rows[1].text == "abcdefghij" && rows[2].text == "KLM");
+	CHECK(rows[1].time.size() == 8 && rows[2].time.empty());
+	window.Scroll(100);
+	rows = window.Rows(10, 3);
+	CHECK(rows[0].text == "1" && rows[1].kind == LineKind::TYPED && rows[2].kind == LineKind::PROBLEM && rows[2].text == "Unknown co");
+	press(Key::PAGE_DOWN);
+	CHECK(window.Rows(10, 3)[0].text == "Unknown co");
+	window.Scroll(-100);
+	CHECK(window.Rows(10, 3)[2].text == "KLM" && window.Rows(100, 100).size() == 5);
+	press(Key::CLOSE);
+	CHECK(!window.IsOpen());
 }
 
 // The game: what it shows, and what the plugin has asked for.
@@ -476,7 +574,7 @@ static void TestPlugin()
 	old.version = 2;
 	CHECK(!bxt_plugin_main(&old, nullptr));
 	CHECK(bxt_plugin_main(&api, nullptr));
-	CHECK(!printf_detour && commands.size() == 14);
+	CHECK(!printf_detour && commands.size() == 16);
 	TestQueue();
 	client_loaded = true;
 	client_cmd_fails = new_console;
@@ -566,6 +664,8 @@ int main(int argc, char** argv)
 	TestFilters(std::filesystem::temp_directory_path() / "bxt-console-tests-filters.txt");
 	TestLines();
 	TestRepeats();
+	TestEarlierLines(std::filesystem::temp_directory_path() / "bxt-console-tests-earlier");
+	TestWindow();
 	TestRecord(std::filesystem::temp_directory_path() / "bxt-console-tests-logs");
 	TestTyped(std::filesystem::temp_directory_path() / "bxt-console-tests-history.txt");
 	TestPlugin();

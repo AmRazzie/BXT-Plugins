@@ -94,6 +94,30 @@ The commands you type in the console are remembered after restarting the game. T
 
 The last 500 different commands are in `history.txt` in the plugin's folder. Commands with `password` or `rcon` in them are never written there. In the newer console a command is only remembered if you press Enter, and not if you click *Submit*.
 
+## Test: the plugin's own console
+
+This is the first test of a console that the plugin draws itself. For now it only works in the main menu, and it's off until you run `bxt_console_window 1`.
+
+Then the key left of `1` opens and closes it instead of the game's console. **Hold Shift with that key to get the game's own console**, which always works. In a map the key opens the game's console as before.
+
+It starts with the lines that the game printed before the plugin was loaded. The plugin gets them by running the game's `condump` command once, reads the file that it writes, and deletes that file. Those lines have no time.
+
+| Key | What it does |
+| --- | --- |
+| Enter | Runs the command. |
+| Up and Down | Go through the commands you typed, also those from before restarting the game. |
+| Page Up, Page Down and the mouse wheel | Move through the lines. |
+| Ctrl+V | Pastes text. |
+| Esc or the *x* | Closes it. |
+
+| Name | What it does |
+| --- | --- |
+| `bxt_console_window` | `1` uses the plugin's own console in the main menu. `0` (default) doesn't. |
+| `bxt_console_window_toggle` | Opens or closes it. |
+| `bxt_console_window_status` | Shows what works and what doesn't, for reporting problems. |
+
+It needs the game's OpenGL mode.
+
 ## Good to know
 
 - `qconsole.log`, which the game writes with `-condebug`, still has every line. Only with the older console the hidden and combined lines are left out of it too.

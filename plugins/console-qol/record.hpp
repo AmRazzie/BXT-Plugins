@@ -35,6 +35,8 @@ namespace console
 		// Text as the game prints it, which can be many lines or a part of one.
 		void Print(const std::string& text);
 		void AddLine(const std::string& line);
+		// Lines from before the first one, without a time. The ones that are already here can be at their end.
+		void AddEarlier(std::vector<std::string> earlier);
 
 		const std::deque<RecordedLine>& Lines() const { return lines; }
 		// The lines that match, see Matches().
