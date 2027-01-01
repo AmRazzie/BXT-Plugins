@@ -1,6 +1,7 @@
 #include "track.hpp"
 
 #include <algorithm>
+#include <iterator>
 
 #include "filter.hpp"
 
@@ -12,6 +13,8 @@ namespace hli::track
 		constexpr float STEP = 32; // A position is remembered after the monster has moved this much.
 		constexpr size_t SAMPLE_LIMIT = 2000, KEPT_LIMIT = 600; // For every monster on every map.
 		constexpr float SAME_TIME = 2;
+		constexpr size_t NUMBER_LIMIT = 16; // For every monster on every map.
+		constexpr int MOST_MISSING = 40; // How much a number can change in another save.
 		constexpr int ATTEMPTS = 30; // Frames to look for the monsters after loading.
 
 		std::list<Record> records;
@@ -56,6 +59,28 @@ namespace hli::track
 				&& game::String(edict.v.model) == record.model;
 		}
 
+		Record::Number NumberOf(const Record& record, const game::Entity& entity)
+		{
+			Record::Number number{ entity.index, 0, 0 };
+			for (const auto& other : game::Find(record.classname))
+				if (const auto edict = other.Get())
+					if (Matches(record, *edict)) {
+						++number.count;
+						number.place += other.index <= entity.index;
+					}
+			return number;
+		}
+
+		void RememberNumber(Record& record, const std::string& map)
+		{
+			auto& numbers = record.numbers[map];
+			const auto now = NumberOf(record, record.entity);
+			numbers.erase(std::remove(numbers.begin(), numbers.end(), now), numbers.end());
+			numbers.push_back(now);
+			if (numbers.size() > NUMBER_LIMIT)
+				numbers.erase(numbers.begin());
+		}
+
 		// The player often plays the same part again, so the same places come many times.
 		std::vector<Record::Sample> WithLess(const std::vector<Record::Sample>& samples)
 		{
@@ -96,6 +121,11 @@ namespace hli::track
 			// Wrong places would make it harder to find the next time.
 			if (record.guessed)
 				return;
+			const auto& numbers = record.numbers[map];
+			if (numbers.empty() || numbers.back().number != record.entity.index) {
+				RememberNumber(record, map);
+				record.has_news = true;
+			}
 			auto& samples = record.samples[map];
 			if (!samples.empty()) {
 				auto& newest = samples.back();
@@ -106,6 +136,8 @@ namespace hli::track
 				}
 			}
 			samples.push_back({ origin, time, time });
+			// Others like it could be gone by now.
+			RememberNumber(record, map);
 			record.has_news = true;
 			if (samples.size() > SAMPLE_LIMIT)
 				samples = WithLess(samples);
@@ -130,6 +162,18 @@ namespace hli::track
 						if (distance <= CLOSE)
 							better(distance + (place.from < sample.from - SAME_TIME || place.from > sample.until + SAME_TIME ? CLOSE : 0));
 					}
+			// With as many monsters like that as before, their order tells which one it is. Only a place from the same time is
+			// better. Otherwise the same number can also be from another one, after an earlier one is gone.
+			const auto numbers = record.numbers.find(map);
+			if (numbers != record.numbers.end()) {
+				const auto now = NumberOf(record, entity);
+				for (const auto& number : numbers->second) {
+					if (number.place == now.place && number.count == now.count && std::abs(number.number - now.number) <= MOST_MISSING)
+						better(STEP);
+					else if (number.number == now.number)
+						better(CLOSE * 1.5f);
+				}
+			}
 			// After a level change, the monsters that came with you are where they were next to you.
 			if (shift && before && record.last_map == before->map) {
 				const float distance = (origin - (record.last_origin + *shift)).Length();
@@ -340,6 +384,8 @@ namespace hli::track
 			copy.last_map.clear();
 			copy.came_along = copy.guessed = false;
 			copy.samples = WithLess(record, maps);
+			for (auto it = copy.numbers.begin(); it != copy.numbers.end();)
+				it = copy.samples.count(it->first) ? std::next(it) : copy.numbers.erase(it);
 			if (copy.samples.empty())
 				continue;
 			record.in_preset = static_cast<int>(copies.size());

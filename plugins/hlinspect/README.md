@@ -134,9 +134,9 @@ A preset has the monsters and types that you track or hide, the names that you g
 
 ### Single monsters in saves
 
-A save doesn't tell which monster is which, so the plugin finds them by their type, model, names from the map, and where they were at which time. While a preset is loaded, it also learns where its monsters go. So they are found when you start the map, and in saves that you make while you track them.
+A save doesn't tell which monster is which, so the plugin finds them by their type, model, names from the map, their number, and where they were at which time. If a save has as many monsters of that kind as when you tracked it, their order tells which one it is, wherever it has gone. While a preset is loaded, it also learns more about its monsters, for the saves that you make while you track them.
 
-In a save from before that, a monster is found if it's the only one of its kind there. Otherwise it's in the list of the tab **Monsters** under **Tracked, but not found here**. Right click the right monster in the list and choose **This is**, and the preset remembers it for this save. Do the same if the plugin took the wrong one.
+If some monsters of the same kind are already gone in a save, this isn't always certain. A monster that isn't found is in the list of the tab **Monsters** under **Tracked, but not found here**. Right click the right monster in the list and choose **This is**, and the preset remembers it for this save. Do the same if the plugin took the wrong one. The only one of its kind is always taken.
 
 Monsters that the map makes later, such as soldiers from a helicopter, often can't be found when you start the map again, so track their type or name instead.
 

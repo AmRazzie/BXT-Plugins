@@ -117,6 +117,11 @@ namespace hli::presets
 							sample.until = sample.from;
 						preset.monsters.back().samples[map].push_back(sample);
 					}
+				} else if (key == "number") {
+					std::string map;
+					track::Record::Number number;
+					if (!preset.monsters.empty() && stream >> std::quoted(map) >> number.number >> number.place >> number.count)
+						preset.monsters.back().numbers[map].push_back(number);
 				} else {
 					std::string value;
 					if (!(stream >> std::quoted(value)))
@@ -149,6 +154,9 @@ namespace hli::presets
 						file << "monster " << (monster.choice == Choice::TRACKED ? "tracked" : monster.choice == Choice::HIDDEN ? "hidden" : "named") << ' '
 							<< std::quoted(monster.name) << ' ' << std::quoted(monster.classname) << ' ' << std::quoted(monster.targetname) << ' '
 							<< std::quoted(monster.globalname) << ' ' << std::quoted(monster.model) << ' ' << monster.body << ' ' << monster.skin << '\n';
+						for (const auto& map : monster.numbers)
+							for (const auto& number : map.second)
+								file << "number " << std::quoted(map.first) << ' ' << number.number << ' ' << number.place << ' ' << number.count << '\n';
 						for (const auto& map : monster.samples)
 							for (const auto& sample : map.second)
 								file << "place " << std::quoted(map.first) << ' ' << sample.origin.x << ' ' << sample.origin.y << ' ' << sample.origin.z << ' '
@@ -418,8 +426,12 @@ namespace hli::presets
 				auto& monster = preset->monsters[record.in_preset];
 				// Another game could have saved other monsters.
 				if (monster.classname == record.classname && monster.targetname == record.targetname && monster.model == record.model)
-					for (const auto& map : record.samples)
+					for (const auto& map : record.samples) {
 						monster.samples[map.first] = map.second;
+						const auto numbers = record.numbers.find(map.first);
+						if (numbers != record.numbers.end())
+							monster.numbers[map.first] = numbers->second;
+					}
 			}
 			return std::string();
 		});

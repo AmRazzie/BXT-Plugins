@@ -27,6 +27,16 @@ namespace hli::track
 		// These can, but usually tell identical looking monsters apart.
 		int body = 0, skin = 0;
 		std::map<std::string, std::vector<Sample>> samples; // By map.
+		// Entities have numbers in the order that they were made. A save doesn't have them, and loading one makes the numbers after
+		// a missing entity smaller, but the order stays.
+		struct Number
+		{
+			int number;
+			int place, count; // Its place between the ones that look the same, from 1.
+
+			bool operator==(const Number& other) const { return number == other.number && place == other.place && count == other.count; }
+		};
+		std::map<std::string, std::vector<Number>> numbers; // By map. The newest is last.
 		std::string last_map; // Empty if it's from a preset and wasn't here yet.
 		Vec3 last_origin;
 		bool came_along = false; // It changed the level with the player.

@@ -1348,21 +1348,70 @@ namespace
 			place(i) -= 20000;
 		place(60) = 7000;
 		load_save(3);
-		Check(!IsTracked(100) && !IsTracked(101), "no wrong one when it isn't known");
+		Check(IsTracked(100) && !IsTracked(101), "as many as before, so their order tells it");
+		edicts[100].free = true;
+		load_save(3);
+		Check(!IsTracked(101), "no wrong one when it isn't known");
 		Check(IsTracked(60), "the only one of its kind is found anywhere");
 		Press(K_F9);
 		key_event(K_ALT, 1);
 		Frame();
 		Has("Tracked, but not found here: 1");
 		SavePicture("missing");
-		Click("100: monster_headcrab", K_MOUSE2);
+		Click("101: monster_headcrab", K_MOUSE2);
 		Click("This is monster_headcrab");
-		Check(IsTracked(100), "the player tells which one it is");
+		Check(IsTracked(101), "the player tells which one it is");
 		HasNot("not found here");
 		key_event(K_ALT, 0);
 		Press(K_ESCAPE);
 		load_save(3);
-		Check(IsTracked(100) && !IsTracked(101), "then it's found the next time");
+		Check(IsTracked(101), "then it's found the next time");
+		edicts[100].free = false;
+		fresh();
+
+		// The houndeyes and headcrabs of c1a4b in two real saves. In the second one a bullsquid is gone, so the numbers after it
+		// are smaller by one, and headcrab 87 is far from where it was in the first one.
+		struct Real { int index; const char* classname; float x, y, z; };
+		const std::vector<Real> saves[] = {
+			{ { 87, "monster_babycrab", 9, -1180, -1015.97f }, { 88, "monster_babycrab", -20, -1256, -1015.97f }, { 89, "monster_houndeye", 520, -1624, -1015.97f },
+				{ 91, "monster_houndeye", 464, -1840, -1015.97f }, { 103, "monster_houndeye", 547.27f, -1532.32f, -1015.97f }, { 104, "monster_bullchicken", -560, 228, -1353 },
+				{ 121, "monster_houndeye", 576, -1408, -1015.97f }, { 144, "monster_houndeye", 272, -1391, -1015.97f }, { 154, "monster_houndeye", 877.57f, -1348.66f, -1005.97f } },
+			{ { 87, "monster_babycrab", -506.95f, -583.94f, -1411.97f }, { 88, "monster_babycrab", -20, -1256, -1015.97f }, { 89, "monster_houndeye", 533.36f, -1482.84f, -1015.97f },
+				{ 91, "monster_houndeye", 604.88f, -1456.84f, -1006.12f }, { 103, "monster_houndeye", 500.11f, -1435.17f, -1015.97f }, { 120, "monster_houndeye", 540.96f, -1440.81f, -1015.97f },
+				{ 143, "monster_houndeye", 272, -1391, -1015.97f }, { 153, "monster_houndeye", 576, -1408, -1015.97f } },
+		};
+		const std::vector<edict_t> others(edicts, edicts + EDICTS);
+		const auto load_real = [&](int which, float time) {
+			for (int i = 2; i < EDICTS; ++i)
+				edicts[i] = {};
+			for (const auto& real : saves[which])
+				MakeMonster(real.index, real.classname, real.x, 1, 0).v.origin = Vector(real.x, real.y, real.z);
+			game_time = time;
+			Enter("c1a4b");
+		};
+		for (const int first_save : { 0, 1 }) {
+			const float times[] = { 12.142f, 29.248f };
+			fresh();
+			load_real(first_save, times[first_save]);
+			track(87);
+			track(first_save ? 153 : 154);
+			Run("hli_preset_save", { "real" });
+			for (const bool restarted : { false, true }) {
+				if (restarted) {
+					Enter("c1a50");
+					fresh();
+					presets::Read();
+				}
+				load_real(!first_save, times[!first_save]);
+				Check(IsTracked(87) && !IsTracked(88), "headcrab 87 is the same in both saves");
+				Check(IsTracked(first_save ? 154 : 153) && !IsTracked(first_save ? 121 : 120), "the houndeye with another number");
+				load_real(first_save, times[first_save]);
+				Check(IsTracked(87) && IsTracked(first_save ? 153 : 154), "and back");
+			}
+			Run("hli_preset_delete", { "real" });
+		}
+		std::copy(others.begin(), others.end(), edicts);
+
 		place(100) = crab;
 		place(101) = crab + 1;
 		for (int i = 102; i < 130; ++i)
