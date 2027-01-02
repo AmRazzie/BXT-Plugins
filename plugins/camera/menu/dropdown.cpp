@@ -129,7 +129,7 @@ namespace camera
 
 	bool Menu::RightClick()
 	{
-		if (!Active() || Typing() || ordering || dragged >= 0 || moving || moving_buttons || seeking || scrolled || resized.edges)
+		if (!Active() || Typing() || ordering || dragged >= 0 || moving || moving_buttons || seeking || scrolled || resized.held)
 			return false;
 		const bool closed = !std::exchange(drop, {}).choices.empty();
 		if (guide_area.Has(mouse_x, mouse_y))

@@ -367,7 +367,7 @@ namespace camera
 		bool Typing() const { return typing || searching || changed_key >= 0; }
 		bool ChoosingKey() const { return changed_key >= 0; }
 		// Also if the player holds something with the mouse.
-		bool Busy() const { return Typing() || ordering || dragged >= 0 || moving || moving_buttons || scrolled || resized.edges || !drop.choices.empty(); }
+		bool Busy() const { return Typing() || ordering || dragged >= 0 || moving || moving_buttons || scrolled || resized.held || !drop.choices.empty(); }
 
 		void KeyDown(int key, bool shift);
 		// A typed character as UTF-8, with the player's keyboard layout. While there are these, keys don't type.
@@ -466,15 +466,15 @@ namespace camera
 
 		// In resize.cpp.
 		// Starts if the pointer is on an edge.
-		bool HoldEdge();
+		bool HoldCorner();
 		// The edges under the pointer, or 0. The piece is nullptr for the menu itself.
-		int PointedEdges(const Piece*& piece) const;
+		bool PointedCorner(const Piece*& piece) const;
 		void Resize(Canvas& canvas);
-		bool Resizes(const Piece& piece) const { return resized.edges && !resized.menu && resized.what == piece.what && resized.own == piece.own; }
+		bool Resizes(const Piece& piece) const { return resized.held && !resized.menu && resized.what == piece.what && resized.own == piece.own; }
 		// The edges that the player doesn't hold stay where they are.
 		void PutResized(Area& area, float& x, float& y) const;
 		void StopResizing();
-		void DrawEdges(Canvas& canvas);
+		void DrawCorner(Canvas& canvas, const Piece* piece);
 
 		// In own.cpp.
 		void SaveOwn();
@@ -693,7 +693,7 @@ namespace camera
 		Area drop_area;
 		struct
 		{
-			int edges = 0; // The held ones.
+			bool held = false;
 			bool menu = false;
 			Piece::What what = Piece::BLOCK;
 			int own = -1;

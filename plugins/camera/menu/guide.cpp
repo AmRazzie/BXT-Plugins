@@ -343,7 +343,7 @@ namespace camera
 				break;
 			}
 			if (guide.done) {
-				text = "This is the whole menu, and " + MenuKey() + " closes it. Drag its top to move it, and drag its edges or corners to change its size. "
+				text = "This is the whole menu, and " + MenuKey() + " closes it. Drag its top to move it, and drag its bottom right corner to change its size. "
 					"The menus on your screen can do that too.";
 			} else if (Typing()) {
 				text = "Press the key that should open the menu.";

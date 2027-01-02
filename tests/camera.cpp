@@ -5210,14 +5210,14 @@ static void TestLists()
 	point(500, 5);
 	CHECK(!menu.RightClick());
 
-	// The edges change the size. The other ones stay where they are.
+	// The corner at the bottom right changes the size, and the top left one stays.
 	canvas.width = 1920;
 	canvas.height = 1080;
 	menu.ShowTab(MenuTab::DEMOS);
 	draw();
 	CHECK(shows(5) && !shows(14));
 	const auto right_edge = [&] { return canvas.places["I"].x + 51; };
-	point(300, canvas.places["Demo menu"].y + 21.0f);
+	point(right_edge() - 4.0f, canvas.places["Demo menu"].y + 17.0f);
 	menu.KeyDown(K_MOUSE1, false);
 	CHECK(menu.Busy());
 	menu.MoveMouse(0, 24 * 5 + 3);
@@ -5228,9 +5228,9 @@ static void TestLists()
 	const auto higher = actions.sizes;
 	CHECK(!menu.Busy() && shows(14) && canvas.places["Cameras"].x == 16);
 	const int first_edge = right_edge();
-	point(first_edge - 1.0f, 200);
+	point(first_edge - 4.0f, canvas.places["Demo menu"].y + 17.0f);
 	menu.KeyDown(K_MOUSE1, false);
-	menu.MoveMouse(110, 100);
+	menu.MoveMouse(110, 0);
 	draw();
 	CHECK(actions.sizes != higher && std::abs(right_edge() - first_edge - 110) <= 2);
 	menu.KeyUp(K_MOUSE1);
@@ -5264,24 +5264,24 @@ static void TestLists()
 	CHECK(has("my demos") && has("Place last preset") && menu.DetachedAction('p', false) == MenuAction::PLACE && menu.DetachedAction('n', false) == MenuAction::NONE);
 	click_on("Place last preset");
 	CHECK(actions.run == MenuAction::PLACE);
-	// Wider, by the right edge.
+	// Wider, by the corner. Nothing else of the edges changes the size.
 	const auto piece = menu.Buttons();
-	point(static_cast<float>(piece.x + piece.width - 1), static_cast<float>(piece.y + piece.height / 2));
+	point(static_cast<float>(piece.x + piece.width - 3), static_cast<float>(piece.y + piece.height - 3));
 	menu.KeyDown(K_MOUSE1, false);
 	menu.MoveMouse(static_cast<float>(piece.width), 0);
 	draw();
 	menu.KeyUp(K_MOUSE1);
 	draw();
 	CHECK(actions.own.find(",2,demo_pause,place,save") != std::string::npos && menu.Buttons().width > 1.8 * piece.width && menu.Buttons().x == piece.x && menu.Buttons().y == piece.y);
-	// And higher, by the top edge, so the bottom stays.
+	// And higher, so the top stays.
 	const auto low = menu.Buttons();
-	point(static_cast<float>(low.x + low.width / 2), static_cast<float>(low.y));
+	point(static_cast<float>(low.x + low.width - 3), static_cast<float>(low.y + low.height - 3));
 	menu.KeyDown(K_MOUSE1, false);
-	menu.MoveMouse(0, -28);
+	menu.MoveMouse(0, 28);
 	draw();
 	menu.KeyUp(K_MOUSE1);
 	draw();
-	CHECK(actions.own.find(",1,demo_pause") != std::string::npos && menu.Buttons().y + menu.Buttons().height == low.y + low.height);
+	CHECK(actions.own.find(",1,demo_pause") != std::string::npos && menu.Buttons().y == low.y);
 	// Dragging its top moves it.
 	const auto at = stands();
 	point(at.x + 2.0f, at.y + 2.0f);

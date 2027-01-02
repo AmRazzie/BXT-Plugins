@@ -185,7 +185,7 @@ namespace camera
 		typing = opened_for_adding = opened_for_naming = false;
 		drop = {};
 		if (resized.menu)
-			resized.edges = 0;
+			resized.held = false;
 		EndSearch();
 		marked = MenuAction::NONE;
 		changed_key = -1;
@@ -554,7 +554,7 @@ namespace camera
 
 	void Menu::ReadButtonsPosition()
 	{
-		if (moving_buttons || resized.edges)
+		if (moving_buttons || resized.held)
 			return;
 		own = ReadOwnMenus(actions.OwnMenus());
 		layout = actions.Layout();
@@ -1067,7 +1067,7 @@ namespace camera
 	{
 		cameras = actions.Cameras();
 		camera = actions.Selected();
-		if (!moving && !(resized.edges && resized.menu))
+		if (!moving && !(resized.held && resized.menu))
 			moved = ReadPosition(actions.Position(), panel_x, panel_y);
 		ReadButtonsPosition();
 		ReadKeys();
@@ -1540,7 +1540,7 @@ namespace camera
 	{
 		if (ClickGuide())
 			return true;
-		if (HoldEdge())
+		if (HoldCorner())
 			return true;
 		const auto pointed = PointedPiece();
 		if (!pointed)
@@ -3028,13 +3028,16 @@ namespace camera
 		detached_buttons.clear();
 		// Nothing below the dropdown menu is under the pointer.
 		const float real_x = mouse_x, real_y = mouse_y;
-		if (!drop.choices.empty() || resized.edges)
-			mouse_x = mouse_y = -1;
-		for (const auto& piece : pieces)
+		if (open)
+			DrawCorner(canvas, nullptr);
+		for (const auto& piece : pieces) {
+			if (!drop.choices.empty() || resized.held)
+				mouse_x = mouse_y = -1;
 			DrawPiece(canvas, piece);
-		mouse_x = real_x;
-		mouse_y = real_y;
-		DrawEdges(canvas);
+			mouse_x = real_x;
+			mouse_y = real_y;
+			DrawCorner(canvas, &piece);
+		}
 		if (moving_buttons && line_x >= 0)
 			canvas.Fill({ line_x, 0, 1, canvas.height }, ACCENT);
 		if (moving_buttons && line_y >= 0)
@@ -3277,7 +3280,7 @@ namespace camera
 			if (overlap)
 				panel.y = picture->y + picture->height / 2 < canvas.height / 2 ? canvas.height - height - GAP : GAP;
 		}
-		if (resized.edges && resized.menu) {
+		if (resized.held && resized.menu) {
 			PutResized(panel, panel_x, panel_y);
 			moved = true;
 		} else if (moved) {
@@ -3303,7 +3306,7 @@ namespace camera
 		// Nothing in the menu is under the pointer if there's none, or if the buttons are above it there.
 		const float real_x = mouse_x, real_y = mouse_y;
 		const bool held = dragged >= 0 || moving || seeking || scrolled;
-		if (!Active() || (!held && (PointedPiece() || guide_area.Has(mouse_x, mouse_y))) || !drop.choices.empty() || resized.edges)
+		if (!Active() || (!held && (PointedPiece() || guide_area.Has(mouse_x, mouse_y))) || !drop.choices.empty() || resized.held)
 			mouse_x = mouse_y = -1;
 
 		canvas.Box(panel, SeeThrough(BACKGROUND, actions.MenuTransparency()), PANEL_RADIUS);
@@ -3365,7 +3368,8 @@ namespace camera
 		buttons.clear();
 		timeline = {};
 		DrawButtons(canvas, { left, list_end + GAP, inside, 0 });
-		const int detach_width = DrawDetach(canvas, left + inside, panel.y + height - GAP - line);
+		// The corner that changes the size stays free.
+		const int detach_width = DrawDetach(canvas, left + inside - GAP, panel.y + height - GAP - line) + GAP;
 
 		const int bottom = panel.y + height - 2 * line - GAP;
 		if (canvas.styled)

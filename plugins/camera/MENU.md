@@ -47,7 +47,7 @@ The menu and the pinned menus look like the **Plugins** menu of Bunnymod XT. The
 - **Right click a camera or a demo** for a list of what you can do with it. A right click on the free place below the cameras is for all of them.
 - **Hold the pointer over a button**, and a box tells what it does. For settings, the text is at the bottom of the menu, and every setting has one.
 - A setting in gray is off, such as a camera that follows nothing.
-- **Drag the top** of the menu to move it, and **an edge or a corner** to change its size. **Position** and **Size** in the options, under **Menu** and **Look**, bring back the normal ones.
+- **Drag the top** of the menu to move it, and **the dots in its bottom right corner** to change its size. **Position** and **Size** in the options, under **Menu** and **Look**, bring back the normal ones.
 - **Hold MOUSE3** and move the mouse to [turn the selected camera](CAMERAS.md#turning-it-in-the-menu).
 
 These buttons are on every tab:
@@ -131,7 +131,7 @@ With **These keys work** in the options, or `bxt_camera_game_keys 1`, the keys o
 - To click them in the game, hold Alt, or the key that you chose for [**Keybind to use the mouse**](#playing-while-the-menu-is-open). While you hold it, your mouse moves the pointer and doesn't turn you, and the keys on the buttons work. While a demo plays, the keys also work without holding it.
 - Without such a key, the keys on the buttons always work in the game, also if **These keys work** is only on for the menu. Keys for moving, shooting and other commands that start with `+` stay as they are then, so buttons with such a key don't show it.
 - They only have the buttons that can do something now. For example, there's no **Next camera** with only one camera.
-- Drag them by a free place to move them, and by an edge to change their size.
+- Drag them by a free place to move them, and by the dots in their bottom right corner to change their size.
 - With buttons pinned and a key for the pointer, the keys for the tabs **Cameras** and **Path** change the tab of the pinned buttons. If that tab is already there, or if you hold the pointer's key too, they open the whole menu.
 - Buttons that need a list or a name open the menu, for example **New camera**.
 - **Hide HUD** also hides everything that is pinned. Hold Alt to see and click it again for that moment. During a video, only the menus come back and not the HUD of the game. It's never in a video of the plugin.

@@ -672,7 +672,7 @@ namespace camera
 				position.show = Show::ALL;
 				const bool sized = camera::Text(cvars.menu_sizes).find("menu=") != std::string::npos;
 				Row size{ "Size", nullptr, 0, 0, 1, { "Automatic", "Yours" }, sized, [](int value) { return ResetSize(value == 0); } };
-				size.help = "Drag an edge or a corner of the menu to change its size. That also works for pinned menus.";
+				size.help = "Drag the bottom right corner of the menu to change its size. That also works for pinned menus.";
 				size.show = Show::ALL;
 				Row speed{ "Pointer speed", cvars.menu_speed, 0.1f, 5, 0.1f };
 				speed.help = "How fast the mouse moves the pointer in the menu.";
@@ -740,7 +740,7 @@ namespace camera
 		std::string ResetSize(bool reset)
 		{
 			if (!reset)
-				return "Drag an edge or a corner of the menu to change its size.";
+				return "Drag the bottom right corner of the menu to change its size.";
 			auto sizes = ReadSizes(menu_actions.Sizes());
 			sizes.erase("menu");
 			menu_actions.SetSizes(SizesText(sizes));
