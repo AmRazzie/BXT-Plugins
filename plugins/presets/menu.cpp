@@ -517,7 +517,7 @@ namespace presets
 		const float body = (Typing() ? line + row + GAP : 2 * line) + (Saving() ? PART_COUNT * row + GAP : 0) + line;
 		const float height = title + body + row + 20;
 		const Area box{ std::max(std::min(window.x + (window.width - width) / 2, look.width - width), 0.0f),
-			std::max(std::min(window.y + (window.height - height) / 2, look.height - height), 0.0f), width, height };
+			std::max(std::min(window.y + (window.height - height) / 2, look.height - height), look.top), width, height };
 		canvas.Fill(window, { 0, 0, 0, 0.45f }, 7);
 		canvas.Fill(box, look.background, 7);
 		canvas.Fill({ box.x, box.y, box.width, title }, look.title, 7);
@@ -580,10 +580,10 @@ namespace presets
 		const float extra = Extra(look), title_height = 28 + extra, footer_height = 8 + 2 * (18 + extra);
 		Area window;
 		window.width = std::min(place.width, look.width - 2 * EDGE);
-		window.height = std::min(place.height, look.height - 2 * EDGE);
-		const float room_x = std::max(look.width - window.width, 1.0f), room_y = std::max(look.height - window.height, 1.0f);
+		window.height = std::min(place.height, look.height - look.top - 2 * EDGE);
+		const float room_x = std::max(look.width - window.width, 1.0f), room_y = std::max(look.height - look.top - window.height, 1.0f);
 		window.x = std::max(std::min(place.x, 1.0f), 0.0f) * room_x;
-		window.y = std::max(std::min(place.y, 1.0f), 0.0f) * room_y;
+		window.y = look.top + std::max(std::min(place.y, 1.0f), 0.0f) * room_y;
 		targets.clear();
 		help.clear();
 
@@ -591,11 +591,11 @@ namespace presets
 		const Area title{ window.x, window.y, window.width, title_height };
 		canvas.Fill(title, look.title, 7);
 		canvas.Text({ title.x + 10, title.y, title.width - 60, title.height }, "Presets", look.text, Font::BOLD);
-		Click(title, [this, room_x, room_y, window] {
+		Click(title, [this, room_x, room_y, window, top = look.top] {
 			const float held_x = pointer_x - window.x, held_y = pointer_y - window.y;
-			drag = [this, room_x, room_y, held_x, held_y](float x, float y) {
+			drag = [this, room_x, room_y, held_x, held_y, top](float x, float y) {
 				place.x = std::max(std::min((x - held_x) / room_x, 1.0f), 0.0f);
-				place.y = std::max(std::min((y - held_y) / room_y, 1.0f), 0.0f);
+				place.y = std::max(std::min((y - held_y - top) / room_y, 1.0f), 0.0f);
 			};
 		});
 		const Area close{ title.x + title.width - 30, title.y, 30, title.height };
@@ -634,15 +634,15 @@ namespace presets
 		static constexpr struct { float x, y; } dots[] = { { 7, 7 }, { 11, 7 }, { 7, 11 }, { 15, 7 }, { 11, 11 }, { 7, 15 } };
 		for (const auto& dot : dots)
 			canvas.Fill({ right - dot.x, lower - dot.y, 2, 2 }, Over(corner) ? look.accent : look.gray_text);
-		Click(corner, [this, window, right, lower, width = look.width, height = look.height] {
+		Click(corner, [this, window, right, lower, width = look.width, height = look.height, top = look.top] {
 			const float held_x = right - pointer_x, held_y = lower - pointer_y;
-			drag = [this, window, held_x, held_y, width, height](float x, float y) {
+			drag = [this, window, held_x, held_y, width, height, top](float x, float y) {
 				const auto fit = [](float size, float min, float room) { return std::round(std::max(std::min(size, room), min)); };
 				place.width = fit(x + held_x - window.x, 560, width - EDGE - window.x);
 				place.height = fit(y + held_y - window.y, 380, height - EDGE - window.y);
 				// The corner at the top left stays where it is.
 				place.x = std::max(std::min(window.x / std::max(width - place.width, 1.0f), 1.0f), 0.0f);
-				place.y = std::max(std::min(window.y / std::max(height - place.height, 1.0f), 1.0f), 0.0f);
+				place.y = std::max(std::min((window.y - top) / std::max(height - top - place.height, 1.0f), 1.0f), 0.0f);
 			};
 		});
 	}

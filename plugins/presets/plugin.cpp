@@ -619,6 +619,7 @@ namespace
 	void Closed()
 	{
 		menu.Close();
+		api->menu_open(plugin, 0);
 		const auto text = PlaceText();
 		if (text != saved_place)
 			std::ofstream(PlacePath()) << (saved_place = text);
@@ -692,6 +693,7 @@ namespace
 			};
 			look.width = from.width;
 			look.height = from.height;
+			look.top = from.top;
 			look.row_height = from.row_height;
 			look.text_size = from.text_size;
 			look.accent = color(from.accent);
@@ -841,8 +843,13 @@ namespace
 			Print(reason);
 			return;
 		}
-		// This also closes the menu of another plugin.
+		// This also closes the menu of another plugin. It has to come before the pointer is shown.
+		if (!api->menu_open(plugin, 1)) {
+			Print("The menu can't be opened now.");
+			return;
+		}
 		if (!api->mouse_show(plugin, 0)) {
+			api->menu_open(plugin, 0);
 			Print("The menu can't be opened, because the mouse can't be read in this version of the game.");
 			return;
 		}
@@ -905,8 +912,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 {
 	api = bxt;
 	plugin = self;
-	if (api->version < 11) {
-		Print("The preset menu needs a newer version of Bunnymod XT, with plugin API 11.");
+	if (api->version < 12) {
+		Print("The preset menu needs a newer version of Bunnymod XT, with plugin API 12.");
 		return 0;
 	}
 

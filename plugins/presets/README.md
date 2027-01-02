@@ -8,11 +8,11 @@ Copy this folder to `bxt_plugins` next to the Bunnymod XT library, run `bxt_plug
 bind F7 bxt_presets
 ```
 
-It works with `sv_cheats 0`, and needs a Bunnymod XT library with plugin API 11. The Plugins menu also has an *Open menu* button for it.
+It works with `sv_cheats 0`, and needs a Bunnymod XT library with plugin API 12. The Plugins menu also has an *Open menu* button for it.
 
 ## The menu
 
-It looks like the Plugins menu, and gets its colors, font, size, transparency and pointer speed from there. Only one such menu is open at a time, so opening another one closes this one.
+It looks like the Plugins menu, and gets its colors, font, size, transparency and pointer speed from there. While it's open, there's a bar at the top of the screen for switching to the menus of other plugins, and the menu stays below it. Only one menu is open at a time, so opening another one closes this one.
 
 The saved presets are on the left. On the right is what the selected preset has, and what loading it would change, as *current -> saved*. Use the mouse, or the keys that are written on the buttons. The arrow keys and the mouse wheel choose a preset, and the wheel over the list of differences scrolls it. Drag the title to move the menu, and the corner at the bottom right to change its size.
 
