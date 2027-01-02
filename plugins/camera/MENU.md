@@ -96,7 +96,7 @@ The keys are written on the buttons. To change them, go to **Keybinds** in the o
 
 ## Playing while the menu is open
 
-The game goes on while the menu is open, and you can move like always. In the look that all plugin menus share, **the open menu always has your mouse**, as the other plugins' menus do. The key below is then for pinned menus only. Without that look, to use the menu, hold Alt. You can choose another key for **Keybind to use the mouse** in the options, under **Keybinds** and **Every tab**. If you [remove the key](#keys), the open menu always has your mouse and all keys.
+The game goes on while the menu is open, and you can move like always. In the look that all plugin menus share, **the open menu always has your mouse**, as the other plugins' menus do. Clicks, the mouse wheel and Esc are for the menu, and your keys for moving still move you. The key below is then for pinned menus only. Without that look, to use the menu, hold Alt. You can choose another key for **Keybind to use the mouse** in the options, under **Keybinds** and **Every tab**. If you [remove the key](#keys), the open menu always has your mouse and all keys.
 
 - Until you hold that key, the game has your mouse and your keys, and your binds work as always. The keys on the buttons are darker then.
 - **While a demo plays, the keys on the buttons work without holding it**, because your keys for moving and shooting do nothing there. For example, Space pauses the demo. While you fly a camera, the keys for moving fly it. You still hold it for the pointer, the arrows, Enter and the mouse wheel.

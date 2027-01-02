@@ -988,7 +988,8 @@ namespace camera
 
 	bool MenuPointerShared()
 	{
-		return shared_pointer;
+		// Also while the menu of another plugin has it, as reading the mouse would move the system's pointer.
+		return shared_pointer || pointer_refused;
 	}
 
 	void BXT_CALL MenuMouseLost(bxt_plugin*, const char*, void*)
