@@ -341,7 +341,7 @@ namespace camera
 			if (MenuHasMouse()) {
 				if (const auto camera = TurnedInMenu()) {
 					TurnInMenu(*camera, [&](Place& place) { TurnInDemo(*client, place, now); });
-				} else {
+				} else if (!MenuPointerShared()) {
 					Place pointer = {};
 					TurnInDemo(*client, pointer, now);
 					MoveMenuPointer(*client, pointer.angles);

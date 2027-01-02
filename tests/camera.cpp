@@ -642,10 +642,81 @@ static void BXT_CALL DrawLabels(bxt_plugin*)
 
 static std::map<std::string, std::pair<int, int>> text_places; // Where each one was drawn the last time.
 
+// The drawing tools and the pointer that all menus share, from API 11.
+static struct
+{
+	std::string text, calls;
+	std::map<std::string, std::pair<float, float>> places; // Where each text was drawn the last time.
+	bool shows = false;
+	int shown = 0, frames = 0;
+	float x = 0, y = 0, width = 1280, height = 720;
+} shared;
+
+static void Record(const char* what, float x, float y, float width, float height, const float* color, float extra)
+{
+	char line[200];
+	std::snprintf(line, sizeof(line), "%s %g %g %g %g %g %g %g %g %g", what, x, y, width, height, color[0], color[1], color[2], color[3], extra);
+	shared.calls += line;
+}
+
+static void AddSharedMenus(bxt_api& api)
+{
+	api.keys_off = [](bxt_plugin*) { return 0; };
+	api.hud_hidden = [](bxt_plugin*) { return 0; };
+	api.draw_labels = [](bxt_plugin*) {};
+	api.menu_look = [](bxt_plugin*, bxt_menu_look* out, size_t) {
+		bxt_menu_look look = { shared.width, shared.height, 1, 13, 26, 1,
+			{ 1, 176 / 255.0f, 26 / 255.0f, 1 }, { 16 / 255.0f, 17 / 255.0f, 20 / 255.0f, 0.96f }, { 35 / 255.0f, 38 / 255.0f, 43 / 255.0f, 1 },
+			{ 48 / 255.0f, 52 / 255.0f, 58 / 255.0f, 1 }, { 244 / 255.0f, 244 / 255.0f, 242 / 255.0f, 1 }, { 190 / 255.0f, 196 / 255.0f, 203 / 255.0f, 1 },
+			{ 86 / 255.0f, 91 / 255.0f, 97 / 255.0f, 1 }, { 53 / 255.0f, 56 / 255.0f, 61 / 255.0f, 1 }, { 1, 148 / 255.0f, 139 / 255.0f, 1 } };
+		*out = look;
+	};
+	api.menu_begin = [](bxt_plugin*) { shared.calls.clear(); shared.text.clear(); return 1; };
+	api.menu_end = [](bxt_plugin*) { ++shared.frames; };
+	api.menu_fill = [](bxt_plugin*, float x, float y, float w, float h, const float* color, float radius) {
+		Record("fill", x, y, w, h, color, radius);
+		shared.calls += "\n";
+	};
+	api.menu_border = [](bxt_plugin*, float x, float y, float w, float h, const float* color, float radius) {
+		Record("border", x, y, w, h, color, radius);
+		shared.calls += "\n";
+	};
+	api.menu_text = [](bxt_plugin*, float x, float y, float w, float h, const char* text, const float* color, bxt_font font, bxt_align) {
+		shared.text += std::string(text) + "\n";
+		shared.places[text] = { x, y };
+		Record("text", x, y, w, h, color, static_cast<float>(font));
+		shared.calls += std::string(" ") + text + "\n";
+	};
+	api.menu_text_width = [](bxt_plugin*, const char* text, bxt_font) { return 6.5f * std::strlen(text); };
+	api.menu_circle = [](bxt_plugin*, float x, float y, float diameter, const float* color) {
+		Record("circle", x, y, diameter, diameter, color, 0);
+		shared.calls += "\n";
+	};
+	api.menu_icon = [](bxt_plugin*, float x, float y, float w, float h, bxt_icon icon, const float* color) {
+		Record("icon", x, y, w, h, color, static_cast<float>(icon));
+		shared.calls += "\n";
+	};
+	api.mouse_show = [](bxt_plugin*, float) {
+		if (!std::exchange(shared.shows, true)) {
+			shared.x = shared.width / 2;
+			shared.y = shared.height / 2;
+		}
+		++shared.shown;
+		return 1;
+	};
+	api.mouse_hide = [](bxt_plugin*) { shared.shows = false; };
+	api.menu_mouse = [](bxt_plugin*, float* x, float* y) {
+		*x = shared.x;
+		*y = shared.y;
+		return shared.shows ? 1 : 0;
+	};
+}
+
 static bxt_api MakeApi()
 {
 	bxt_api api{};
 	api.version = 3;
+	AddSharedMenus(api);
 	api.print = [](bxt_plugin*, const char* text) { fake.console += text; };
 	api.on = [](bxt_plugin*, bxt_event event, bxt_event_fn function, void*) { fake.events[event] = function; };
 	api.command = [](bxt_plugin*, const char* name, bxt_command_fn function, void* user) { fake.commands[name] = function; fake.users[name] = user; return 1; };
@@ -5563,6 +5634,68 @@ static void TestFreecam()
 	CHECK(DrawFrame() == 1);
 }
 
+namespace camera
+{
+	extern const bxt_api* api;
+	void BXT_CALL MenuMouseLost(bxt_plugin*, const char*, void*);
+}
+
+static void TestSharedLook()
+{
+	const auto key = [](int key, int down) { Detour<void __cdecl(int, int)>("engine:Key_Event")(key, down); };
+	const auto shows = [](const char* text) { return shared.text.find(text) != std::string::npos; };
+	const auto click = [&](const std::string& text) {
+		const auto place = shared.places.at(text);
+		shared.x = place.first + 2;
+		shared.y = place.second + 2;
+		DrawFrame();
+		key(K_MOUSE1, 1);
+		key(K_MOUSE1, 0);
+		DrawFrame();
+	};
+	RemoveCameras();
+	// Without the key for the pointer, the open menu always has the mouse.
+	UseWholeMenu();
+	auto& version = const_cast<bxt_api*>(camera::api)->version;
+	version = 11;
+	Command("bxt_camera_add");
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(shared.shows && shows("Studio\n") && shows("Cameras\n") && shows("New camera\n"));
+	click("Options");
+	// The shared look has its own pointer speed and transparency.
+	click("    Look");
+	CHECK(shows("Position\n") && !shows("Pointer speed") && !shows("Transparency"));
+	// Another menu takes the pointer, and then this one closes.
+	shared.shows = false;
+	camera::MenuMouseLost(nullptr, "", nullptr);
+	DrawFrame();
+	CHECK(!shows("Studio\n") && !shared.shows);
+
+	// With the key, the menu opens without the pointer, but takes it once to close other menus.
+	fake.cvars["bxt_camera_menu_keys"] = "pointer=ALT";
+	const int before = shared.shown;
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(shared.shown > before && !shared.shows && shows("Studio\n"));
+	key(K_ALT, 1);
+	DrawFrame();
+	CHECK(shared.shows);
+	if (const auto file = std::getenv("BXT_MENU_DUMP"))
+		std::ofstream(file) << shared.calls;
+	key(K_ALT, 0);
+	DrawFrame();
+	CHECK(!shared.shows);
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(!shows("Studio\n"));
+
+	version = 3;
+	shared.calls.clear();
+	RemoveCameras();
+	UseWholeMenu();
+}
+
 static void TestMenu()
 {
 	auto& cvars = fake.cvars;
@@ -8999,6 +9132,7 @@ int main(int, char** argv)
 	Run("TestPlayback", [&] { TestPlayback(); });
 	Run("TestLists", [&] { TestLists(); });
 	Run("TestMenu", [&] { TestMenu(); });
+	Run("TestSharedLook", [&] { TestSharedLook(); });
 	Run("TestFreecam", [&] { TestFreecam(); });
 	Run("TestFirstMenus", [&] { TestFirstMenus(); });
 	Run("TestUndo", [&] { TestUndo(); });

@@ -35,6 +35,8 @@ bind F8 "bxt_camera_menu"
 
 The same key or Esc closes the menu. The game goes on behind it, and you can [play while it's open](#playing-while-the-menu-is-open).
 
+The menu and the pinned menus look like the **Plugins** menu of Bunnymod XT. Their size, text size, colors, transparency and pointer speed are the ones that you choose there, for all menus. Only one full menu is open at a time: opening this one closes the menu of another plugin. **Open menu** in the Plugins menu opens it too.
+
 **Hold Alt to use the mouse and the keys of the menu.** The same goes for the buttons that are on your screen from the start, see [Pinned menus](#pinned-menus).
 
 ## Using it
@@ -142,7 +144,7 @@ The options have more for this, under **Menu** and **Pinned buttons**:
 | **Tab, in a row** and **Controls, in a row** | How many buttons are next to each other, for groups. |
 | **Order of buttons** | Lets you drag the buttons into another order, in the menu and on the screen. **Done** or Esc ends it. |
 | **Places of buttons** | Brings back the first order and places. |
-| **Transparency** | How much you see through what is pinned. |
+| **Transparency** | How much more you see through what is pinned. |
 
 ## Your own menus
 
@@ -168,13 +170,11 @@ The menu changes most of these for you.
 | --- | --- | --- |
 | `bxt_camera_open_keys` | | The keybinds that open the menu, if you chose them in the menu. |
 | `bxt_camera_menu_simple` | `0` | `1` shows the settings that most people need, and `0` shows all of them. |
-| `bxt_camera_menu_speed` | `1` | Speed of the mouse pointer in the menu. |
-| `bxt_camera_menu_transparency` | `10` | How much you see through the menu, in percent. |
 | `bxt_camera_menu_position` | | Where you moved the menu, as a part of the screen, such as `0.5 1`. Nothing puts it next to the camera's picture. |
 | `bxt_camera_menu_sizes` | | The sizes of the menus that you changed, such as `menu=26.5x12 demos=11x7`. |
 | `bxt_camera_menu_keys` | | The buttons whose keys were changed in the menu, such as `add=A place=F3`. `NONE` is for a button without a key. |
 | `bxt_camera_game_keys` | `0` | `1` makes the keys of the menu also work while it's closed. |
-| `bxt_camera_buttons_transparency` | `40` | How much you see through what is pinned, in percent. |
+| `bxt_camera_buttons_transparency` | `7` | How much you see through what is pinned, in percent. |
 | `bxt_camera_buttons_layout` | `1` | `0` pins the buttons in one block, and `1` in groups that snap. |
 | `bxt_camera_buttons_position` | `1 0` | Where the pinned buttons are, as a part of the screen. With nothing, they're in the menu. |
 | `bxt_camera_controls_position` | `beside` | The same for the controls that every tab has. `beside` is next to the other buttons. |

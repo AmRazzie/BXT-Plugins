@@ -19,8 +19,10 @@
 #include "presets.hpp"
 #include "record.hpp"
 #include "scene.hpp"
-#include "usage.hpp"
+#include "style.hpp"
+#include "symbols.hpp"
 #include "typing.hpp"
+#include "usage.hpp"
 
 namespace camera
 {
@@ -156,6 +158,8 @@ namespace camera
 		}
 
 		// What the menu shows and does. Most of it are the commands, whose answers it also shows.
+		float menu_scale = 1; // Pixels of the screen for each unit of the menus.
+
 		class GameMenuActions : public MenuActions
 		{
 		public:
@@ -180,6 +184,8 @@ namespace camera
 
 			void ClickScreen(float x, float y) override
 			{
+				x *= menu_scale;
+				y *= menu_scale;
 				const auto camera = GridCameraAt(x, y);
 				if (!camera) {
 					click::Press(x, y);
@@ -505,7 +511,7 @@ namespace camera
 
 			float MenuTransparency() override
 			{
-				return Number(cvars.menu_transparency, 0, 100) / 100;
+				return HasSharedMenus() ? 0 : Number(cvars.menu_transparency, 0, 100) / 100;
 			}
 
 			float ButtonsTransparency() override
@@ -700,7 +706,11 @@ namespace camera
 				rows.push_back(reset);
 				rows.push_back(buttons);
 				std::vector<Row> page;
-				AddPart(page, "Look", { simple, position, size, speed, menu });
+				// The shared look has one pointer speed and transparency for all menus, which the Plugins menu changes.
+				if (HasSharedMenus())
+					AddPart(page, "Look", { simple, position, size });
+				else
+					AddPart(page, "Look", { simple, position, size, speed, menu });
 				AddPart(page, "Pinned buttons", rows);
 				return page;
 			}
@@ -737,6 +747,7 @@ namespace camera
 			return "";
 		}
 
+		bool shared_pointer = false; // The plugin system shows it, and draws it.
 		int pointer_key = 0; // The player holds it to use the menu, or a right click kept the pointer after that.
 		bool pointer_down = false, pointer_stays = false;
 		bool shows_hud = false; // The HUD was hidden when the player pressed that key.
@@ -816,6 +827,154 @@ namespace camera
 				return length;
 			}
 		};
+		// The menus with the drawing tools of the plugin system, where a unit is a pixel at a menu size of 100%.
+		struct MenuCanvas : Canvas
+		{
+			explicit MenuCanvas(const bxt_menu_look& look)
+			{
+				styled = true;
+				own_pointer = !shared_pointer;
+				width = static_cast<int>(look.width);
+				height = static_cast<int>(look.height);
+				// The rows are line + 8 high.
+				line = std::max(static_cast<int>(look.row_height) - 8, static_cast<int>(look.text_size) + 3);
+			}
+
+			void Fill(const Area& area, const Color& color) override { Box(area, color, 0); }
+
+			void Box(const Area& area, const Color& color, int radius) override
+			{
+				if (color.a > 0 && area.width > 0 && area.height > 0)
+					api->menu_fill(plugin, static_cast<float>(area.x), static_cast<float>(area.y), static_cast<float>(area.width),
+						static_cast<float>(area.height), &color.r, static_cast<float>(radius));
+			}
+
+			void Border(const Area& area, const Color& color, int radius) override
+			{
+				api->menu_border(plugin, static_cast<float>(area.x), static_cast<float>(area.y), static_cast<float>(area.width),
+					static_cast<float>(area.height), &color.r, static_cast<float>(radius));
+			}
+
+			void Text(int x, int y, const std::string& text, const Color& color) override { Write(x, y, text, color, BXT_FONT_NORMAL); }
+			void Heading(int x, int y, const std::string& text, const Color& color) override { Write(x, y, text, color, BXT_FONT_BOLD); }
+
+			void Write(int x, int y, const std::string& text, const Color& color, bxt_font font)
+			{
+				// A little wider than the text, so that it isn't cut off. It was already cut where it had to be.
+				if (!text.empty())
+					api->menu_text(plugin, static_cast<float>(x), static_cast<float>(y), api->menu_text_width(plugin, text.c_str(), font) + 2,
+						static_cast<float>(line), text.c_str(), &color.r, font, BXT_ALIGN_LEFT);
+			}
+
+			int TextWidth(const std::string& text) override
+			{
+				return static_cast<int>(std::ceil(api->menu_text_width(plugin, text.c_str(), BXT_FONT_NORMAL)));
+			}
+
+			void Dot(int x, int y, int diameter, const Color& color) override
+			{
+				api->menu_circle(plugin, static_cast<float>(x), static_cast<float>(y), static_cast<float>(diameter), &color.r);
+			}
+
+			bool Icon(Symbol symbol, const Area& area, const Color& color) override
+			{
+				bxt_icon icon;
+				switch (symbol) {
+				case Symbol::PREVIOUS: icon = BXT_ICON_PREVIOUS; break;
+				case Symbol::BACK: icon = BXT_ICON_BACK; break;
+				case Symbol::PLAY: icon = BXT_ICON_PLAY; break;
+				case Symbol::PAUSE: icon = BXT_ICON_PAUSE; break;
+				case Symbol::FORWARD: icon = BXT_ICON_FORWARD; break;
+				case Symbol::NEXT: icon = BXT_ICON_NEXT; break;
+				case Symbol::RECORD: icon = BXT_ICON_RECORD; break;
+				case Symbol::PIN: icon = BXT_ICON_PIN; break;
+				case Symbol::MINUS: icon = BXT_ICON_MINUS; break;
+				case Symbol::PLUS: icon = BXT_ICON_PLUS; break;
+				case Symbol::FOLDER: icon = BXT_ICON_FOLDER; break;
+				case Symbol::LOCKED: icon = BXT_ICON_LOCK; break;
+				case Symbol::UNLOCKED: icon = BXT_ICON_UNLOCK; break;
+				case Symbol::CLOSE: icon = BXT_ICON_CLOSE; break;
+				default: return false;
+				}
+				api->menu_icon(plugin, static_cast<float>(area.x), static_cast<float>(area.y), static_cast<float>(area.width),
+					static_cast<float>(area.height), icon, &color.r);
+				return true;
+			}
+		};
+
+		// The player's colors for all menus.
+		void UseLook(const bxt_menu_look& look)
+		{
+			const auto color = [](const float* from, float alpha = 1) { return Color{ from[0], from[1], from[2], from[3] * alpha }; };
+			const auto mix = [](const float* from, const float* to, float part) {
+				return Color{ from[0] + (to[0] - from[0]) * part, from[1] + (to[1] - from[1]) * part, from[2] + (to[2] - from[2]) * part };
+			};
+			BACKGROUND = color(look.background);
+			DARK = { 0, 0, 0, 0.25f };
+			BUTTON = color(look.control);
+			HOVER = mix(look.control, look.text, 0.12f);
+			SELECTED = mix(look.background, look.accent, 0.235f);
+			SELECTED_IN_BOX = color(look.accent, 0.18f);
+			ACCENT = color(look.accent);
+			WHITE = color(look.text);
+			GRAY = color(look.gray_text);
+			DISABLED = mix(look.background, look.gray_text, 0.5f);
+			RED = color(look.error);
+			TITLE = color(look.title);
+			EDGE = color(look.border);
+			DIVIDER = color(look.divider);
+		}
+
+		bool ReadLook(bxt_menu_look& look)
+		{
+			if (!HasSharedMenus())
+				return false;
+			look = {};
+			api->menu_look(plugin, &look, sizeof(look));
+			menu_scale = look.scale > 0 ? look.scale : 1;
+			return true;
+		}
+
+		// Shows the pointer that all menus share while a menu has the mouse, and follows it. Showing it also closes the menu
+		// of another plugin.
+		void SyncPointer()
+		{
+			if (!HasSharedMenus())
+				return;
+			// While the player turns a camera, the mouse is read for that instead.
+			const bool wanted = MenuHasMouse() && !control::Turning();
+			if (wanted && !shared_pointer) {
+				shared_pointer = api->mouse_show(plugin, 0) != 0;
+			} else if (!wanted && shared_pointer) {
+				api->mouse_hide(plugin);
+				shared_pointer = false;
+			}
+			float x = 0, y = 0;
+			if (shared_pointer && api->menu_mouse(plugin, &x, &y))
+				menu.PointAt(x, y);
+		}
+	}
+
+	bool HasSharedMenus()
+	{
+		return api->version >= 11;
+	}
+
+	bool MenuPointerShared()
+	{
+		return shared_pointer;
+	}
+
+	void BXT_CALL MenuMouseLost(bxt_plugin*, const char*, void*)
+	{
+		shared_pointer = false;
+		// Loading takes it away too, and then the menu stays.
+		if (LoadedMap().empty())
+			return;
+		// Another menu has the pointer now.
+		menu.Close();
+		if (pointer_key)
+			StopPointer();
 	}
 
 	void StartMenuTyping()
@@ -899,12 +1058,19 @@ namespace camera
 
 	bool PointsBesideMenus(float& x, float& y)
 	{
-		return MenuHasMouse() && menu.PointsBeside(x, y);
+		const bool beside = MenuHasMouse() && menu.PointsBeside(x, y);
+		if (beside) {
+			x *= menu_scale;
+			y *= menu_scale;
+		}
+		return beside;
 	}
 
 	void PointerPlace(float& x, float& y)
 	{
 		menu.PointsBeside(x, y);
+		x *= menu_scale;
+		y *= menu_scale;
 	}
 
 	bool MenuShowsHud()
@@ -939,6 +1105,9 @@ namespace camera
 
 	void MoveMenuPointer(cl_enginefunc_t& client, const Vec3& turned)
 	{
+		// The plugin system moves that one.
+		if (shared_pointer)
+			return;
 		const auto setting = [&](const char* name) { return client.pfnGetCvarFloat(const_cast<char*>(name)); };
 		const float x = setting("m_yaw") * setting("sensitivity"), y = setting("m_pitch") * setting("sensitivity");
 		const float speed = Number(cvars.menu_speed, 0.05f, 20);
@@ -1125,6 +1294,10 @@ namespace camera
 			++menu_uses;
 			UpdateSettings();
 			menu.Open();
+			// This closes the menu of another plugin. Without the key for the pointer, it's given back right away.
+			if (HasSharedMenus() && !shared_pointer)
+				shared_pointer = api->mouse_show(plugin, 0) != 0;
+			SyncPointer();
 			return true;
 		}
 	}
@@ -1403,17 +1576,32 @@ namespace camera
 	void DrawMenu(const bxt_screen& screen, const Area& picture)
 	{
 		menu_frames = 0;
+		bxt_menu_look look;
+		const bool shared = ReadLook(look);
+		SyncPointer();
+		// What is about places in the level is in pixels, and the menus are in their own units.
 		GameCanvas canvas(screen);
+		canvas.own_pointer = !shared_pointer;
 		if (pick::Active()) {
 			pick::Draw(canvas);
 			menu.DrawPointer(canvas);
 			return;
 		}
 		click::Draw(canvas);
-		if (menu.IsOpen())
-			menu.Draw(canvas, picture.width > 0 ? &picture : nullptr);
-		else if (!NoHud())
-			menu.Draw(canvas, nullptr);
+		if (!menu.IsOpen() && NoHud())
+			return;
+		const auto draw = [&](Canvas& menus, const Area& avoid) {
+			menu.Draw(menus, menu.IsOpen() && avoid.width > 0 ? &avoid : nullptr);
+		};
+		if (!shared) {
+			draw(canvas, picture);
+		} else if (api->menu_begin(plugin)) {
+			UseLook(look);
+			MenuCanvas menus(look);
+			const auto unit = [](int pixels) { return static_cast<int>(pixels / menu_scale); };
+			draw(menus, { unit(picture.x), unit(picture.y), unit(picture.width), unit(picture.height) });
+			api->menu_end(plugin);
+		}
 	}
 
 	void DrawInfo(const bxt_screen& screen, const Area& picture, int top, std::vector<std::string> lines)
@@ -1430,7 +1618,9 @@ namespace camera
 		const bool avoids_picture = picture.width > 0 && picture.width <= screen.width / 2;
 		const auto free = [&](const Area& place) {
 			const Area text{ place.x - MARGIN / 2, place.y, place.width + MARGIN, place.height };
-			return !(menus && menu.Covers(text)) && !(avoids_picture && Shared(text, picture) > 0);
+			const Area units{ static_cast<int>(text.x / menu_scale), static_cast<int>(text.y / menu_scale), static_cast<int>(text.width / menu_scale),
+				static_cast<int>(text.height / menu_scale) };
+			return !(menus && menu.Covers(units)) && !(avoids_picture && Shared(text, picture) > 0);
 		};
 		std::vector<std::string> split;
 		Area place;
@@ -1494,7 +1684,7 @@ namespace camera
 				bxt_screen screen;
 				api->screen(plugin, &screen);
 				pick::Begin();
-				menu.PointAtScreen(screen.width, screen.height);
+				menu.PointAtScreen(static_cast<int>(screen.width / menu_scale), static_cast<int>(screen.height / menu_scale));
 				control::mouse_started = false;
 				on = true;
 			}
@@ -1529,6 +1719,7 @@ namespace camera
 		if (menu.AsksForFfmpeg() && (HasFfmpeg() || !Enabled(cvars.record_ffmpeg)))
 			menu.ForgetFfmpeg();
 		UpdatePicking();
+		SyncPointer();
 		for (const auto& text : { click::Update(), UpdateAiming() })
 			if (!text.empty())
 				menu.IsOpen() ? menu.Tell(text) : Tell(text);

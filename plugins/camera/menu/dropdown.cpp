@@ -293,8 +293,7 @@ namespace camera
 		}
 		drop_area = { Clamp(static_cast<int>(drop.x), 0, std::max(canvas.width - width, 0)), Clamp(static_cast<int>(drop.y), 0, std::max(canvas.height - height, 0)), width, height };
 		const auto& area = drop_area;
-		canvas.Fill({ area.x - 1, area.y - 1, area.width + 2, area.height + 2 }, ACCENT);
-		canvas.Fill(area, BACKGROUND);
+		DrawPopup(canvas, area);
 		canvas.Text(area.x + GAP, area.y + 4, Fit(canvas, drop.title, area.width - 2 * GAP), ACCENT);
 		canvas.Fill({ area.x + GAP, area.y + row_height - 1, area.width - 2 * GAP, 1 }, { 1, 1, 1, 0.2f });
 		drop_places.clear();

@@ -22,12 +22,25 @@ namespace camera
 		bool Has(float px, float py) const;
 	};
 
+	enum class Symbol;
+
 	struct Canvas
 	{
 		virtual ~Canvas() = default;
 		virtual void Fill(const Area& area, const Color& color) = 0;
 		virtual void Text(int x, int y, const std::string& text, const Color& color) = 0;
 		virtual int TextWidth(const std::string& text) = 0;
+		// These are for the look that all menus of the plugin system share, see styled. Without it, they're plain.
+		virtual void Box(const Area& area, const Color& color, int) { Fill(area, color); }
+		virtual void Border(const Area&, const Color&, int) {}
+		virtual void Heading(int x, int y, const std::string& text, const Color& color) { Text(x, y, text, color); }
+		// Around this point.
+		virtual void Dot(int, int, int, const Color&) {}
+		// Returns false if it has no icon for this.
+		virtual bool Icon(Symbol, const Area&, const Color&) { return false; }
+
+		bool styled = false;
+		bool own_pointer = true; // Otherwise the plugin system draws it.
 
 		int width = 640, height = 480, line = 16;
 	};
@@ -362,6 +375,8 @@ namespace camera
 		bool system_typing = false;
 		void KeyUp(int key);
 		void MoveMouse(float x, float y);
+		// The same, to this place.
+		void PointAt(float x, float y);
 		// While the menu is closed, this only draws the detached buttons.
 		// It stays away from the camera's picture if there's room.
 		void Draw(Canvas& canvas, const Area* picture);
@@ -633,6 +648,8 @@ namespace camera
 		int SymbolsHeight() const { return row_height + 8; }
 		void DrawDemos(Canvas& canvas, const Piece& piece, Area inside);
 		void DrawHelp(Canvas& canvas);
+		// The background of something that's on top of the menus.
+		void DrawPopup(Canvas& canvas, const Area& box);
 		void MoveInOrder();
 		// The ones in the menu.
 		void DrawButtons(Canvas& canvas, const Area& area);

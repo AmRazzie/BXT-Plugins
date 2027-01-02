@@ -215,7 +215,9 @@ While the camera covers the whole screen, the plugin follows a line from the pla
 
 The class for the menu doesn't call the game. It gets a list of settings and actions from [`game_menu.cpp`](https://github.com/AmRazzie/BXT-Plugins/blob/main/plugins/camera/menu/game_menu.cpp) and from the page of each part, and gives back what the player chose. So the tests can use the menu like a player, with a pointer and keys.
 
-The pointer of the menu uses the same trick. The game's own function turns something that looks straight ahead, and the plugin divides the angles by the mouse settings to get the movement of the mouse. So it works with every way in which the versions of the game read the mouse, and the player's angles stay the same.
+From plugin API 11, the menu draws with the tools of the plugin system in its units, with the player's colors, and uses the pointer that all menus share (`mouse_show`). The frames and names in the level are still in pixels. Opening the menu takes the pointer once even if it isn't needed yet, which closes the menu of another plugin. Another plugin can't tell this one that it opened a menu while this one doesn't have the pointer.
+
+While the mouse turns a camera, the shared pointer is hidden, and the mouse is read in the same way as for flying: the game's own function turns something that looks straight ahead, and the plugin divides the angles by the mouse settings to get the movement of the mouse. So it works with every way in which the versions of the game read the mouse, and the player's angles stay the same.
 
 `Key_Event` gives the keys to the menu instead of the engine while the menu is open and the console isn't. The key that was pressed right before `bxt_camera_menu` ran also closes it, so the plugin doesn't need to know the binds. Choosing another key for the menu runs the normal `bind` command.
 

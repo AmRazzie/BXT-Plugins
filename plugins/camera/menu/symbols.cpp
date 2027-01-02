@@ -31,6 +31,8 @@ namespace camera
 
 	void DrawSymbol(Canvas& canvas, Symbol symbol, const Area& area, int height, const Color& color)
 	{
+		if (canvas.Icon(symbol, area, color))
+			return;
 		const int triangle = height * 3 / 4;
 		int width = height;
 		if (symbol == Symbol::PREVIOUS || symbol == Symbol::NEXT)
@@ -109,6 +111,8 @@ namespace camera
 			fill(1, height / 2 + part, height);
 			break;
 		}
+		case Symbol::CLOSE:
+			break; // Only with icons.
 		}
 	}
 }

@@ -312,7 +312,7 @@ namespace camera
 				&& cvar(cvars.menu_position, "bxt_camera_menu_position", "")
 				&& cvar(cvars.menu_transparency, "bxt_camera_menu_transparency", "10")
 				&& cvar(cvars.buttons_position, "bxt_camera_buttons_position", "1 0")
-				&& cvar(cvars.buttons_transparency, "bxt_camera_buttons_transparency", "40")
+				&& cvar(cvars.buttons_transparency, "bxt_camera_buttons_transparency", HasSharedMenus() ? "7" : "40")
 				&& cvar(cvars.buttons_layout, "bxt_camera_buttons_layout", "1")
 				&& cvar(cvars.buttons_columns, "bxt_camera_buttons_columns", "1")
 				&& cvar(cvars.buttons_order, "bxt_camera_buttons_order", "")
@@ -499,6 +499,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	// The game also needs its keys while a demo plays, when the keybinds are off.
 	if (api->version >= 9)
 		api->always_get_keys(plugin);
+	if (HasSharedMenus())
+		api->on(plugin, BXT_EVENT_MOUSE_LOST, MenuMouseLost, nullptr);
 	api->on(plugin, BXT_EVENT_HUD, Hud, nullptr);
 	api->on(plugin, BXT_EVENT_WORLD, World, nullptr);
 	api->on(plugin, BXT_EVENT_MAP, MapLoaded, nullptr);

@@ -8,20 +8,25 @@
 
 namespace camera
 {
-	// The same as in the preset menu.
-	inline const Color BACKGROUND{ 0.05f, 0.05f, 0.06f };
-	inline const Color DARK{ 0, 0, 0, 0.5f };
-	inline const Color BUTTON{ 1, 1, 1, 0.08f };
-	inline const Color HOVER{ 1, 0.63f, 0, 0.35f };
-	inline const Color SELECTED{ 1, 0.63f, 0, 0.22f };
+	// These are changed to the player's colors for all menus, if the plugin system has that.
+	inline Color BACKGROUND{ 0.05f, 0.05f, 0.06f };
+	inline Color DARK{ 0, 0, 0, 0.5f };
+	inline Color BUTTON{ 1, 1, 1, 0.08f };
+	inline Color HOVER{ 1, 0.63f, 0, 0.35f };
+	inline Color SELECTED{ 1, 0.63f, 0, 0.22f };
 	// In a list with headers. It has to look different from the headers themselves.
-	inline const Color SELECTED_IN_BOX{ 1, 0.63f, 0, 0.14f };
-	inline const Color ACCENT{ 1, 0.69f, 0.1f };
-	inline const Color WHITE{ 0.95f, 0.95f, 0.95f };
-	inline const Color GRAY{ 0.62f, 0.62f, 0.62f };
-	inline const Color DISABLED{ 0.36f, 0.36f, 0.36f };
-	inline const Color RED{ 0.88f, 0.25f, 0.18f };
+	inline Color SELECTED_IN_BOX{ 1, 0.63f, 0, 0.14f };
+	inline Color ACCENT{ 1, 0.69f, 0.1f };
+	inline Color WHITE{ 0.95f, 0.95f, 0.95f };
+	inline Color GRAY{ 0.62f, 0.62f, 0.62f };
+	inline Color DISABLED{ 0.36f, 0.36f, 0.36f };
+	inline Color RED{ 0.88f, 0.25f, 0.18f };
 
+	inline Color TITLE{ 0.14f, 0.15f, 0.17f };
+	inline Color EDGE{ 0.34f, 0.36f, 0.38f };
+	inline Color DIVIDER{ 0.21f, 0.22f, 0.24f };
+
+	constexpr int PANEL_RADIUS = 7, RADIUS = 4;
 	constexpr int GAP = 8;
 	constexpr int COLUMNS = 4;
 	constexpr int MOST_ROWS = 12;
