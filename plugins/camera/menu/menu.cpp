@@ -3003,6 +3003,26 @@ namespace camera
 		return piece;
 	}
 
+	// Those of the tab and those that every tab has, all together.
+	Menu::Piece Menu::Block(Canvas& canvas, int columns) const
+	{
+		Piece block;
+		const auto of_tab = ShownButtons(), common = CommonButtons();
+		const int button = (ButtonsWidth(canvas) - 2 * GAP) / COLUMNS;
+		const auto resize = [&](int new_columns) {
+			block.columns = new_columns;
+			const int button_rows = ButtonRows(of_tab, new_columns) + ButtonRows(common, new_columns);
+			block.area.width = std::min(std::max(new_columns * button, TabsWidth(canvas) + GAP + row_height) + 2 * GAP, canvas.width - 2 * GAP);
+			block.area.height = 3 * GAP + row_height + button_rows * (row_height + 4) - 4 + GAP - 2;
+		};
+		resize(columns);
+		while (block.columns > COLUMNS && block.columns * button > canvas.width - 4 * GAP)
+			resize(block.columns - 1);
+		while (block.columns < COLUMNS && block.area.height > canvas.height - 2 * GAP)
+			resize(block.columns + 1);
+		return block;
+	}
+
 	void Menu::PlaceDetached(Canvas& canvas)
 	{
 		pieces.clear();
@@ -3034,21 +3054,9 @@ namespace camera
 			pieces.push_back(piece);
 		};
 		if (layout == ButtonLayout::BLOCK && HasTabPiece()) {
-			Piece block;
 			const auto size = sizes.find("block");
-			const auto of_tab = ShownButtons(), common = CommonButtons();
-			const int most = static_cast<int>(MostButtons().size()), button = (ButtonsWidth(canvas) - 2 * GAP) / COLUMNS;
-			const auto resize = [&](int columns) {
-				block.columns = columns;
-				const int button_rows = ButtonRows(of_tab, columns) + ButtonRows(common, columns);
-				block.area.width = std::min(std::max(columns * button, TabsWidth(canvas) + GAP + row_height) + 2 * GAP, canvas.width - 2 * GAP);
-				block.area.height = 3 * GAP + row_height + button_rows * (row_height + 4) - 4 + GAP - 2;
-			};
-			resize(size == sizes.end() ? COLUMNS : Clamp(static_cast<int>(size->second.width), 1, most));
-			while (block.columns > COLUMNS && block.columns * button > canvas.width - 4 * GAP)
-				resize(block.columns - 1);
-			while (block.columns < COLUMNS && block.area.height > canvas.height - 2 * GAP)
-				resize(block.columns + 1);
+			const int most = static_cast<int>(MostButtons().size());
+			const auto block = Block(canvas, size == sizes.end() ? COLUMNS : Clamp(static_cast<int>(size->second.width), 1, most));
 			place(block, buttons_x, buttons_y);
 		} else {
 			if (HasTabPiece() && layout != ButtonLayout::BLOCK)
@@ -3089,8 +3097,9 @@ namespace camera
 		const bool right_first = right >= left;
 		for (auto& piece : waiting) {
 			// Fewer buttons in a row, if that's what it takes.
-			while ((piece.what == Piece::TAB || piece.what == Piece::CONTROLS) && piece.columns > 1 && piece.area.width > std::max(right, left)) {
-				const auto narrower = Group(canvas, piece.what == Piece::CONTROLS, piece.columns - 1);
+			while ((piece.what == Piece::BLOCK || piece.what == Piece::TAB || piece.what == Piece::CONTROLS) && piece.columns > 1
+				&& piece.area.width > std::max(right, left)) {
+				const auto narrower = piece.what == Piece::BLOCK ? Block(canvas, piece.columns - 1) : Group(canvas, piece.what == Piece::CONTROLS, piece.columns - 1);
 				if (narrower.columns >= piece.columns)
 					break;
 				piece = narrower;

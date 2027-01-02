@@ -585,6 +585,7 @@ namespace camera
 		bool Pinned(Piece::What what) const;
 		// For pinning one that's beside the menu.
 		void KeepPlace(Piece::What what, float& x, float& y) const;
+		Piece Block(Canvas& canvas, int columns) const;
 		void PlaceBeside(Canvas& canvas, std::vector<Piece>& waiting);
 		void DropForPinned();
 		Area pinned_button = {}, actions_button = {};
