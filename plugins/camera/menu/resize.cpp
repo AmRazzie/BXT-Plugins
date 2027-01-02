@@ -148,8 +148,8 @@ namespace camera
 		const Piece* pointed = nullptr;
 		const bool held = resized.held ? (piece ? Resizes(*piece) : resized.menu)
 			: drop.choices.empty() && PointedCorner(pointed) && pointed == piece;
-		const float right = static_cast<float>(area.x + area.width), lower = static_cast<float>(area.y + area.height);
-		static constexpr struct { float x, y; } DOTS[] = { { 7, 7 }, { 11, 7 }, { 7, 11 }, { 15, 7 }, { 11, 11 }, { 7, 15 } };
+		const int right = area.x + area.width, lower = area.y + area.height;
+		static constexpr struct { int x, y; } DOTS[] = { { 7, 7 }, { 11, 7 }, { 7, 11 }, { 15, 7 }, { 11, 11 }, { 7, 15 } };
 		for (const auto& dot : DOTS)
 			canvas.Fill({ right - dot.x, lower - dot.y, 2, 2 }, held ? ACCENT : GRAY);
 	}
