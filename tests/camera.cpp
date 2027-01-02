@@ -653,6 +653,7 @@ static struct
 	bool bar = false, refused = false;
 	int bar_opens = 0, bar_closes = 0;
 	float top = 0;
+	bool down = false, kept = false; // The key for BXT_EVENT_KEY.
 } shared;
 
 static void Record(const char* what, float x, float y, float width, float height, const float* color, float extra)
@@ -716,6 +717,8 @@ static void AddSharedMenus(bxt_api& api)
 		return 1;
 	};
 	api.mouse_hide = [](bxt_plugin*) { shared.shows = false; };
+	api.key_down = [](bxt_plugin*) { return shared.down ? 1 : 0; };
+	api.keep_key = [](bxt_plugin*) { shared.kept = true; };
 	api.menu_mouse = [](bxt_plugin*, float* x, float* y) {
 		*x = shared.x;
 		*y = shared.y;
@@ -5649,11 +5652,43 @@ namespace camera
 {
 	extern const bxt_api* api;
 	void BXT_CALL MenuMouseLost(bxt_plugin*, const char*, void*);
+	void BXT_CALL MenuKey(bxt_plugin*, const char*, void*);
+}
+
+// A key like the plugin system gives it while a plugin has the shared pointer: the plugin gets BXT_EVENT_KEY first, and
+// the mouse buttons, the wheel and Esc never come to the hooks of Key_Event().
+static void SharedKey(int key, int down)
+{
+	static std::map<int, bool> kept, told;
+	const bool mouse = (key >= K_MOUSE1 && key < K_MOUSE1 + 5) || key == K_MWHEELUP || key == K_MWHEELDOWN;
+	const auto event = [&] {
+		shared.down = down != 0;
+		shared.kept = false;
+		const auto name = key == K_ESCAPE ? "escape" : key == K_MWHEELUP ? "mwheelup" : key == K_MWHEELDOWN ? "mwheeldown"
+			: mouse ? "mouse" + std::to_string(key - K_MOUSE1 + 1) : std::string(1, static_cast<char>(key));
+		camera::MenuKey(nullptr, name.c_str(), nullptr);
+	};
+	if (!down) {
+		if (std::exchange(told[key], false))
+			event();
+		if (std::exchange(kept[key], false))
+			return;
+	} else if (shared.shows) {
+		told[key] = true;
+		event();
+		if (key == K_ESCAPE && !shared.kept) {
+			shared.shows = false;
+			camera::MenuMouseLost(nullptr, "", nullptr);
+		}
+		if ((kept[key] = shared.kept || mouse || key == K_ESCAPE))
+			return;
+	}
+	Detour<void __cdecl(int, int)>("engine:Key_Event")(key, down);
 }
 
 static void TestSharedLook()
 {
-	const auto key = [](int key, int down) { Detour<void __cdecl(int, int)>("engine:Key_Event")(key, down); };
+	const auto key = SharedKey;
 	const auto shows = [](const char* text) { return shared.text.find(text) != std::string::npos; };
 	const auto click = [&](const std::string& text) {
 		const auto place = shared.places.at(text);
@@ -5701,6 +5736,55 @@ static void TestSharedLook()
 	Command("bxt_camera_menu");
 	DrawFrame();
 	CHECK(!shows("Studio\n") && !shared.shows);
+
+	// The player walks on while it's open. Clicks, the wheel and Esc are for the menu.
+	Command("bxt_camera_menu");
+	DrawFrame();
+	for (const int walk : { 'w', 'd' }) {
+		game_key = 0;
+		const auto before_walking = shared.calls;
+		key(walk, 1);
+		CHECK(game_key == walk);
+		key(walk, 0);
+		DrawFrame();
+		CHECK(shows("Studio\n") && shared.calls == before_walking);
+	}
+	game_key = 0;
+	click("Demos");
+	CHECK(game_key == 0 && !shows("New camera\n"));
+	click("Cameras");
+	CHECK(game_key == 0 && shows("New camera\n"));
+	key(K_ESCAPE, 1);
+	key(K_ESCAPE, 0);
+	DrawFrame();
+	CHECK(!shows("Studio\n") && !shared.shows);
+
+	// The camera turns until the mouse button for that is let go, and meanwhile the pointer isn't there.
+	Command("bxt_camera_menu");
+	DrawFrame();
+	key(K_MOUSE1 + 2, 1);
+	DrawFrame();
+	CHECK(!shared.shows);
+	key(K_MOUSE1 + 2, 0);
+	DrawFrame();
+	CHECK(shared.shows && shows("Studio\n"));
+	// Pinned buttons can be clicked while the player holds the key for the pointer.
+	fake.cvars["bxt_camera_buttons_position"] = "0.3 0.3";
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(!shared.shows && !shows("Studio\n"));
+	Detour<void __cdecl(int, int)>("engine:Key_Event")(K_ALT, 1);
+	DrawFrame();
+	CHECK(shared.shows);
+	click("Hide picture");
+	CHECK(shows("Show picture\n"));
+	click("Show picture");
+	CHECK(shows("Hide picture\n"));
+	Detour<void __cdecl(int, int)>("engine:Key_Event")(K_ALT, 0);
+	DrawFrame();
+	CHECK(!shared.shows);
+	fake.cvars["bxt_camera_buttons_position"] = "";
+	DrawFrame();
 
 	// With the bar for switching menus, the plugin system is told while the whole menu is open, and it stays below the bar.
 	version = 12;

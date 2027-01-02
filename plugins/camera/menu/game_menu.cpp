@@ -1239,7 +1239,12 @@ namespace camera
 		bool ForMenu(int key)
 		{
 			// Names and new keys can have any key.
-			return MenuOpen() && (menu.Typing() || !menu.OpenNeedsPointerKey() || (pointer_key && IsFixed(key)));
+			if (!MenuOpen())
+				return false;
+			// With the shared pointer, the player still walks while the menu is open, like in the menus of other plugins.
+			if (menu.Typing() || menu.mouse_when_open)
+				return menu.Typing() || IsFixed(key);
+			return !menu.HasPointerKey() || (pointer_key && IsFixed(key));
 		}
 
 		bool Closes(int key)
@@ -1402,7 +1407,9 @@ namespace camera
 				return true;
 			}
 			const bool open = MenuOpen(), detached = menu.Detached() && !PluginHidden(), all = Enabled(cvars.game_keys);
-			const bool shares = open ? menu.OpenNeedsPointerKey() : menu.HasPointerKey();
+			// The open menu has the shared pointer all the time, as if the player held the key for it.
+			const bool has_pointer = pointer_key || (open && menu.mouse_when_open);
+			const bool shares = menu.HasPointerKey() || (open && menu.mouse_when_open);
 			if ((open || detached || all || (view->HasGrid() && !PluginHidden())) && PressPointer(key))
 				return true;
 			const usage::Doing by(MenuOpen() ? "the menu with " + KeyName(key) : "a pinned menu or a key of the menu with " + KeyName(key));
@@ -1435,8 +1442,8 @@ namespace camera
 				}
 			const std::string bound = binding ? binding : "";
 			// The keys work without the pointer in a demo, but not the ones that are for what it points at.
-			const bool needs_pointer = shares && !pointer_key && (!game->PlayingDemo() || IsFixed(key));
-			if ((!open && !all && !detached) || needs_pointer || (shares && pointer_key ? IsForWalking(bound) : IsForPlayer(bound))
+			const bool needs_pointer = shares && !has_pointer && (!game->PlayingDemo() || IsFixed(key));
+			if ((!open && !all && !detached) || needs_pointer || (shares && has_pointer ? IsForWalking(bound) : IsForPlayer(bound))
 				|| std::find(std::begin(OPEN_COMMANDS), std::end(OPEN_COMMANDS), bound) != std::end(OPEN_COMMANDS))
 				return false;
 			if (open) {
@@ -1455,6 +1462,27 @@ namespace camera
 			RunInGame(action);
 			return true;
 		}
+	}
+
+	// The plugin system keeps the mouse buttons, the wheel and Esc from the game while this plugin has the shared pointer, and
+	// then Key_Event() doesn't see them either. All other keys still come there.
+	void BXT_CALL MenuKey(bxt_plugin*, const char* name, void*)
+	{
+		const std::string text(name);
+		const int key = text == "escape" ? K_ESCAPE : text == "mwheelup" ? K_MWHEELUP : text == "mwheeldown" ? K_MWHEELDOWN
+			: text.size() == 6 && !text.compare(0, 5, "mouse") && text[5] >= '1' && text[5] <= '5' ? K_MOUSE1 + text[5] - '1' : 0;
+		if (!key)
+			return;
+		const bool down = api->key_down(plugin) != 0;
+		if (down && KeysOff())
+			return;
+		// A click is where the pointer is now, and not where it was in the last frame.
+		float x = 0, y = 0;
+		if (shared_pointer && api->menu_mouse(plugin, &x, &y))
+			menu.PointAt(x, y);
+		// For pinned things and for picking, the menu isn't open.
+		if (menu_keys::Take(key, down) || (down && key != K_ESCAPE && menu_keys::PressInGame(key, "")))
+			api->keep_key(plugin);
 	}
 
 	namespace
