@@ -5771,6 +5771,19 @@ static void TestSharedLook()
 	tab("Demos");
 	CHECK(!shows("There are no demos yet.\n"));
 	tab("Cameras");
+	// A setting with more than two values has a list of them, and Actions has everything for the camera.
+	CHECK(shows("+ New camera\n") && shows("Actions\n"));
+	click("Nothing");
+	CHECK(shows("You\n"));
+	click("You");
+	CHECK(shows("You\n") && !shows("Nothing\n"));
+	click("You");
+	click("Nothing");
+	click("Actions");
+	CHECK(shows("Rename\n") && shows("Make default\n"));
+	key(K_ESCAPE, 1);
+	key(K_ESCAPE, 0);
+	DrawFrame();
 	click("Pinned menus");
 	CHECK(shows("Pinned stay on screen\n") && shows("Demo menu\n"));
 	click("Controls");

@@ -70,6 +70,7 @@ namespace camera
 		std::string path = {}; // Of this demo, with its folders. Empty for everything else.
 		Show show = Show::SIMPLE;
 		bool own = false; // A camera preset of the player, which can be removed.
+		std::vector<std::string> choices = {}; // What the values are called, if they have names.
 	};
 
 	// How far the demo is that plays now, in seconds.
@@ -586,7 +587,13 @@ namespace camera
 		void KeepPlace(Piece::What what, float& x, float& y) const;
 		void PlaceBeside(Canvas& canvas, std::vector<Piece>& waiting);
 		void DropForPinned();
-		Area pinned_button = {};
+		Area pinned_button = {}, actions_button = {};
+		void DrawHeader(Canvas& canvas, Area area, int side);
+		void DrawNewCamera(Canvas& canvas, const Area& area);
+		void DropForActions();
+		// A list of all of a setting's values, if it has more than two. Returns false otherwise.
+		bool ListsChoices(const Setting& shown) const;
+		void DropForSetting(int index);
 		// What the list at the side has: the cameras, or the tree of the tab for options.
 		std::vector<std::string> Names() const;
 		int SelectedName() const;

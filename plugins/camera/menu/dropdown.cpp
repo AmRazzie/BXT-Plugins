@@ -88,6 +88,48 @@ namespace camera
 		OpenDrop(start == std::string::npos ? "" : demo->name.substr(start), Choices(some, pinned));
 	}
 
+	bool Menu::ListsChoices(const Setting& shown) const
+	{
+		return Beside() && page != MenuPage::KEYS && page != MenuPage::KINDS && !shown.slider && !shown.info && shown.choices.size() > 2;
+	}
+
+	void Menu::DropForSetting(int index)
+	{
+		const auto& shown = settings[index];
+		std::vector<Choice> choices;
+		for (size_t i = 0; i < shown.choices.size(); ++i) {
+			Choice choice;
+			choice.text = shown.choices[i];
+			choice.chosen = static_cast<int>(i) == static_cast<int>(shown.value);
+			choice.run = [this, place = places[index], i] {
+				const auto text = SetPlace(place, static_cast<float>(i));
+				Refresh();
+				return text;
+			};
+			choices.push_back(std::move(choice));
+		}
+		OpenDrop(shown.name, std::move(choices));
+	}
+
+	// For the button above the settings.
+	void Menu::DropForActions()
+	{
+		if (tab == MenuTab::DEMOS) {
+			DropForDemo(false);
+		} else if (tab == MenuTab::SAVES) {
+			std::vector<MenuAction> some = { MenuAction::SAVE_NEW, MenuAction::SAVES_FOLDER };
+			const auto names = Names();
+			const int row = SelectedName();
+			if (row >= 0 && row < static_cast<int>(names.size()) && names[row].find_first_of("+-") != names[row].find_first_not_of(' '))
+				some = { MenuAction::SAVE_NEW, MenuAction::LOAD_SAVE, MenuAction::SAVE_OVER, MenuAction::RENAME_SAVE, MenuAction::DELETE_SAVE, MenuAction::SAVES_FOLDER };
+			OpenDrop(actions.NameOfSave().empty() ? "Saves" : actions.NameOfSave(), Choices(some, false));
+		} else if (camera < static_cast<int>(cameras.size())) {
+			DropForCamera();
+		}
+		drop.x = static_cast<float>(actions_button.x);
+		drop.y = static_cast<float>(actions_button.y + actions_button.height);
+	}
+
 	void Menu::DropForNewSave()
 	{
 		const auto names = actions.SaveChoices();

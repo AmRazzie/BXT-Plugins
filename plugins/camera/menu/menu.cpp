@@ -1696,6 +1696,10 @@ namespace camera
 			DropForPinned();
 			return;
 		}
+		if (actions_button.Has(mouse_x, mouse_y)) {
+			DropForActions();
+			return;
+		}
 		if (title.Has(mouse_x, mouse_y)) {
 			on_field = search_area.Has(mouse_x, mouse_y);
 			field_x = mouse_x;
@@ -1758,7 +1762,9 @@ namespace camera
 			setting = row.setting;
 			// A little next to the slider is also right.
 			const Area slider{ row.slider.x - GAP, row.area.y, row.slider.width + 2 * GAP, row.area.height };
-			if (!settings[setting].slider || !slider.Has(mouse_x, mouse_y)) {
+			if (ListsChoices(settings[setting]) && places[setting] >= 0) {
+				DropForSetting(setting);
+			} else if (!settings[setting].slider || !slider.Has(mouse_x, mouse_y)) {
 				Step(setting, 1);
 			} else {
 				dragged = setting;
@@ -2614,10 +2620,19 @@ namespace camera
 					canvas.Box(box, on ? (DoesNothing(shown) ? GRAY : ACCENT) : DISABLED, 8);
 					canvas.Dot(on ? box.x + box.width - 8 : box.x + 8, box.y + 8, 10, on ? BACKGROUND : WHITE);
 				} else {
+					// Picking with the mouse is what most players want, so it stands out.
+					const bool main = Beside() && shown.name == "Pick an entity" && !DoesNothing(shown);
 					if (!shown.info)
-						canvas.Box(whole, hover ? HOVER : BUTTON, RADIUS);
-					const auto text = Fit(canvas, shown.text, whole.width - GAP);
-					canvas.Text(whole.x + (whole.width - canvas.TextWidth(text)) / 2, area.y + 4, text, shown.info || DoesNothing(shown) ? GRAY : WHITE);
+						canvas.Box(whole, main ? ACCENT : hover ? HOVER : BUTTON, RADIUS);
+					if (main && hover)
+						canvas.Box(whole, HOVER, RADIUS);
+					const bool lists = ListsChoices(shown);
+					const auto text = Fit(canvas, shown.text, whole.width - GAP - (lists ? 2 * GAP : 0));
+					canvas.Text(whole.x + (whole.width - canvas.TextWidth(text)) / 2, area.y + 4, text,
+						main ? BACKGROUND : shown.info || DoesNothing(shown) ? GRAY : WHITE);
+					if (lists)
+						for (int row = 0; row < 4; ++row)
+							canvas.Fill({ whole.x + whole.width - GAP - 7 + row, whole.y + whole.height / 2 - 2 + row, 7 - 2 * row, 1 }, GRAY);
 				}
 			}
 			if (GuideMarksSetting(shown.name))
@@ -2830,6 +2845,61 @@ namespace camera
 			drawn.back().own = own_menu;
 		}
 		return ButtonRows(some, columns) * (row_height + 4);
+	}
+
+	// What's above the list and the settings: which list it is, and what is selected in it, with everything for that.
+	void Menu::DrawHeader(Canvas& canvas, Area area, int side)
+	{
+		const int text_y = area.y + (area.height - canvas.line) / 2;
+		if (side) {
+			canvas.Text(area.x + GAP, text_y, tab == MenuTab::SAVES ? "Saves" : "Cameras", ACCENT);
+			area.x += side + GAP;
+			area.width -= side + GAP;
+		}
+		std::string name;
+		if (tab == MenuTab::DEMOS) {
+			if (const auto demo = SelectedDemo()) {
+				const auto start = demo->name.find_first_not_of(' ');
+				name = start == std::string::npos ? "" : demo->name.substr(start);
+			}
+		} else if (tab == MenuTab::SAVES) {
+			name = actions.NameOfSave();
+		} else if (page == MenuPage::KINDS) {
+			name = "New camera";
+		} else if (camera < static_cast<int>(cameras.size())) {
+			name = cameras[camera];
+		}
+		// There's nothing to do with a camera while there's none, or while the player chooses a new one.
+		const bool offers = tab == MenuTab::SAVES || (tab == MenuTab::DEMOS ? !name.empty() : page == MenuPage::MAIN && !cameras.empty());
+		int room = area.width - GAP;
+		if (offers) {
+			const int width = canvas.TextWidth("Actions") + 2 * GAP;
+			actions_button = { area.x + area.width - width, area.y + 1, width, area.height - 2 };
+			canvas.Box(actions_button, Active() && actions_button.Has(mouse_x, mouse_y) ? HOVER : BUTTON, RADIUS);
+			canvas.Text(actions_button.x + GAP, text_y, "Actions", WHITE);
+			room -= width + GAP;
+		}
+		canvas.Heading(area.x + GAP, text_y, Fit(canvas, name, room), WHITE);
+		canvas.Fill({ area.x, area.y + area.height + 1, area.width, 1 }, DIVIDER);
+	}
+
+	// The button that stands out under the cameras, and the one that starts the guide.
+	void Menu::DrawNewCamera(Canvas& canvas, const Area& area)
+	{
+		const Area help{ area.x + area.width - area.height, area.y, area.height, area.height };
+		const Area add{ area.x, area.y, area.width - area.height - 4, area.height };
+		const bool enabled = Enabled(MenuAction::ADD) && !Typing();
+		const bool hover = Hover(MenuAction::ADD, add);
+		const int text_y = area.y + (area.height - canvas.line) / 2;
+		canvas.Box(add, enabled ? ACCENT : BUTTON, RADIUS);
+		if (hover)
+			canvas.Box(add, HOVER, RADIUS);
+		const auto text = Fit(canvas, "+ New camera", add.width - GAP);
+		canvas.Text(add.x + (add.width - canvas.TextWidth(text)) / 2, text_y, text, enabled ? BACKGROUND : DISABLED);
+		small_buttons.push_back({ MenuAction::ADD, add });
+		canvas.Box(help, Hover(MenuAction::GUIDE, help) ? HOVER : BUTTON, RADIUS);
+		canvas.Text(help.x + (help.width - canvas.TextWidth("?")) / 2, text_y, "?", WHITE);
+		small_buttons.push_back({ MenuAction::GUIDE, help });
 	}
 
 	void Menu::DrawButtons(Canvas& canvas, const Area& area)
@@ -3343,7 +3413,7 @@ namespace camera
 		player_keys.clear();
 		small_buttons.clear();
 		hovered = MenuAction::NONE;
-		pinned_button = {};
+		pinned_button = actions_button = {};
 		if (!open) {
 			if (!Detached()) {
 				pieces.clear();
@@ -3494,8 +3564,16 @@ namespace camera
 
 		Area list{ left, panel.y + header, inside, list_end - panel.y - header };
 		const bool shows_results = searching && !search.empty();
+		actions_button = {};
+		const bool cameras_tab = tab == MenuTab::CAMERAS || tab == MenuTab::PATH;
+		if (Beside() && !shows_results && tab != MenuTab::OPTIONS) {
+			const int side = tab == MenuTab::DEMOS ? 0 : inside * 32 / 100;
+			DrawHeader(canvas, { left, list.y, inside, row_height }, side);
+			list.y += row_height + 4;
+			list.height -= row_height + 4;
+		}
 		if (tab != MenuTab::DEMOS && !shows_results) {
-			const int list_width = inside * 3 / 10;
+			const int list_width = Beside() ? inside * 32 / 100 : inside * 3 / 10;
 			const int all_rows = list.height / row_height;
 			// The last rows are for these buttons.
 			std::vector<MenuAction> below;
@@ -3503,13 +3581,20 @@ namespace camera
 				below.push_back(MenuAction::SIMPLE);
 			if (tab == MenuTab::OPTIONS)
 				below.push_back(MenuAction::GUIDE);
+			if (Beside() && cameras_tab)
+				below.insert(below.begin(), MenuAction::ADD);
 			if (all_rows <= static_cast<int>(below.size()) + 1)
 				below.clear();
 			name_list.rows = all_rows - static_cast<int>(below.size());
 			name_list.area = { left, list.y, list_width, name_list.rows * row_height };
 			DrawNames(canvas);
-			for (size_t i = 0; i < below.size(); ++i)
-				DrawButton(canvas, below[i], { left, list.y + (name_list.rows + static_cast<int>(i)) * row_height + 2, list_width, row_height - 2 }, small_buttons);
+			for (size_t i = 0; i < below.size(); ++i) {
+				const Area place{ left, list.y + (name_list.rows + static_cast<int>(i)) * row_height + 2, list_width, row_height - 2 };
+				if (below[i] == MenuAction::ADD)
+					DrawNewCamera(canvas, place);
+				else
+					DrawButton(canvas, below[i], place, small_buttons);
+			}
 			list.x += list_width + GAP;
 			list.width -= list_width + GAP;
 		} else {

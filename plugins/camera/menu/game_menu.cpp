@@ -202,6 +202,7 @@ namespace camera
 					Setting setting;
 					setting.name = row.name;
 					setting.slider = row.values.empty();
+					setting.choices = row.values;
 					setting.columns = row.columns;
 					setting.folder = row.folder;
 					setting.help = row.help;
