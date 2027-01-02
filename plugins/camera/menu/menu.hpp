@@ -22,12 +22,26 @@ namespace camera
 		bool Has(float px, float py) const;
 	};
 
+	enum class Symbol;
+
 	struct Canvas
 	{
 		virtual ~Canvas() = default;
 		virtual void Fill(const Area& area, const Color& color) = 0;
 		virtual void Text(int x, int y, const std::string& text, const Color& color) = 0;
 		virtual int TextWidth(const std::string& text) = 0;
+		// These are for the look that all menus of the plugin system share, see styled. Without it, they're plain.
+		virtual void Box(const Area& area, const Color& color, int) { Fill(area, color); }
+		virtual void Border(const Area&, const Color&, int) {}
+		virtual void Heading(int x, int y, const std::string& text, const Color& color) { Text(x, y, text, color); }
+		// Around this point.
+		virtual void Dot(int, int, int, const Color&) {}
+		// Returns false if it has no icon for this.
+		virtual bool Icon(Symbol, const Area&, const Color&) { return false; }
+
+		bool styled = false;
+		bool own_pointer = true; // Otherwise the plugin system draws it.
+		int top = 0; // The menu stays below this, as the bar for switching menus is there.
 
 		int width = 640, height = 480, line = 16;
 	};
@@ -56,6 +70,7 @@ namespace camera
 		std::string path = {}; // Of this demo, with its folders. Empty for everything else.
 		Show show = Show::SIMPLE;
 		bool own = false; // A camera preset of the player, which can be removed.
+		std::vector<std::string> choices = {}; // What the values are called, if they have names.
 	};
 
 	// How far the demo is that plays now, in seconds.
@@ -342,6 +357,9 @@ namespace camera
 		std::string PointedButton();
 		// If the player chose one, the menu only gets the mouse and the keys while it's held. The game has them before that.
 		bool HasPointerKey();
+		// With the shared pointer, the whole menu has the mouse while it's open, and the key is only for pinned things.
+		bool mouse_when_open = false;
+		bool OpenNeedsPointerKey() { return !mouse_when_open && HasPointerKey(); }
 		// The player holds it, or lets go of it.
 		void Point(bool on);
 		// The same in the middle of the screen, for something that isn't on a menu.
@@ -354,7 +372,7 @@ namespace camera
 		bool Typing() const { return typing || searching || changed_key >= 0; }
 		bool ChoosingKey() const { return changed_key >= 0; }
 		// Also if the player holds something with the mouse.
-		bool Busy() const { return Typing() || ordering || dragged >= 0 || moving || moving_buttons || scrolled || resized.edges || !drop.choices.empty(); }
+		bool Busy() const { return Typing() || ordering || dragged >= 0 || moving || moving_buttons || scrolled || resized.held || !drop.choices.empty(); }
 
 		void KeyDown(int key, bool shift);
 		// A typed character as UTF-8, with the player's keyboard layout. While there are these, keys don't type.
@@ -362,6 +380,8 @@ namespace camera
 		bool system_typing = false;
 		void KeyUp(int key);
 		void MoveMouse(float x, float y);
+		// The same, to this place.
+		void PointAt(float x, float y);
 		// While the menu is closed, this only draws the detached buttons.
 		// It stays away from the camera's picture if there's room.
 		void Draw(Canvas& canvas, const Area* picture);
@@ -451,15 +471,15 @@ namespace camera
 
 		// In resize.cpp.
 		// Starts if the pointer is on an edge.
-		bool HoldEdge();
+		bool HoldCorner();
 		// The edges under the pointer, or 0. The piece is nullptr for the menu itself.
-		int PointedEdges(const Piece*& piece) const;
+		bool PointedCorner(const Piece*& piece) const;
 		void Resize(Canvas& canvas);
-		bool Resizes(const Piece& piece) const { return resized.edges && !resized.menu && resized.what == piece.what && resized.own == piece.own; }
+		bool Resizes(const Piece& piece) const { return resized.held && !resized.menu && resized.what == piece.what && resized.own == piece.own; }
 		// The edges that the player doesn't hold stay where they are.
 		void PutResized(Area& area, float& x, float& y) const;
 		void StopResizing();
-		void DrawEdges(Canvas& canvas);
+		void DrawCorner(Canvas& canvas, const Piece* piece);
 
 		// In own.cpp.
 		void SaveOwn();
@@ -542,7 +562,7 @@ namespace camera
 		int Key(MenuTab tab, MenuAction action) const;
 		int PointerKey() const { return Key(MenuTab::CAMERAS, MenuAction::POINTER); }
 		// Whether the mouse and the keys are for the menu or the detached buttons now.
-		bool Active() const { return pointing || (open && !PointerKey()); }
+		bool Active() const { return pointing || (open && (mouse_when_open || !PointerKey())); }
 		bool KeysWork() const { return Active() || !actions.KeysNeedPointer(); }
 		MenuAction FindAction(int key) const;
 		void ChangeKey(int key);
@@ -555,6 +575,26 @@ namespace camera
 		void ShowPage(MenuPage page);
 		// The one with the demos doesn't have values, and clicks start or open something.
 		bool ShowsDemos() const { return open && tab == MenuTab::DEMOS; }
+		// With the shared look, the button menus are beside the open menu, pinned or not.
+		bool Beside() const { return open && mouse_when_open; }
+		bool HasTabPiece() const { return tab_detached || Beside(); }
+		bool HasControlsPiece() const { return controls_detached || Beside(); }
+		// The tab with the demos has them already.
+		bool HasDemoPiece() const { return Beside() ? !ShowsDemos() : demos_detached; }
+		// Pinned ones also stay while the menu is closed.
+		bool Pinned(Piece::What what) const;
+		// For pinning one that's beside the menu.
+		void KeepPlace(Piece::What what, float& x, float& y) const;
+		Piece Block(Canvas& canvas, int columns) const;
+		void PlaceBeside(Canvas& canvas, std::vector<Piece>& waiting);
+		void DropForPinned();
+		Area pinned_button = {}, actions_button = {};
+		void DrawHeader(Canvas& canvas, Area area, int side);
+		void DrawNewCamera(Canvas& canvas, const Area& area);
+		void DropForActions();
+		// A list of all of a setting's values, if it has more than two. Returns false otherwise.
+		bool ListsChoices(const Setting& shown) const;
+		void DropForSetting(int index);
 		// What the list at the side has: the cameras, or the tree of the tab for options.
 		std::vector<std::string> Names() const;
 		int SelectedName() const;
@@ -633,6 +673,8 @@ namespace camera
 		int SymbolsHeight() const { return row_height + 8; }
 		void DrawDemos(Canvas& canvas, const Piece& piece, Area inside);
 		void DrawHelp(Canvas& canvas);
+		// The background of something that's on top of the menus.
+		void DrawPopup(Canvas& canvas, const Area& box);
 		void MoveInOrder();
 		// The ones in the menu.
 		void DrawButtons(Canvas& canvas, const Area& area);
@@ -676,7 +718,7 @@ namespace camera
 		Area drop_area;
 		struct
 		{
-			int edges = 0; // The held ones.
+			bool held = false;
 			bool menu = false;
 			Piece::What what = Piece::BLOCK;
 			int own = -1;

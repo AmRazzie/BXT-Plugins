@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Functions are only ever added to the end of bxt_api, and the version increases when that happens. */
-#define BXT_PLUGIN_API_VERSION 9
+#define BXT_PLUGIN_API_VERSION 12
 
 typedef struct bxt_plugin bxt_plugin;
 typedef struct bxt_cvar bxt_cvar;
@@ -61,6 +61,9 @@ typedef enum bxt_event
 	BXT_EVENT_DEMO_DATA,   /* The playing demo has data from this plugin. See demo_read(). */
 	/* The event below was added in version 8. See draw_labels(). */
 	BXT_EVENT_LABELS,      /* Drawing texts that belong to places in the level, right after BXT_EVENT_HUD. */
+	/* The events below were added in version 10. See mouse_show(). */
+	BXT_EVENT_KEY,         /* A key or mouse button while this plugin shows the pointer. The text is its name. */
+	BXT_EVENT_MOUSE_LOST,  /* The pointer was taken away from this plugin, so close the menu. */
 	BXT_EVENT_COUNT
 } bxt_event;
 
@@ -103,6 +106,60 @@ typedef struct bxt_plugin_times
 	double other_events;
 	double commands;
 } bxt_plugin_times;
+
+/* The fonts of menus. All of them change with the size of text that the player has chosen. */
+typedef enum bxt_font
+{
+	BXT_FONT_SMALL,
+	BXT_FONT_SMALL_BOLD,
+	BXT_FONT_NORMAL,
+	BXT_FONT_BOLD,
+	BXT_FONT_TITLE,
+	BXT_FONT_LARGE,
+	BXT_FONT_COUNT
+} bxt_font;
+
+typedef enum bxt_align
+{
+	BXT_ALIGN_LEFT,
+	BXT_ALIGN_MIDDLE,
+	BXT_ALIGN_RIGHT
+} bxt_align;
+
+typedef enum bxt_icon
+{
+	BXT_ICON_CLOSE,
+	BXT_ICON_DOWN,
+	BXT_ICON_PIN,
+	BXT_ICON_LOCK,
+	BXT_ICON_UNLOCK,
+	BXT_ICON_PLAY,
+	BXT_ICON_PAUSE,
+	BXT_ICON_BACK,
+	BXT_ICON_FORWARD,
+	BXT_ICON_PREVIOUS,
+	BXT_ICON_NEXT,
+	BXT_ICON_FOLDER,
+	BXT_ICON_RECORD,
+	BXT_ICON_PLUS,
+	BXT_ICON_MINUS,
+	BXT_ICON_CHECK,
+	BXT_ICON_COUNT
+} bxt_icon;
+
+/* How menus look. The player can change it at any time. New versions can add more to the end. */
+typedef struct bxt_menu_look
+{
+	float width, height; /* Of the screen, in the same units as everything in a menu. */
+	float scale; /* Pixels of the screen for each unit. */
+	float text_size; /* Of BXT_FONT_NORMAL. */
+	float row_height;
+	float cursor_speed;
+	/* Colors are red, green, blue and opacity, from 0 to 1. The background is as transparent as the player wants it. */
+	float accent[4], background[4], title[4], control[4], text[4], gray_text[4], border[4], divider[4], error[4];
+	/* Since version 12. The bar for switching menus is this high, at the top of the screen. Keep menus below it. */
+	float top;
+} bxt_menu_look;
 
 typedef void (BXT_CALL *bxt_event_fn)(bxt_plugin* plugin, const char* text, void* user);
 typedef void (BXT_CALL *bxt_command_fn)(bxt_plugin* plugin, int argc, const char* const* argv, void* user);
@@ -309,6 +366,83 @@ typedef struct bxt_api
 	 * always called, and the plugin has to check keys_off() there and give all keys to the game.
 	 */
 	void (BXT_CALL *always_get_keys)(bxt_plugin* plugin);
+
+	/* The functions below were added in version 10. */
+
+	/* For BXT_EVENT_HUD. Color is four floats from 0 to 1. */
+	void (BXT_CALL *fill_box)(bxt_plugin* plugin, int x, int y, int width, int height, const float* color);
+	/*
+	 * Shows a mouse pointer for a menu. Until it's hidden, the mouse doesn't turn the player, and the plugin gets
+	 * BXT_EVENT_KEY. Speed is from 0.05 to 20, with 1 as normal. Since version 11 it can also be 0, for the speed that the
+	 * player has chosen for all menus. Returns 0 if the pointer can't be shown, for example
+	 * because no level is loaded, the plugin is hidden, or keys_off().
+	 *
+	 * Only one plugin has the pointer. BXT_EVENT_MOUSE_LOST comes at the next frame if another plugin takes it, if the
+	 * player presses Esc and the plugin doesn't keep that key, if the player hides the plugin or turns the keybinds off, or
+	 * if the level ends. While the console is open, the game has the mouse and the keys.
+	 */
+	int (BXT_CALL *mouse_show)(bxt_plugin* plugin, float speed);
+	void (BXT_CALL *mouse_hide)(bxt_plugin* plugin);
+	/* In the same coordinates as draw_text(). Returns 0 if this plugin doesn't show the pointer. */
+	int (BXT_CALL *mouse_position)(bxt_plugin* plugin, int* x, int* y);
+	/*
+	 * For BXT_EVENT_KEY. The names are the ones for the command bind, in lowercase: "a", "mouse1", "mwheelup", "escape".
+	 * key_down() returns 1 if the key is pressed, also when the system repeats it, and 0 if it's released.
+	 *
+	 * keep_key() keeps a pressed key from the game. The game never gets the mouse buttons, the wheel and Esc, and the plugin
+	 * never gets the key for the console.
+	 */
+	int (BXT_CALL *key_down)(bxt_plugin* plugin);
+	void (BXT_CALL *keep_key)(bxt_plugin* plugin);
+
+	/* The functions below were added in version 11. They are for menus that look like the Plugins menu. */
+
+	/* Can be used at any time. Size is sizeof(bxt_menu_look). */
+	void (BXT_CALL *menu_look)(bxt_plugin* plugin, bxt_menu_look* out, size_t size);
+	/*
+	 * Starts drawing a menu, and menu_end() shows it. The functions below only draw between these two. They work where
+	 * the HUD is drawn: in BXT_EVENT_HUD and BXT_EVENT_LABELS, or in a detour of a function that draws it. Other drawing of
+	 * this plugin can come in between and is above what was drawn before.
+	 *
+	 * Returns 0 if the plugin is hidden, and then there's nothing to draw.
+	 */
+	int (BXT_CALL *menu_begin)(bxt_plugin* plugin);
+	void (BXT_CALL *menu_end)(bxt_plugin* plugin);
+	/*
+	 * All places and sizes are in units: pixels when the menus have a size of 100%. Color is four floats from 0 to 1.
+	 * Radius is 0, 4, 7 or 8. Other sizes have no round corners.
+	 */
+	void (BXT_CALL *menu_fill)(bxt_plugin* plugin, float x, float y, float width, float height, const float* color, float radius);
+	void (BXT_CALL *menu_border)(bxt_plugin* plugin, float x, float y, float width, float height, const float* color, float radius);
+	/* In the middle of the height. Text is UTF-8, and gets "..." at its end if it doesn't fit. */
+	void (BXT_CALL *menu_text)(bxt_plugin* plugin, float x, float y, float width, float height, const char* text, const float* color, bxt_font font,
+		bxt_align align);
+	/* Can be used at any time. */
+	float (BXT_CALL *menu_text_width)(bxt_plugin* plugin, const char* text, bxt_font font);
+	/* Around this point. The diameter is 10 or 14. */
+	void (BXT_CALL *menu_circle)(bxt_plugin* plugin, float x, float y, float diameter, const float* color);
+	/* In the middle of this area. Icons are 16 units wide and high. */
+	void (BXT_CALL *menu_icon)(bxt_plugin* plugin, float x, float y, float width, float height, bxt_icon icon, const float* color);
+	/* Nothing is drawn outside of this until menu_unclip(), and also not outside of the ones before it. */
+	void (BXT_CALL *menu_clip)(bxt_plugin* plugin, float x, float y, float width, float height);
+	void (BXT_CALL *menu_unclip)(bxt_plugin* plugin);
+	/* Where the pointer is, in units. Can be used at any time. Returns 0 if this plugin doesn't show the pointer. */
+	int (BXT_CALL *menu_mouse)(bxt_plugin* plugin, float* x, float* y);
+
+	/* The function below was added in version 12. Also put "api": 12 in plugin.json. */
+
+	/*
+	 * Tells that the menu of the plugin opens (1) or closes (0). This is only for the full menu, not for things that stay
+	 * on the screen without it, such as pinned buttons. While it's open, there's a bar at the top of the screen for
+	 * switching to the menus of other plugins, which need "menu" in their plugin.json. "title" there is the name on the
+	 * bar, and without it the folder's name is used.
+	 *
+	 * Only one menu is open at a time: opening this one sends BXT_EVENT_MOUSE_LOST to the plugins with another open
+	 * menu, also if they don't have the pointer. Call this before mouse_show(), which returns 0 while another menu has
+	 * the pointer and this one isn't open, so that pinned things don't close it. BXT_EVENT_MOUSE_LOST also means that
+	 * this menu isn't open anymore. Returns 0 if the menu can't be open now, for example because no level is loaded.
+	 */
+	int (BXT_CALL *menu_open)(bxt_plugin* plugin, int open);
 } bxt_api;
 
 typedef int (BXT_CALL *bxt_plugin_main_fn)(const bxt_api* api, bxt_plugin* plugin);

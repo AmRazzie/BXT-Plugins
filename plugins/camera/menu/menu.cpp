@@ -168,6 +168,11 @@ namespace camera
 		left_at[static_cast<int>(MenuTab::CAMERAS)] = left_at[static_cast<int>(MenuTab::PATH)] = {};
 		page = MenuPage::KEYS; // So that nothing is remembered from there.
 		ShowPage(tab == MenuTab::OPTIONS ? options_page : MenuPage::MAIN);
+		// The small menu with the demos is beside it.
+		if (mouse_when_open) {
+			actions.ReadDemos();
+			RefreshDemos(true);
+		}
 	}
 
 	void Menu::OpenLast()
@@ -181,11 +186,16 @@ namespace camera
 			last_tab = tab;
 		if (open && page == MenuPage::MAIN)
 			left_at[static_cast<int>(tab)] = { setting, setting_list.first };
+		// Only the pinned ones stay.
+		if (open && mouse_when_open) {
+			pieces.clear();
+			detached_buttons.clear();
+		}
 		open = false;
 		typing = opened_for_adding = opened_for_naming = false;
 		drop = {};
 		if (resized.menu)
-			resized.edges = 0;
+			resized.held = false;
 		EndSearch();
 		marked = MenuAction::NONE;
 		changed_key = -1;
@@ -554,7 +564,7 @@ namespace camera
 
 	void Menu::ReadButtonsPosition()
 	{
-		if (moving_buttons || resized.edges)
+		if (moving_buttons || resized.held)
 			return;
 		own = ReadOwnMenus(actions.OwnMenus());
 		layout = actions.Layout();
@@ -572,8 +582,9 @@ namespace camera
 		if (tab_detached) {
 			actions.SetButtonsPosition("");
 			ReadButtonsPosition();
-			return "The buttons are in the menu again.";
+			return mouse_when_open ? "The buttons close with the menu now." : "The buttons are in the menu again.";
 		}
+		KeepPlace(layout == ButtonLayout::BLOCK ? Piece::BLOCK : Piece::TAB, buttons_x, buttons_y);
 		if (buttons_x < 0) {
 			const bool block = layout == ButtonLayout::BLOCK;
 			buttons_x = block ? 0.5f : 1.0f;
@@ -593,6 +604,53 @@ namespace camera
 			: "Hold " + key + " to use them.");
 	}
 
+	void Menu::KeepPlace(Piece::What what, float& x, float& y) const
+	{
+		if (!Beside())
+			return;
+		for (const auto& piece : pieces)
+			if (piece.what == what) {
+				x = Part(static_cast<float>(piece.area.x), screen_width - piece.area.width);
+				y = Part(static_cast<float>(piece.area.y), screen_height - piece.area.height);
+			}
+	}
+
+	bool Menu::Pinned(Piece::What what) const
+	{
+		switch (what) {
+		case Piece::BLOCK:
+		case Piece::TAB: return tab_detached;
+		case Piece::CONTROLS: return controls_detached;
+		case Piece::DEMOS: return demos_detached;
+		default: return true; // The player's own ones.
+		}
+	}
+
+	void Menu::DropForPinned()
+	{
+		std::vector<Choice> choices;
+		const auto add = [&](const std::string& text, bool pinned, std::function<std::string()> run) {
+			Choice choice;
+			choice.text = text + (pinned ? " (pinned)" : "");
+			choice.chosen = pinned;
+			choice.run = std::move(run);
+			choices.push_back(std::move(choice));
+		};
+		add("Buttons", tab_detached, [this] { return Detach(); });
+		if (layout != ButtonLayout::BLOCK)
+			add("Controls", controls_detached, [this] { return DetachControls(); });
+		add("Demo menu", demos_detached, [this] { return DetachDemos(); });
+		for (int i = 0; i < static_cast<int>(own.size()); ++i)
+			add(own[i].name, own[i].shown, [this, i] {
+				own[i].shown = !own[i].shown;
+				SaveOwn();
+				return std::string();
+			});
+		OpenDrop("Pinned stay on screen", std::move(choices));
+		drop.x = static_cast<float>(pinned_button.x);
+		drop.y = static_cast<float>(pinned_button.y + pinned_button.height);
+	}
+
 	std::string Menu::DetachControls()
 	{
 		Detached();
@@ -604,8 +662,9 @@ namespace camera
 		if (attach) {
 			actions.SetControlsPosition("");
 			ReadButtonsPosition();
-			return "The controls for every tab are in the menu again.";
+			return mouse_when_open ? "The controls close with the menu now." : "The controls for every tab are in the menu again.";
 		}
+		KeepPlace(Piece::CONTROLS, controls_x, controls_y);
 		actions.SetControlsPosition(controls_x < 0 ? BESIDE : PositionText(controls_x, controls_y));
 		return AfterDetaching();
 	}
@@ -617,8 +676,9 @@ namespace camera
 		if (demos_detached) {
 			actions.SetDemosPosition("");
 			ReadButtonsPosition();
-			return "The demos are only in the menu again.";
+			return mouse_when_open ? "The demo menu closes with the menu now." : "The demos are only in the menu again.";
 		}
+		KeepPlace(Piece::DEMOS, demos_x, demos_y);
 		if (demos_x < 0) {
 			demos_x = 0.99f;
 			demos_y = 0.5f;
@@ -755,7 +815,7 @@ namespace camera
 
 	const Setting* Menu::SelectedDemo() const
 	{
-		if (demos_detached)
+		if (HasDemoPiece())
 			return demo_setting < static_cast<int>(demo_rows.size()) ? &demo_rows[demo_setting] : nullptr;
 		return ShowsDemos() && setting < static_cast<int>(settings.size()) ? &settings[setting] : nullptr;
 	}
@@ -790,7 +850,7 @@ namespace camera
 			text = actions.DeleteDemo(demo_rows[demo_setting].path);
 		else
 			text = actions.Run(action);
-		if (demos_detached)
+		if (HasDemoPiece())
 			RefreshDemos(true);
 		if (open)
 			Refresh();
@@ -1067,7 +1127,7 @@ namespace camera
 	{
 		cameras = actions.Cameras();
 		camera = actions.Selected();
-		if (!moving && !(resized.edges && resized.menu))
+		if (!moving && !(resized.held && resized.menu))
 			moved = ReadPosition(actions.Position(), panel_x, panel_y);
 		ReadButtonsPosition();
 		ReadKeys();
@@ -1212,9 +1272,9 @@ namespace camera
 		case MenuAction::REMOVE:
 			return page == MenuPage::KINDS ? OwnPreset() : actions.Enabled(action);
 		case MenuAction::PLAY:
-			return (!ShowsDemos() && !demos_detached) || SelectedDemo();
+			return (!ShowsDemos() && !HasDemoPiece()) || SelectedDemo();
 		case MenuAction::PLAY_FOLDER:
-			return (!ShowsDemos() && !demos_detached) || SelectedDemo() || actions.Enabled(action);
+			return (!ShowsDemos() && !HasDemoPiece()) || SelectedDemo() || actions.Enabled(action);
 		default:
 			return actions.Enabled(action);
 		}
@@ -1225,7 +1285,7 @@ namespace camera
 		if (!Enabled(action))
 			return;
 		message.clear();
-		if (action == MenuAction::PLAY_FOLDER && demos_detached && !ShowsDemos()) {
+		if (action == MenuAction::PLAY_FOLDER && HasDemoPiece() && !ShowsDemos()) {
 			message = RunDemo(action);
 			return;
 		}
@@ -1489,6 +1549,8 @@ namespace camera
 	void Menu::SaveButtons()
 	{
 		constexpr int DIGITS = 4; // So that it's exactly where it snapped to.
+		if (!Pinned(held_piece))
+			return;
 		switch (held_piece) {
 		case Piece::BLOCK: actions.SetButtonsPosition(PositionText(buttons_x, buttons_y)); break;
 		case Piece::TAB: actions.SetButtonsPosition(PositionText(buttons_x, buttons_y, DIGITS)); break;
@@ -1540,7 +1602,7 @@ namespace camera
 	{
 		if (ClickGuide())
 			return true;
-		if (HoldEdge())
+		if (HoldCorner())
 			return true;
 		const auto pointed = PointedPiece();
 		if (!pointed)
@@ -1630,6 +1692,14 @@ namespace camera
 				return;
 			}
 		}
+		if (pinned_button.Has(mouse_x, mouse_y)) {
+			DropForPinned();
+			return;
+		}
+		if (actions_button.Has(mouse_x, mouse_y)) {
+			DropForActions();
+			return;
+		}
 		if (title.Has(mouse_x, mouse_y)) {
 			on_field = search_area.Has(mouse_x, mouse_y);
 			field_x = mouse_x;
@@ -1692,7 +1762,9 @@ namespace camera
 			setting = row.setting;
 			// A little next to the slider is also right.
 			const Area slider{ row.slider.x - GAP, row.area.y, row.slider.width + 2 * GAP, row.area.height };
-			if (!settings[setting].slider || !slider.Has(mouse_x, mouse_y)) {
+			if (ListsChoices(settings[setting]) && places[setting] >= 0) {
+				DropForSetting(setting);
+			} else if (!settings[setting].slider || !slider.Has(mouse_x, mouse_y)) {
 				Step(setting, 1);
 			} else {
 				dragged = setting;
@@ -1899,9 +1971,11 @@ namespace camera
 			const bool current = shown == tab;
 			const int width = canvas.TextWidth(TabName(shown)) + 2 * GAP;
 			tabs[i] = { x, area.y, width, area.height };
-			canvas.Fill(tabs[i], current ? SELECTED : tabs[i].Has(mouse_x, mouse_y) ? HOVER : BUTTON);
-			if (current)
-				canvas.Fill({ x, area.y + area.height - 2, width, 2 }, ACCENT);
+			canvas.Box(tabs[i], current ? SELECTED : tabs[i].Has(mouse_x, mouse_y) ? HOVER : canvas.styled ? Color{ 0, 0, 0, 0 } : BUTTON, RADIUS);
+			if (current) {
+				const int under = canvas.styled ? 3 : 2;
+				canvas.Fill({ x, area.y + area.height - under, width, under }, ACCENT);
+			}
 			canvas.Text(x + GAP, area.y + 4, TabName(shown), current ? ACCENT : WHITE);
 			if (GuideMarksTab(shown))
 				DrawMark(canvas, tabs[i]);
@@ -1911,21 +1985,29 @@ namespace camera
 		const auto key = ButtonKey(MenuAction::TAB);
 		canvas.Text(x + 4, area.y + 4, key, KeysWork() ? GRAY : DISABLED);
 
-		close = { area.x + area.width - area.height, area.y, area.height, area.height };
+		// With a title bar, it's there.
+		close = { area.x + area.width - area.height, canvas.styled ? panel.y + 2 : area.y, area.height, area.height };
 		const bool hover = close.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving;
-		canvas.Fill(close, hover ? HOVER : BUTTON);
-		canvas.Text(close.x + (close.width - canvas.TextWidth("X")) / 2, area.y + 4, "X", WHITE);
+		if (canvas.styled) {
+			canvas.Box(close, hover ? HOVER : Color{ 0, 0, 0, 0 }, RADIUS);
+			if (!canvas.Icon(Symbol::CLOSE, close, hover ? WHITE : GRAY))
+				canvas.Text(close.x + (close.width - canvas.TextWidth("X")) / 2, close.y + 4, "X", WHITE);
+		} else {
+			canvas.Fill(close, hover ? HOVER : BUTTON);
+			canvas.Text(close.x + (close.width - canvas.TextWidth("X")) / 2, area.y + 4, "X", WHITE);
+		}
 
 		const int start = x + 4 + canvas.TextWidth(key) + GAP;
-		DrawSearch(canvas, { start, area.y, close.x - 4 - start, area.height });
+		DrawSearch(canvas, { start, area.y, (canvas.styled ? area.x + area.width : close.x - 4) - start, area.height });
 	}
 
 	void Menu::DrawSearch(Canvas& canvas, const Area& area)
 	{
 		search_area = area;
-		canvas.Fill(area, SeeThrough(DARK, actions.MenuTransparency()));
+		canvas.Box(area, SeeThrough(DARK, actions.MenuTransparency()), RADIUS);
 		const bool hover = area.Has(mouse_x, mouse_y) && dragged < 0 && !scrolled && !moving;
-		canvas.Fill(area, hover ? HOVER : BUTTON);
+		canvas.Box(area, hover ? HOVER : BUTTON, RADIUS);
+		canvas.Border(area, searching ? ACCENT : EDGE, RADIUS);
 		if (searching) {
 			canvas.Fill({ area.x, area.y + area.height - 2, area.width, 2 }, ACCENT);
 			// The end is more important than the start.
@@ -2523,13 +2605,35 @@ namespace camera
 				const int filled = static_cast<int>(part * (slider.width - 1));
 				canvas.Fill(slider, { 1, 1, 1, 0.2f });
 				canvas.Fill({ slider.x, slider.y, filled, slider.height }, DoesNothing(shown) ? GRAY : ACCENT);
-				canvas.Fill({ slider.x + filled - 3, area.y + 5, 7, area.height - 10 }, hover ? ACCENT : DoesNothing(shown) ? GRAY : WHITE);
+				if (canvas.styled)
+					canvas.Dot(slider.x + filled, slider.y + slider.height / 2, 14, DoesNothing(shown) ? GRAY : ACCENT);
+				else
+					canvas.Fill({ slider.x + filled - 3, area.y + 5, 7, area.height - 10 }, hover ? ACCENT : DoesNothing(shown) ? GRAY : WHITE);
 				canvas.Text(whole.x + whole.width - canvas.TextWidth(shown.text), area.y + 4, shown.text, DoesNothing(shown) ? GRAY : WHITE);
 			} else {
-				if (!shown.info)
-					canvas.Fill(whole, hover ? HOVER : BUTTON);
-				const auto text = Fit(canvas, shown.text, whole.width - GAP);
-				canvas.Text(whole.x + (whole.width - canvas.TextWidth(text)) / 2, area.y + 4, text, shown.info || DoesNothing(shown) ? GRAY : WHITE);
+				const bool on = shown.text == "On";
+				if (canvas.styled && !shown.info && (on || shown.text == "Off")) {
+					// A switch, like in the menus of the plugin system.
+					const Area box{ whole.x + whole.width - 30, area.y + (area.height - 16) / 2, 30, 16 };
+					if (hover)
+						canvas.Box(whole, HOVER, RADIUS);
+					canvas.Box(box, on ? (DoesNothing(shown) ? GRAY : ACCENT) : DISABLED, 8);
+					canvas.Dot(on ? box.x + box.width - 8 : box.x + 8, box.y + 8, 10, on ? BACKGROUND : WHITE);
+				} else {
+					// Picking with the mouse is what most players want, so it stands out.
+					const bool main = Beside() && shown.name == "Pick an entity" && !DoesNothing(shown);
+					if (!shown.info)
+						canvas.Box(whole, main ? ACCENT : hover ? HOVER : BUTTON, RADIUS);
+					if (main && hover)
+						canvas.Box(whole, HOVER, RADIUS);
+					const bool lists = ListsChoices(shown);
+					const auto text = Fit(canvas, shown.text, whole.width - GAP - (lists ? 2 * GAP : 0));
+					canvas.Text(whole.x + (whole.width - canvas.TextWidth(text)) / 2, area.y + 4, text,
+						main ? BACKGROUND : shown.info || DoesNothing(shown) ? GRAY : WHITE);
+					if (lists)
+						for (int row = 0; row < 4; ++row)
+							canvas.Fill({ whole.x + whole.width - GAP - 7 + row, whole.y + whole.height / 2 - 2 + row, 7 - 2 * row, 1 }, GRAY);
+				}
 			}
 			if (GuideMarksSetting(shown.name))
 				DrawMark(canvas, { area.x, area.y, area.width - GAP, area.height });
@@ -2591,7 +2695,7 @@ namespace camera
 	std::vector<MenuAction> Menu::CommonButtons() const
 	{
 		const auto some = InOrder(COMMON_BUTTONS, ReadOrders(actions.ButtonOrder())[ORDER_OF_CONTROLS]);
-		return controls_detached ? Useful(some) : some;
+		return HasControlsPiece() ? Useful(some) : some;
 	}
 
 	std::vector<MenuAction> Menu::Useful(std::vector<MenuAction> some) const
@@ -2610,13 +2714,14 @@ namespace camera
 
 	std::vector<MenuAction> Menu::ShownButtons() const
 	{
-		if (!tab_detached && (tab == MenuTab::OPTIONS || tab == MenuTab::DEMOS))
+		const bool apart = HasTabPiece();
+		if (!apart && (tab == MenuTab::OPTIONS || tab == MenuTab::DEMOS))
 			return {};
-		auto some = !tab_detached ? TabButtons(tab, page) : TabButtons(ButtonTab(), tab == ButtonTab() ? page : MenuPage::MAIN);
+		auto some = !apart ? TabButtons(tab, page) : TabButtons(ButtonTab(), tab == ButtonTab() ? page : MenuPage::MAIN);
 		// The player can always change the places of all of them.
 		if (!ordering)
 			some.erase(std::remove_if(some.begin(), some.end(), [&](MenuAction action) { return !Offers(action); }), some.end());
-		return tab_detached && !(tab == ButtonTab() && page == MenuPage::KINDS) ? Useful(some) : some;
+		return apart && !(tab == ButtonTab() && page == MenuPage::KINDS) ? Useful(some) : some;
 	}
 
 	bool Menu::Hover(MenuAction action, const Area& area)
@@ -2632,7 +2737,7 @@ namespace camera
 		const auto key = ButtonKey(action);
 		const bool enabled = ordering || (Enabled(action) && !Typing());
 		const bool hover = Hover(action, place);
-		canvas.Fill(place, (action == held_button && ordering) || (enabled && hover && held_button == MenuAction::NONE) ? HOVER : BUTTON);
+		canvas.Box(place, (action == held_button && ordering) || (enabled && hover && held_button == MenuAction::NONE) ? HOVER : BUTTON, RADIUS);
 		if (action == marked) {
 			canvas.Fill(place, SELECTED);
 			canvas.Fill({ place.x, place.y + place.height - 2, place.width, 2 }, ACCENT);
@@ -2647,7 +2752,7 @@ namespace camera
 
 	void Menu::DrawPin(Canvas& canvas, MenuAction action, const std::string& text, const Area& area, bool pinned)
 	{
-		canvas.Fill(area, Hover(action, area) ? HOVER : marked == action ? SELECTED : BUTTON);
+		canvas.Box(area, Hover(action, area) ? HOVER : marked == action ? SELECTED : BUTTON, RADIUS);
 		const auto& color = Typing() ? DISABLED : pinned ? ACCENT : WHITE;
 		const int height = canvas.line * 3 / 4;
 		DrawSymbol(canvas, Symbol::PIN, { area.x, area.y, text.empty() ? area.width : height + 2 * GAP, area.height }, height, color);
@@ -2670,7 +2775,7 @@ namespace camera
 		const bool enabled = Enabled(action) && !Typing(), on = actions.IsOn(action);
 		const bool hover = Hover(action, area) && enabled;
 		const bool is_marked = action == marked || (big && (marked == MenuAction::PLAY || marked == MenuAction::DEMO_PAUSE));
-		canvas.Fill(area, hover ? HOVER : is_marked || (on && !big) ? SELECTED : BUTTON);
+		canvas.Box(area, hover ? HOVER : is_marked || (on && !big) ? SELECTED : BUTTON, RADIUS);
 		if (is_marked)
 			canvas.Fill({ area.x, area.y + area.height - 2, area.width, 2 }, ACCENT);
 		auto symbol = Symbol::PLAY;
@@ -2742,9 +2847,72 @@ namespace camera
 		return ButtonRows(some, columns) * (row_height + 4);
 	}
 
+	// What's above the list and the settings: which list it is, and what is selected in it, with everything for that.
+	void Menu::DrawHeader(Canvas& canvas, Area area, int side)
+	{
+		const int text_y = area.y + (area.height - canvas.line) / 2;
+		if (side) {
+			canvas.Text(area.x + GAP, text_y, tab == MenuTab::SAVES ? "Saves" : "Cameras", ACCENT);
+			area.x += side + GAP;
+			area.width -= side + GAP;
+		}
+		std::string name;
+		if (tab == MenuTab::DEMOS) {
+			if (const auto demo = SelectedDemo()) {
+				const auto start = demo->name.find_first_not_of(' ');
+				name = start == std::string::npos ? "" : demo->name.substr(start);
+			}
+		} else if (tab == MenuTab::SAVES) {
+			name = actions.NameOfSave();
+		} else if (page == MenuPage::KINDS) {
+			name = "New camera";
+		} else if (camera < static_cast<int>(cameras.size())) {
+			name = cameras[camera];
+		}
+		// There's nothing to do with a camera while there's none, or while the player chooses a new one.
+		const bool offers = tab == MenuTab::SAVES || (tab == MenuTab::DEMOS ? !name.empty() : page == MenuPage::MAIN && !cameras.empty());
+		int room = area.width - GAP;
+		if (offers) {
+			const int width = canvas.TextWidth("Actions") + 2 * GAP;
+			actions_button = { area.x + area.width - width, area.y + 1, width, area.height - 2 };
+			canvas.Box(actions_button, Active() && actions_button.Has(mouse_x, mouse_y) ? HOVER : BUTTON, RADIUS);
+			canvas.Text(actions_button.x + GAP, text_y, "Actions", WHITE);
+			room -= width + GAP;
+		}
+		canvas.Heading(area.x + GAP, text_y, Fit(canvas, name, room), WHITE);
+		canvas.Fill({ area.x, area.y + area.height + 1, area.width, 1 }, DIVIDER);
+	}
+
+	// The button that stands out under the cameras, and the one that starts the guide.
+	void Menu::DrawNewCamera(Canvas& canvas, const Area& area)
+	{
+		const Area help{ area.x + area.width - area.height, area.y, area.height, area.height };
+		const Area add{ area.x, area.y, area.width - area.height - 4, area.height };
+		const bool enabled = Enabled(MenuAction::ADD) && !Typing();
+		const bool hover = Hover(MenuAction::ADD, add);
+		const int text_y = area.y + (area.height - canvas.line) / 2;
+		canvas.Box(add, enabled ? ACCENT : BUTTON, RADIUS);
+		if (hover)
+			canvas.Box(add, HOVER, RADIUS);
+		const auto text = Fit(canvas, "+ New camera", add.width - GAP);
+		canvas.Text(add.x + (add.width - canvas.TextWidth(text)) / 2, text_y, text, enabled ? BACKGROUND : DISABLED);
+		small_buttons.push_back({ MenuAction::ADD, add });
+		canvas.Box(help, Hover(MenuAction::GUIDE, help) ? HOVER : BUTTON, RADIUS);
+		canvas.Text(help.x + (help.width - canvas.TextWidth("?")) / 2, text_y, "?", WHITE);
+		small_buttons.push_back({ MenuAction::GUIDE, help });
+	}
+
 	void Menu::DrawButtons(Canvas& canvas, const Area& area)
 	{
 		Area left = area;
+		// With the shared look, there are none in the window, except the ones that play demos.
+		if (Beside()) {
+			if (tab != MenuTab::DEMOS)
+				return;
+			left.y += DrawSymbols(canvas, area, false, buttons) + 4;
+			DrawTimeline(canvas, { area.x, left.y, area.width, row_height });
+			return;
+		}
 		// The buttons for saves are only here.
 		const auto own = tab == MenuTab::SAVES ? OwnButtons(tab, page) : tab_detached ? std::vector<MenuAction>() : ShownButtons();
 		if (tab == MenuTab::DEMOS && !demos_detached) {
@@ -2778,6 +2946,9 @@ namespace camera
 			canvas.Text(done.x + GAP, y + 2, "Done", ACCENT);
 			return right - x;
 		}
+		// The title bar has these then.
+		if (Beside())
+			return 0;
 		const auto pin = [&](MenuAction action, const std::string& text) {
 			const int width = canvas.line * 3 / 4 + canvas.TextWidth(text) + 3 * GAP;
 			x -= width + 4;
@@ -2832,18 +3003,48 @@ namespace camera
 		return piece;
 	}
 
+	// Those of the tab and those that every tab has, all together.
+	Menu::Piece Menu::Block(Canvas& canvas, int columns) const
+	{
+		Piece block;
+		const auto of_tab = ShownButtons(), common = CommonButtons();
+		const int button = (ButtonsWidth(canvas) - 2 * GAP) / COLUMNS;
+		const auto resize = [&](int new_columns) {
+			block.columns = new_columns;
+			const int button_rows = ButtonRows(of_tab, new_columns) + ButtonRows(common, new_columns);
+			block.area.width = std::min(std::max(new_columns * button, TabsWidth(canvas) + GAP + row_height) + 2 * GAP, canvas.width - 2 * GAP);
+			block.area.height = 3 * GAP + row_height + button_rows * (row_height + 4) - 4 + GAP - 2;
+		};
+		resize(columns);
+		while (block.columns > COLUMNS && block.columns * button > canvas.width - 4 * GAP)
+			resize(block.columns - 1);
+		while (block.columns < COLUMNS && block.area.height > canvas.height - 2 * GAP)
+			resize(block.columns + 1);
+		return block;
+	}
+
 	void Menu::PlaceDetached(Canvas& canvas)
 	{
 		pieces.clear();
 		for (auto& area : button_tabs)
 			area = {};
 		const auto sizes = ReadSizes(actions.Sizes());
+		// Those that only show with the open menu and weren't moved go next to it.
+		std::vector<Piece> waiting;
 		const auto place = [&](Piece piece, float& x, float& y) {
 			auto& area = piece.area;
 			if (Resizes(piece)) {
 				PutResized(area, x, y);
 				pieces.push_back(piece);
 				return;
+			}
+			// Where it was before only counts if the menu isn't there now.
+			if (Beside() && !Pinned(piece.what) && !(moving_buttons && held_piece == piece.what)) {
+				const Area before{ PlaceAt(x, canvas.width - area.width), PlaceAt(y, canvas.height - area.height), area.width, area.height };
+				if (x < 0 || Overlap(before, panel)) {
+					waiting.push_back(piece);
+					return;
+				}
 			}
 			area.x = PlaceAt(x, canvas.width - area.width);
 			area.y = PlaceAt(y, canvas.height - area.height);
@@ -2852,29 +3053,17 @@ namespace camera
 					area = MoveAway(area, other.area, { 0, 0, canvas.width, canvas.height }, GAP);
 			pieces.push_back(piece);
 		};
-		if (layout == ButtonLayout::BLOCK && tab_detached) {
-			Piece block;
+		if (layout == ButtonLayout::BLOCK && HasTabPiece()) {
 			const auto size = sizes.find("block");
-			const auto of_tab = ShownButtons(), common = CommonButtons();
-			const int most = static_cast<int>(MostButtons().size()), button = (ButtonsWidth(canvas) - 2 * GAP) / COLUMNS;
-			const auto resize = [&](int columns) {
-				block.columns = columns;
-				const int button_rows = ButtonRows(of_tab, columns) + ButtonRows(common, columns);
-				block.area.width = std::min(std::max(columns * button, TabsWidth(canvas) + GAP + row_height) + 2 * GAP, canvas.width - 2 * GAP);
-				block.area.height = 3 * GAP + row_height + button_rows * (row_height + 4) - 4 + GAP - 2;
-			};
-			resize(size == sizes.end() ? COLUMNS : Clamp(static_cast<int>(size->second.width), 1, most));
-			while (block.columns > COLUMNS && block.columns * button > canvas.width - 4 * GAP)
-				resize(block.columns - 1);
-			while (block.columns < COLUMNS && block.area.height > canvas.height - 2 * GAP)
-				resize(block.columns + 1);
+			const int most = static_cast<int>(MostButtons().size());
+			const auto block = Block(canvas, size == sizes.end() ? COLUMNS : Clamp(static_cast<int>(size->second.width), 1, most));
 			place(block, buttons_x, buttons_y);
 		} else {
-			if (tab_detached)
+			if (HasTabPiece() && layout != ButtonLayout::BLOCK)
 				place(Group(canvas, false, actions.Columns(false)), buttons_x, buttons_y);
-			if (controls_detached) {
-				const auto group = Group(canvas, true, actions.Columns(true));
-				if (controls_beside)
+			if (HasControlsPiece() && layout != ButtonLayout::BLOCK) {
+				auto group = Group(canvas, true, actions.Columns(true));
+				if (controls_detached && controls_beside)
 					PutBeside(canvas, group.area);
 				place(group, controls_x, controls_y);
 			}
@@ -2882,8 +3071,10 @@ namespace camera
 		for (int i = 0; i < static_cast<int>(own.size()); ++i)
 			if (own[i].shown)
 				place(OwnPiece(canvas, i), own[i].x, own[i].y);
-		if (!demos_detached)
+		if (!HasDemoPiece()) {
+			PlaceBeside(canvas, waiting);
 			return;
+		}
 		constexpr int WIDTH = 11, ROWS = 7, LEAST_ROWS = 2;
 		Piece demos;
 		demos.what = Piece::DEMOS;
@@ -2896,6 +3087,55 @@ namespace camera
 		demos.rows = Clamp((canvas.height - 2 * GAP - others) / row_height, LEAST_ROWS, sized && size->second.rows > 0 ? std::max(size->second.rows, LEAST_ROWS) : ROWS);
 		demos.area.height = others + demos.rows * row_height;
 		place(demos, demos_x, demos_y);
+		PlaceBeside(canvas, waiting);
+	}
+
+	// Next to the menu, on the side with more room first. Nothing is put over anything else if there's room.
+	void Menu::PlaceBeside(Canvas& canvas, std::vector<Piece>& waiting)
+	{
+		const int right = canvas.width - panel.x - panel.width - GAP, left = panel.x - GAP;
+		const bool right_first = right >= left;
+		for (auto& piece : waiting) {
+			// Fewer buttons in a row, if that's what it takes.
+			while ((piece.what == Piece::BLOCK || piece.what == Piece::TAB || piece.what == Piece::CONTROLS) && piece.columns > 1
+				&& piece.area.width > std::max(right, left)) {
+				const auto narrower = piece.what == Piece::BLOCK ? Block(canvas, piece.columns - 1) : Group(canvas, piece.what == Piece::CONTROLS, piece.columns - 1);
+				if (narrower.columns >= piece.columns)
+					break;
+				piece = narrower;
+			}
+			auto& area = piece.area;
+			const int top = std::max(std::min(panel.y, canvas.height - area.height), canvas.top);
+			bool placed = false;
+			for (const bool to_right : { right_first, !right_first }) {
+				int x = to_right ? panel.x + panel.width + GAP : panel.x - GAP - area.width;
+				while (!placed && x >= 0 && x + area.width <= canvas.width) {
+					area.x = x;
+					area.y = top;
+					int past = x; // Where the next column starts.
+					bool blocked = false;
+					do {
+						const auto other = std::find_if(pieces.begin(), pieces.end(), [&](const Piece& other) { return Overlap(area, other.area); });
+						blocked = other != pieces.end();
+						if (!blocked)
+							break;
+						past = to_right ? std::max(past, other->area.x + other->area.width + GAP) : std::min(past, other->area.x - GAP - area.width);
+						area.y = other->area.y + other->area.height + GAP;
+					} while (area.y + area.height <= canvas.height);
+					placed = !blocked;
+					if (past == x)
+						break;
+					x = past;
+				}
+				if (placed)
+					break;
+			}
+			if (!placed) {
+				area.x = right_first ? std::max(canvas.width - area.width, 0) : 0;
+				area.y = std::max(std::min(top, canvas.height - area.height), 0);
+			}
+			pieces.push_back(piece);
+		}
 	}
 
 	void Menu::PutBeside(const Canvas& canvas, Area area)
@@ -2946,8 +3186,13 @@ namespace camera
 	void Menu::DrawPiece(Canvas& canvas, const Piece& piece)
 	{
 		const auto& area = piece.area;
-		canvas.Fill(area, SeeThrough(BACKGROUND, actions.ButtonsTransparency()));
-		canvas.Fill({ area.x, area.y, area.width, 2 }, ACCENT);
+		canvas.Box(area, SeeThrough(BACKGROUND, actions.ButtonsTransparency()), PANEL_RADIUS);
+		if (canvas.styled) {
+			canvas.Box({ area.x, area.y, area.width, GAP + row_height }, SeeThrough(TITLE, actions.ButtonsTransparency()), PANEL_RADIUS);
+			canvas.Border(area, EDGE, PANEL_RADIUS);
+		} else {
+			canvas.Fill({ area.x, area.y, area.width, 2 }, ACCENT);
+		}
 		Area inside{ area.x + GAP, area.y + GAP, area.width - 2 * GAP, row_height };
 		if (piece.what == Piece::DEMOS) {
 			canvas.Text(inside.x, inside.y + 4, TabName(MenuTab::DEMOS), ACCENT);
@@ -2972,7 +3217,7 @@ namespace camera
 		}
 		DrawPin(canvas, piece.what == Piece::DEMOS ? MenuAction::DETACH_DEMOS : piece.what == Piece::CONTROLS ? MenuAction::DETACH_CONTROLS
 			: piece.what == Piece::OWN ? MenuAction::HIDE_OWN : MenuAction::DETACH,
-			"", { inside.x + inside.width - row_height, inside.y, row_height, row_height }, true);
+			"", { inside.x + inside.width - row_height, inside.y, row_height, row_height }, Pinned(piece.what));
 		inside.y += row_height + GAP;
 		switch (piece.what) {
 		case Piece::BLOCK:
@@ -3000,13 +3245,16 @@ namespace camera
 		detached_buttons.clear();
 		// Nothing below the dropdown menu is under the pointer.
 		const float real_x = mouse_x, real_y = mouse_y;
-		if (!drop.choices.empty() || resized.edges)
-			mouse_x = mouse_y = -1;
-		for (const auto& piece : pieces)
+		if (open)
+			DrawCorner(canvas, nullptr);
+		for (const auto& piece : pieces) {
+			if (!drop.choices.empty() || resized.held)
+				mouse_x = mouse_y = -1;
 			DrawPiece(canvas, piece);
-		mouse_x = real_x;
-		mouse_y = real_y;
-		DrawEdges(canvas);
+			mouse_x = real_x;
+			mouse_y = real_y;
+			DrawCorner(canvas, &piece);
+		}
 		if (moving_buttons && line_x >= 0)
 			canvas.Fill({ line_x, 0, 1, canvas.height }, ACCENT);
 		if (moving_buttons && line_y >= 0)
@@ -3061,8 +3309,7 @@ namespace camera
 			y = Clamp(static_cast<int>(mouse_y) - GAP, 0, std::max(canvas.height - height, 0));
 		}
 		const Area box{ Clamp(x, 0, std::max(canvas.width - width, 0)), std::max(y, 0), width, height };
-		canvas.Fill({ box.x - 1, box.y - 1, box.width + 2, box.height + 2 }, ACCENT);
-		canvas.Fill(box, BACKGROUND);
+		DrawPopup(canvas, box);
 		canvas.Text(box.x + GAP, box.y + GAP / 2, name, ACCENT);
 		canvas.Text(box.x + box.width - GAP - canvas.TextWidth(key), box.y + GAP / 2, key, GRAY);
 		for (size_t i = 0; i < lines.size(); ++i)
@@ -3129,13 +3376,36 @@ namespace camera
 			text += "  " + level->map;
 		const int width = canvas.TextWidth(text) + 2 * GAP;
 		const int x = Clamp(line.x + place(pointed) - width / 2, area.x, area.x + area.width - width);
-		canvas.Fill({ x, area.y - area.height, width, area.height }, { 0.05f, 0.05f, 0.06f });
+		canvas.Fill({ x, area.y - area.height, width, area.height }, { BACKGROUND.r, BACKGROUND.g, BACKGROUND.b });
 		canvas.Fill({ x, area.y - area.height, width, area.height }, SELECTED);
 		canvas.Text(x + GAP, area.y - area.height + 4, text, WHITE);
 	}
 
+	void Menu::DrawPopup(Canvas& canvas, const Area& box)
+	{
+		if (canvas.styled) {
+			canvas.Box(box, { BACKGROUND.r, BACKGROUND.g, BACKGROUND.b }, PANEL_RADIUS);
+			canvas.Border(box, EDGE, PANEL_RADIUS);
+		} else {
+			canvas.Fill({ box.x - 1, box.y - 1, box.width + 2, box.height + 2 }, ACCENT);
+			canvas.Fill(box, BACKGROUND);
+		}
+	}
+
+	void Menu::PointAt(float x, float y)
+	{
+		if (mouse_x < 0) {
+			mouse_x = x;
+			mouse_y = y;
+		} else {
+			MoveMouse(x - mouse_x, y - mouse_y);
+		}
+	}
+
 	void Menu::DrawPointer(Canvas& canvas)
 	{
+		if (!canvas.own_pointer)
+			return;
 		const int x = static_cast<int>(mouse_x), y = static_cast<int>(mouse_y);
 		constexpr int SIZE = 14;
 		for (int i = 0; i < SIZE; ++i)
@@ -3152,9 +3422,11 @@ namespace camera
 		player_keys.clear();
 		small_buttons.clear();
 		hovered = MenuAction::NONE;
+		pinned_button = actions_button = {};
 		if (!open) {
 			if (!Detached()) {
 				pieces.clear();
+				detached_buttons.clear();
 				if (pointing)
 					DrawPointer(canvas);
 				return;
@@ -3177,7 +3449,7 @@ namespace camera
 		if (escape_since >= 0 && changed_key >= 0 && actions.Time() - escape_since >= HOLD_SECONDS)
 			RemoveKey();
 		Refresh();
-		if (demos_detached)
+		if (HasDemoPiece())
 			RefreshDemos(false);
 		if (PointerKey())
 			player_keys = actions.PlayerKeys();
@@ -3187,29 +3459,39 @@ namespace camera
 		const int line = canvas.line;
 		// Without buttons in it, it can be a little narrower.
 		least_width = tab_detached && controls_detached ? ButtonsWidth(canvas) * 3 / 4 : ButtonsWidth(canvas);
-		const int width = std::min(std::max(size.width > 0 ? static_cast<int>(std::lround(size.width * row_height)) : canvas.width / 2, size.width > 0 ? least_width : ButtonsWidth(canvas)), canvas.width - 2 * GAP);
-		const int header = row_height + 2 * GAP;
+		int usual_width = std::max(canvas.width / 2, ButtonsWidth(canvas));
+		// Without buttons, it leaves room for the button menus next to it.
+		if (Beside()) {
+			least_width = 22 * row_height;
+			usual_width = std::max(std::min(canvas.width / 2, 28 * row_height), least_width);
+		}
+		const int width = std::min(size.width > 0 ? std::max(static_cast<int>(std::lround(size.width * row_height)), least_width) : usual_width, canvas.width - 2 * GAP);
+		const int title_bar = canvas.styled ? row_height + 4 : 0;
+		const int header = title_bar + row_height + 2 * GAP;
 		// Below the lists.
 		const auto footer = [&](MenuTab where, MenuPage from) {
 			int buttons_height = 0;
-			if (where == MenuTab::DEMOS)
+			if (Beside())
+				buttons_height = where == MenuTab::DEMOS ? SymbolsHeight() + 4 + row_height + 4 : 0;
+			else if (where == MenuTab::DEMOS)
 				buttons_height = demos_detached ? 0 : SymbolsHeight() + 4 + row_height + 4;
 			else if (!tab_detached || where == MenuTab::SAVES)
 				buttons_height = ButtonRows(OwnButtons(where, from)) * (row_height + 4);
-			if (!controls_detached)
+			if (!controls_detached && !Beside())
 				buttons_height += (buttons_height ? GAP - 2 : 0) + ButtonRows(COMMON_BUTTONS) * (row_height + 4);
 			return (buttons_height ? GAP + buttons_height : 0) + 2 * GAP + 2 * line;
 		};
 		// All tabs have the same size, so the ones with fewer buttons have more room for their lists.
 		const int most_buttons = std::max({ footer(MenuTab::CAMERAS, MenuPage::MAIN), footer(MenuTab::DEMOS, MenuPage::MAIN), footer(MenuTab::SAVES, MenuPage::MAIN) });
-		const int room = canvas.height - 2 * GAP - header - most_buttons;
+		const int room = canvas.height - canvas.top - 2 * GAP - header - most_buttons;
 		int camera_rows = Clamp(room / row_height, 1, size.rows > 0 ? size.rows : MOST_ROWS);
 		panel_others = header + most_buttons;
-		PlaceDetached(canvas);
+		if (!Beside())
+			PlaceDetached(canvas);
 		// On a small screen, the list gets shorter to have room for both. Others can be next to the menu.
 		int wide = 0;
 		for (const auto& piece : pieces)
-			if (piece.what == Piece::BLOCK || piece.area.width > canvas.width / 2)
+			if (!Beside() && (piece.what == Piece::BLOCK || piece.area.width > canvas.width / 2))
 				wide = std::max(wide, piece.area.height);
 		if (wide > 0 && size.rows == 0) {
 			constexpr int LEAST_ROWS = 6;
@@ -3218,32 +3500,37 @@ namespace camera
 		const int height = header + camera_rows * row_height + most_buttons;
 
 		const auto last_panel = panel;
-		panel = { (canvas.width - width) / 2, (canvas.height - height) / 2, width, height };
-		if (picture && picture->width < canvas.width) {
+		panel = { Beside() ? std::min(2 * GAP, canvas.width - width) : (canvas.width - width) / 2, (canvas.height - height) / 2, width, height };
+		// With the shared look it starts on the left, and only moves for a picture that's there.
+		if (picture && picture->width < canvas.width && !(Beside() && picture->x >= panel.x + width)) {
 			const bool left = picture->x + picture->width / 2 < canvas.width / 2;
 			panel.x = left ? canvas.width - width - GAP : GAP;
 			const bool overlap = left ? picture->x + picture->width > panel.x : picture->x < panel.x + width;
 			if (overlap)
 				panel.y = picture->y + picture->height / 2 < canvas.height / 2 ? canvas.height - height - GAP : GAP;
 		}
-		if (resized.edges && resized.menu) {
+		if (resized.held && resized.menu) {
 			PutResized(panel, panel_x, panel_y);
 			moved = true;
 		} else if (moved) {
 			panel.x = PlaceAt(panel_x, canvas.width - width);
 			panel.y = PlaceAt(panel_y, canvas.height - height);
-		} else if (pieces.size() == 1 && pieces.front().what == Piece::BLOCK) {
+		} else if (!Beside() && pieces.size() == 1 && pieces.front().what == Piece::BLOCK) {
 			const auto& block = pieces.front().area;
 			if (!moving_buttons && Overlap(panel, block))
 				panel.y = block.y + block.height / 2 > canvas.height / 2 ? GAP : canvas.height - height - GAP;
-		} else if (!pieces.empty()) {
+		} else if (!Beside() && !pieces.empty()) {
 			// It shouldn't run away from what the player moves.
 			if (moving_buttons && last_panel.height == height)
 				panel = last_panel;
 			else
 				FindRoom(canvas, picture);
 		}
+		// The bar for switching menus is at the top of the screen.
+		panel.y = std::max(panel.y, canvas.top);
 		title = { panel.x, panel.y, width, header };
+		if (Beside())
+			PlaceDetached(canvas);
 		if (mouse_x < 0) {
 			mouse_x = panel.x + panel.width / 2.0f;
 			mouse_y = panel.y + panel.height / 2.0f;
@@ -3252,21 +3539,50 @@ namespace camera
 		// Nothing in the menu is under the pointer if there's none, or if the buttons are above it there.
 		const float real_x = mouse_x, real_y = mouse_y;
 		const bool held = dragged >= 0 || moving || seeking || scrolled;
-		if (!Active() || (!held && (PointedPiece() || guide_area.Has(mouse_x, mouse_y))) || !drop.choices.empty() || resized.edges)
+		if (!Active() || (!held && (PointedPiece() || guide_area.Has(mouse_x, mouse_y))) || !drop.choices.empty() || resized.held)
 			mouse_x = mouse_y = -1;
 
-		canvas.Fill(panel, SeeThrough(BACKGROUND, actions.MenuTransparency()));
-		if (moving || title.Has(mouse_x, mouse_y))
-			canvas.Fill(title, BUTTON);
-		canvas.Fill({ panel.x, panel.y, panel.width, 2 }, ACCENT);
+		canvas.Box(panel, SeeThrough(BACKGROUND, actions.MenuTransparency()), PANEL_RADIUS);
+		if (canvas.styled) {
+			const Area bar{ panel.x, panel.y, panel.width, title_bar };
+			canvas.Box(bar, TITLE, PANEL_RADIUS);
+			if (moving || title.Has(mouse_x, mouse_y))
+				canvas.Box(bar, BUTTON, PANEL_RADIUS);
+			canvas.Heading(panel.x + GAP + 2, panel.y + (title_bar - canvas.line) / 2, "Studio", WHITE);
+			if (Beside()) {
+				const std::string text = "Pinned menus";
+				const int text_width = canvas.TextWidth(text) + 3 * GAP;
+				// Left of the button that closes the menu.
+				pinned_button = { panel.x + width - GAP - row_height - 4 - text_width, panel.y + 2, text_width, row_height };
+				const bool hover = pinned_button.Has(mouse_x, mouse_y);
+				canvas.Box(pinned_button, hover ? HOVER : BUTTON, RADIUS);
+				canvas.Text(pinned_button.x + GAP, pinned_button.y + 4, text, WHITE);
+				// An arrow down, as not all fonts have one.
+				for (int i = 0; i < 4; ++i)
+					canvas.Fill({ pinned_button.x + pinned_button.width - GAP - 7 + i, pinned_button.y + pinned_button.height / 2 - 2 + i, 7 - 2 * i, 1 }, GRAY);
+			}
+			canvas.Border(panel, EDGE, PANEL_RADIUS);
+		} else {
+			if (moving || title.Has(mouse_x, mouse_y))
+				canvas.Fill(title, BUTTON);
+			canvas.Fill({ panel.x, panel.y, panel.width, 2 }, ACCENT);
+		}
 		const int left = panel.x + GAP, inside = width - 2 * GAP;
 		const int list_end = panel.y + height - footer(tab, page);
-		DrawTabs(canvas, { left, panel.y + GAP, inside, row_height });
+		DrawTabs(canvas, { left, panel.y + title_bar + GAP, inside, row_height });
 
 		Area list{ left, panel.y + header, inside, list_end - panel.y - header };
 		const bool shows_results = searching && !search.empty();
+		actions_button = {};
+		const bool cameras_tab = tab == MenuTab::CAMERAS || tab == MenuTab::PATH;
+		if (Beside() && !shows_results && tab != MenuTab::OPTIONS && (tab != MenuTab::DEMOS || SelectedDemo())) {
+			const int side = tab == MenuTab::DEMOS ? 0 : inside * 32 / 100;
+			DrawHeader(canvas, { left, list.y, inside, row_height }, side);
+			list.y += row_height + 4;
+			list.height -= row_height + 4;
+		}
 		if (tab != MenuTab::DEMOS && !shows_results) {
-			const int list_width = inside * 3 / 10;
+			const int list_width = Beside() ? inside * 32 / 100 : inside * 3 / 10;
 			const int all_rows = list.height / row_height;
 			// The last rows are for these buttons.
 			std::vector<MenuAction> below;
@@ -3274,13 +3590,20 @@ namespace camera
 				below.push_back(MenuAction::SIMPLE);
 			if (tab == MenuTab::OPTIONS)
 				below.push_back(MenuAction::GUIDE);
+			if (Beside() && cameras_tab)
+				below.insert(below.begin(), MenuAction::ADD);
 			if (all_rows <= static_cast<int>(below.size()) + 1)
 				below.clear();
 			name_list.rows = all_rows - static_cast<int>(below.size());
 			name_list.area = { left, list.y, list_width, name_list.rows * row_height };
 			DrawNames(canvas);
-			for (size_t i = 0; i < below.size(); ++i)
-				DrawButton(canvas, below[i], { left, list.y + (name_list.rows + static_cast<int>(i)) * row_height + 2, list_width, row_height - 2 }, small_buttons);
+			for (size_t i = 0; i < below.size(); ++i) {
+				const Area place{ left, list.y + (name_list.rows + static_cast<int>(i)) * row_height + 2, list_width, row_height - 2 };
+				if (below[i] == MenuAction::ADD)
+					DrawNewCamera(canvas, place);
+				else
+					DrawButton(canvas, below[i], place, small_buttons);
+			}
 			list.x += list_width + GAP;
 			list.width -= list_width + GAP;
 		} else {
@@ -3305,9 +3628,12 @@ namespace camera
 		buttons.clear();
 		timeline = {};
 		DrawButtons(canvas, { left, list_end + GAP, inside, 0 });
-		const int detach_width = DrawDetach(canvas, left + inside, panel.y + height - GAP - line);
+		// The corner that changes the size stays free.
+		const int detach_width = DrawDetach(canvas, left + inside - GAP, panel.y + height - GAP - line) + GAP;
 
 		const int bottom = panel.y + height - 2 * line - GAP;
+		if (canvas.styled)
+			canvas.Fill({ panel.x + 1, bottom - GAP / 2, panel.width - 2, 1 }, DIVIDER);
 		if (typing) {
 			const std::string label = "New name: ";
 			canvas.Text(left, bottom, label, WHITE);

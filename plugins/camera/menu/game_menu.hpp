@@ -24,6 +24,13 @@ namespace camera
 	void BXT_CALL GuideCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL FfmpegCommand(bxt_plugin*, int, const char* const*, void*);
 	void BXT_CALL HelpCommand(bxt_plugin*, int, const char* const*, void*);
+	// Whether the plugin system has the tools for the look that all menus share, and one pointer for them.
+	bool HasSharedMenus();
+	// It shows the pointer and moves it, so the mouse isn't read for the menu.
+	bool MenuPointerShared();
+	void BXT_CALL MenuMouseLost(bxt_plugin*, const char*, void*);
+	// A key while this plugin has the shared pointer.
+	void BXT_CALL MenuKey(bxt_plugin*, const char* name, void*);
 	// The mouse is for the menu, or for the detached buttons.
 	bool MenuHasMouse();
 	// The player hid the HUD, and holds the key for the pointer to see everything again.

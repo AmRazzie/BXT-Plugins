@@ -29,7 +29,7 @@ This page is about everything else:
 1. Copy the whole `camera` folder to `bxt_plugins`, next to `BunnymodXT-Plugin.dll`.
 2. Run `bxt_plugins_enable 1` in the console, and then `bxt_plugins_load camera`. You only need to do this once.
 
-The plugin is made for versions 3248, 4554 and 6153 of the game, and works with `sv_cheats 0`. It needs a library with plugin API 3.
+The plugin is made for versions 3248, 4554 and 6153 of the game, and works with `sv_cheats 0`. It needs a library with plugin API 12, which draws the menus and the bar for switching between them.
 
 | File | What it is |
 | --- | --- |
@@ -47,7 +47,7 @@ To update, run `bxt_plugins_reload camera`, copy the new files over the old ones
 
 To look around before you place one, run `bxt_camera_freecam` and fly to the right place first.
 
-Buttons for all of this are in the top right corner of your screen. Hold Alt to get the mouse, and click them. The pins on them put them into the menu, if you don't want them there.
+Buttons for all of this are in the top right corner of your screen. Hold Alt to get the mouse, and click them. If you don't want them there, click their pins: then they only show next to the menu.
 
 Give the menu a key for everything else:
 

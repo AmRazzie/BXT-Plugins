@@ -11,51 +11,38 @@ namespace camera
 {
 	namespace
 	{
-		enum Edge { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
-
-		int EdgesAt(const Area& area, float x, float y)
+		// The corner at the bottom right, which is the only place that changes the size.
+		bool AtCorner(const Area& area, float x, float y)
 		{
-			constexpr int OUTSIDE = 4, INSIDE = 3;
-			const Area around{ area.x - OUTSIDE, area.y - OUTSIDE, area.width + 2 * OUTSIDE, area.height + 2 * OUTSIDE };
-			if (!around.Has(x, y))
-				return 0;
-			// A corner is easier to hit than that.
-			constexpr int CORNER = 10;
-			const auto near_left = [&](int reach) { return x < area.x + reach; };
-			const auto near_right = [&](int reach) { return x >= area.x + area.width - reach; };
-			const auto near_top = [&](int reach) { return y < area.y + reach; };
-			const auto near_bottom = [&](int reach) { return y >= area.y + area.height - reach; };
-			const bool side = near_left(INSIDE) || near_right(INSIDE), end = near_top(INSIDE) || near_bottom(INSIDE);
-			const int across = end ? CORNER : INSIDE, along = side ? CORNER : INSIDE;
-			return (near_left(across) ? LEFT : near_right(across) ? RIGHT : 0) | (near_top(along) ? TOP : near_bottom(along) ? BOTTOM : 0);
+			constexpr int SIZE = 16, OUTSIDE = 2;
+			const Area corner{ area.x + area.width - SIZE, area.y + area.height - SIZE, SIZE + OUTSIDE, SIZE + OUTSIDE };
+			return corner.Has(x, y);
 		}
 	}
 
-	int Menu::PointedEdges(const Piece*& piece) const
+	bool Menu::PointedCorner(const Piece*& piece) const
 	{
 		piece = nullptr;
 		if (!Active())
-			return 0;
+			return false;
 		for (auto it = pieces.rbegin(); it != pieces.rend(); ++it) {
-			const int edges = EdgesAt(it->area, mouse_x, mouse_y);
-			if (edges) {
+			if (AtCorner(it->area, mouse_x, mouse_y)) {
 				piece = &*it;
-				return edges;
+				return true;
 			}
 			// What is below it isn't under the pointer.
 			if (it->area.Has(mouse_x, mouse_y))
-				return 0;
+				return false;
 		}
-		return open ? EdgesAt(panel, mouse_x, mouse_y) : 0;
+		return open && AtCorner(panel, mouse_x, mouse_y);
 	}
 
-	bool Menu::HoldEdge()
+	bool Menu::HoldCorner()
 	{
 		const Piece* piece;
-		const int edges = PointedEdges(piece);
-		if (!edges || ordering)
+		if (!PointedCorner(piece) || ordering)
 			return false;
-		resized.edges = edges;
+		resized.held = true;
 		resized.menu = !piece;
 		resized.what = piece ? piece->what : Piece::BLOCK;
 		resized.own = piece ? piece->own : -1;
@@ -68,12 +55,10 @@ namespace camera
 	// This only changes how many columns and rows there are. The areas follow from these, like without resizing.
 	void Menu::Resize(Canvas& canvas)
 	{
-		if (!resized.edges)
+		if (!resized.held)
 			return;
 		const float right = mouse_x - resized.from_x, down = mouse_y - resized.from_y;
-		const bool wider = resized.edges & (LEFT | RIGHT), higher = resized.edges & (TOP | BOTTOM);
-		const float width = resized.start.width + (resized.edges & LEFT ? -right : wider ? right : 0);
-		const float height = resized.start.height + (resized.edges & TOP ? -down : higher ? down : 0);
+		const float width = resized.start.width + right, height = resized.start.height + down;
 		if (right == 0 && down == 0)
 			return;
 
@@ -88,9 +73,9 @@ namespace camera
 					others = piece.area.height - piece.rows * row_height;
 					least = SymbolsWidth() + 2 * GAP;
 				}
-			if (wider)
+			if (right != 0)
 				size.width = std::min(std::max(width, static_cast<float>(least)), static_cast<float>(canvas.width - 2 * GAP)) / row_height;
-			if (higher)
+			if (down != 0)
 				size.rows = std::max(static_cast<int>(std::lround((height - others) / row_height)), LEAST_ROWS);
 			const auto text = SizesText(sizes);
 			if (text != actions.Sizes())
@@ -103,7 +88,8 @@ namespace camera
 		const bool block = resized.what == Piece::BLOCK, is_own = resized.what == Piece::OWN;
 		const int count = static_cast<int>(resized.what == Piece::CONTROLS ? CommonButtons().size() : is_own ? ButtonsOfOwn(resized.own).size() : ShownButtons().size());
 		int columns = static_cast<int>(std::lround((width - 2 * GAP) / button));
-		if (!wider) {
+		// The way that the mouse went further decides, as the corner goes both ways.
+		if (std::abs(down) > std::abs(right)) {
 			// The line above the buttons, which can be two, isn't one of theirs.
 			const int others = 3 * GAP + row_height - 4 + (block ? GAP - 2 : 0);
 			const int both = count + (block ? static_cast<int>(CommonButtons().size()) : 0);
@@ -128,18 +114,19 @@ namespace camera
 	void Menu::PutResized(Area& area, float& x, float& y) const
 	{
 		const auto& start = resized.start;
-		area.x = Clamp(resized.edges & LEFT ? start.x + start.width - area.width : start.x, 0, std::max(screen_width - area.width, 0));
-		area.y = Clamp(resized.edges & TOP ? start.y + start.height - area.height : start.y, 0, std::max(screen_height - area.height, 0));
+		// The corner at the top left stays where it is.
+		area.x = Clamp(start.x, 0, std::max(screen_width - area.width, 0));
+		area.y = Clamp(start.y, 0, std::max(screen_height - area.height, 0));
 		x = Part(static_cast<float>(area.x), screen_width - area.width);
 		y = Part(static_cast<float>(area.y), screen_height - area.height);
 	}
 
 	void Menu::StopResizing()
 	{
-		if (!resized.edges)
+		if (!resized.held)
 			return;
 		const bool changed = mouse_x != resized.from_x || mouse_y != resized.from_y;
-		resized.edges = 0;
+		resized.held = false;
 		if (!changed)
 			return;
 		if (resized.menu) {
@@ -152,26 +139,18 @@ namespace camera
 		SaveButtons();
 	}
 
-	void Menu::DrawEdges(Canvas& canvas)
+	// Small dots in the corner, as in the other plugins' menus. The piece is null for the menu itself.
+	void Menu::DrawCorner(Canvas& canvas, const Piece* piece)
 	{
-		const Piece* piece = nullptr;
-		int edges = resized.edges;
-		const Area* area = &panel;
-		if (edges) {
-			for (const auto& other : pieces)
-				if (Resizes(other))
-					area = &other.area;
-		} else {
-			if (dragged >= 0 || moving || moving_buttons || seeking || scrolled || ordering || !drop.choices.empty())
-				return;
-			edges = PointedEdges(piece);
-			if (piece)
-				area = &piece->area;
-		}
-		constexpr int WIDTH = 3;
-		if (edges & (LEFT | RIGHT))
-			canvas.Fill({ edges & LEFT ? area->x - 1 : area->x + area->width - WIDTH + 1, area->y, WIDTH, area->height }, ACCENT);
-		if (edges & (TOP | BOTTOM))
-			canvas.Fill({ area->x, edges & TOP ? area->y - 1 : area->y + area->height - WIDTH + 1, area->width, WIDTH }, ACCENT);
+		if (!Active())
+			return;
+		const Area& area = piece ? piece->area : panel;
+		const Piece* pointed = nullptr;
+		const bool held = resized.held ? (piece ? Resizes(*piece) : resized.menu)
+			: drop.choices.empty() && PointedCorner(pointed) && pointed == piece;
+		const int right = area.x + area.width, lower = area.y + area.height;
+		static constexpr struct { int x, y; } DOTS[] = { { 7, 7 }, { 11, 7 }, { 7, 11 }, { 15, 7 }, { 11, 11 }, { 7, 15 } };
+		for (const auto& dot : DOTS)
+			canvas.Fill({ right - dot.x, lower - dot.y, 2, 2 }, held ? ACCENT : GRAY);
 	}
 }

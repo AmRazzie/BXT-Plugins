@@ -642,10 +642,97 @@ static void BXT_CALL DrawLabels(bxt_plugin*)
 
 static std::map<std::string, std::pair<int, int>> text_places; // Where each one was drawn the last time.
 
+// The drawing tools and the pointer that all menus share, from API 11.
+static struct
+{
+	std::string text, calls;
+	std::map<std::string, std::pair<float, float>> places; // Where each text was drawn the last time.
+	std::map<std::string, std::pair<float, float>> first; // And first in this frame, which is in the menu itself.
+	bool shows = false;
+	int shown = 0, frames = 0;
+	float x = 0, y = 0, width = 1280, height = 720;
+	bool bar = false, refused = false;
+	int bar_opens = 0, bar_closes = 0;
+	float top = 0;
+	bool down = false, kept = false; // The key for BXT_EVENT_KEY.
+} shared;
+
+static void Record(const char* what, float x, float y, float width, float height, const float* color, float extra)
+{
+	char line[200];
+	std::snprintf(line, sizeof(line), "%s %g %g %g %g %g %g %g %g %g", what, x, y, width, height, color[0], color[1], color[2], color[3], extra);
+	shared.calls += line;
+}
+
+static void AddSharedMenus(bxt_api& api)
+{
+	api.keys_off = [](bxt_plugin*) { return 0; };
+	api.hud_hidden = [](bxt_plugin*) { return 0; };
+	api.draw_labels = [](bxt_plugin*) {};
+	api.menu_look = [](bxt_plugin*, bxt_menu_look* out, size_t) {
+		bxt_menu_look look = { shared.width, shared.height, 1, 13, 26, 1,
+			{ 1, 176 / 255.0f, 26 / 255.0f, 1 }, { 16 / 255.0f, 17 / 255.0f, 20 / 255.0f, 0.96f }, { 35 / 255.0f, 38 / 255.0f, 43 / 255.0f, 1 },
+			{ 48 / 255.0f, 52 / 255.0f, 58 / 255.0f, 1 }, { 244 / 255.0f, 244 / 255.0f, 242 / 255.0f, 1 }, { 190 / 255.0f, 196 / 255.0f, 203 / 255.0f, 1 },
+			{ 86 / 255.0f, 91 / 255.0f, 97 / 255.0f, 1 }, { 53 / 255.0f, 56 / 255.0f, 61 / 255.0f, 1 }, { 1, 148 / 255.0f, 139 / 255.0f, 1 } };
+		look.top = shared.top;
+		*out = look;
+	};
+	api.menu_open = [](bxt_plugin*, int open) {
+		shared.bar = open != 0;
+		++(open ? shared.bar_opens : shared.bar_closes);
+		return 1;
+	};
+	api.menu_begin = [](bxt_plugin*) { shared.calls.clear(); shared.text.clear(); shared.first.clear(); return 1; };
+	api.menu_end = [](bxt_plugin*) { ++shared.frames; };
+	api.menu_fill = [](bxt_plugin*, float x, float y, float w, float h, const float* color, float radius) {
+		Record("fill", x, y, w, h, color, radius);
+		shared.calls += "\n";
+	};
+	api.menu_border = [](bxt_plugin*, float x, float y, float w, float h, const float* color, float radius) {
+		Record("border", x, y, w, h, color, radius);
+		shared.calls += "\n";
+	};
+	api.menu_text = [](bxt_plugin*, float x, float y, float w, float h, const char* text, const float* color, bxt_font font, bxt_align) {
+		shared.text += std::string(text) + "\n";
+		shared.places[text] = { x, y };
+		shared.first.emplace(text, std::pair<float, float>{ x, y });
+		Record("text", x, y, w, h, color, static_cast<float>(font));
+		shared.calls += std::string(" ") + text + "\n";
+	};
+	api.menu_text_width = [](bxt_plugin*, const char* text, bxt_font) { return 6.5f * std::strlen(text); };
+	api.menu_circle = [](bxt_plugin*, float x, float y, float diameter, const float* color) {
+		Record("circle", x, y, diameter, diameter, color, 0);
+		shared.calls += "\n";
+	};
+	api.menu_icon = [](bxt_plugin*, float x, float y, float w, float h, bxt_icon icon, const float* color) {
+		Record("icon", x, y, w, h, color, static_cast<float>(icon));
+		shared.calls += "\n";
+	};
+	api.mouse_show = [](bxt_plugin*, float) {
+		if (shared.refused)
+			return 0;
+		if (!std::exchange(shared.shows, true)) {
+			shared.x = shared.width / 2;
+			shared.y = shared.height / 2;
+		}
+		++shared.shown;
+		return 1;
+	};
+	api.mouse_hide = [](bxt_plugin*) { shared.shows = false; };
+	api.key_down = [](bxt_plugin*) { return shared.down ? 1 : 0; };
+	api.keep_key = [](bxt_plugin*) { shared.kept = true; };
+	api.menu_mouse = [](bxt_plugin*, float* x, float* y) {
+		*x = shared.x;
+		*y = shared.y;
+		return shared.shows ? 1 : 0;
+	};
+}
+
 static bxt_api MakeApi()
 {
 	bxt_api api{};
 	api.version = 3;
+	AddSharedMenus(api);
 	api.print = [](bxt_plugin*, const char* text) { fake.console += text; };
 	api.on = [](bxt_plugin*, bxt_event event, bxt_event_fn function, void*) { fake.events[event] = function; };
 	api.command = [](bxt_plugin*, const char* name, bxt_command_fn function, void* user) { fake.commands[name] = function; fake.users[name] = user; return 1; };
@@ -5139,14 +5226,14 @@ static void TestLists()
 	point(500, 5);
 	CHECK(!menu.RightClick());
 
-	// The edges change the size. The other ones stay where they are.
+	// The corner at the bottom right changes the size, and the top left one stays.
 	canvas.width = 1920;
 	canvas.height = 1080;
 	menu.ShowTab(MenuTab::DEMOS);
 	draw();
 	CHECK(shows(5) && !shows(14));
 	const auto right_edge = [&] { return canvas.places["I"].x + 51; };
-	point(300, canvas.places["Demo menu"].y + 21.0f);
+	point(right_edge() - 4.0f, canvas.places["Demo menu"].y + 17.0f);
 	menu.KeyDown(K_MOUSE1, false);
 	CHECK(menu.Busy());
 	menu.MoveMouse(0, 24 * 5 + 3);
@@ -5157,9 +5244,9 @@ static void TestLists()
 	const auto higher = actions.sizes;
 	CHECK(!menu.Busy() && shows(14) && canvas.places["Cameras"].x == 16);
 	const int first_edge = right_edge();
-	point(first_edge - 1.0f, 200);
+	point(first_edge - 4.0f, canvas.places["Demo menu"].y + 17.0f);
 	menu.KeyDown(K_MOUSE1, false);
-	menu.MoveMouse(110, 100);
+	menu.MoveMouse(110, 0);
 	draw();
 	CHECK(actions.sizes != higher && std::abs(right_edge() - first_edge - 110) <= 2);
 	menu.KeyUp(K_MOUSE1);
@@ -5193,24 +5280,24 @@ static void TestLists()
 	CHECK(has("my demos") && has("Place last preset") && menu.DetachedAction('p', false) == MenuAction::PLACE && menu.DetachedAction('n', false) == MenuAction::NONE);
 	click_on("Place last preset");
 	CHECK(actions.run == MenuAction::PLACE);
-	// Wider, by the right edge.
+	// Wider, by the corner. Nothing else of the edges changes the size.
 	const auto piece = menu.Buttons();
-	point(static_cast<float>(piece.x + piece.width - 1), static_cast<float>(piece.y + piece.height / 2));
+	point(static_cast<float>(piece.x + piece.width - 3), static_cast<float>(piece.y + piece.height - 3));
 	menu.KeyDown(K_MOUSE1, false);
 	menu.MoveMouse(static_cast<float>(piece.width), 0);
 	draw();
 	menu.KeyUp(K_MOUSE1);
 	draw();
 	CHECK(actions.own.find(",2,demo_pause,place,save") != std::string::npos && menu.Buttons().width > 1.8 * piece.width && menu.Buttons().x == piece.x && menu.Buttons().y == piece.y);
-	// And higher, by the top edge, so the bottom stays.
+	// And higher, so the top stays.
 	const auto low = menu.Buttons();
-	point(static_cast<float>(low.x + low.width / 2), static_cast<float>(low.y));
+	point(static_cast<float>(low.x + low.width - 3), static_cast<float>(low.y + low.height - 3));
 	menu.KeyDown(K_MOUSE1, false);
-	menu.MoveMouse(0, -28);
+	menu.MoveMouse(0, 28);
 	draw();
 	menu.KeyUp(K_MOUSE1);
 	draw();
-	CHECK(actions.own.find(",1,demo_pause") != std::string::npos && menu.Buttons().y + menu.Buttons().height == low.y + low.height);
+	CHECK(actions.own.find(",1,demo_pause") != std::string::npos && menu.Buttons().y == low.y);
 	// Dragging its top moves it.
 	const auto at = stands();
 	point(at.x + 2.0f, at.y + 2.0f);
@@ -5561,6 +5648,223 @@ static void TestFreecam()
 	RemoveCameras();
 	DrawFrame();
 	CHECK(DrawFrame() == 1);
+}
+
+namespace camera
+{
+	extern const bxt_api* api;
+	void BXT_CALL MenuMouseLost(bxt_plugin*, const char*, void*);
+	void BXT_CALL MenuKey(bxt_plugin*, const char*, void*);
+}
+
+// A key like the plugin system gives it while a plugin has the shared pointer: the plugin gets BXT_EVENT_KEY first, and
+// the mouse buttons, the wheel and Esc never come to the hooks of Key_Event().
+static void SharedKey(int key, int down)
+{
+	static std::map<int, bool> kept, told;
+	const bool mouse = (key >= K_MOUSE1 && key < K_MOUSE1 + 5) || key == K_MWHEELUP || key == K_MWHEELDOWN;
+	const auto event = [&] {
+		shared.down = down != 0;
+		shared.kept = false;
+		const auto name = key == K_ESCAPE ? "escape" : key == K_MWHEELUP ? "mwheelup" : key == K_MWHEELDOWN ? "mwheeldown"
+			: mouse ? "mouse" + std::to_string(key - K_MOUSE1 + 1) : std::string(1, static_cast<char>(key));
+		camera::MenuKey(nullptr, name.c_str(), nullptr);
+	};
+	if (!down) {
+		if (std::exchange(told[key], false))
+			event();
+		if (std::exchange(kept[key], false))
+			return;
+	} else if (shared.shows) {
+		told[key] = true;
+		event();
+		if (key == K_ESCAPE && !shared.kept) {
+			shared.shows = false;
+			camera::MenuMouseLost(nullptr, "", nullptr);
+		}
+		if ((kept[key] = shared.kept || mouse || key == K_ESCAPE))
+			return;
+	}
+	Detour<void __cdecl(int, int)>("engine:Key_Event")(key, down);
+}
+
+static void TestSharedLook()
+{
+	const auto key = SharedKey;
+	const auto shows = [](const char* text) { return shared.text.find(text) != std::string::npos; };
+	const auto click = [&](const std::string& text) {
+		const auto place = shared.places.at(text);
+		shared.x = place.first + 2;
+		shared.y = place.second + 2;
+		DrawFrame();
+		key(K_MOUSE1, 1);
+		key(K_MOUSE1, 0);
+		DrawFrame();
+	};
+	// For the tabs of the menu, which what's beside it can also have.
+	const auto tab = [&](const std::string& text) {
+		shared.places[text] = shared.first.at(text);
+		click(text);
+	};
+	RemoveCameras();
+	// Without the key for the pointer, the open menu always has the mouse.
+	UseWholeMenu();
+	auto& version = const_cast<bxt_api*>(camera::api)->version;
+	version = 11;
+	Command("bxt_camera_add");
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(shared.shows && shows("Studio\n") && shows("Cameras\n") && shows("New camera\n"));
+	click("Options");
+	// The shared look has its own pointer speed and transparency.
+	click("    Look");
+	CHECK(shows("Position\n") && !shows("Pointer speed") && !shows("Transparency"));
+	// Another menu takes the pointer, and then this one closes.
+	shared.shows = false;
+	camera::MenuMouseLost(nullptr, "", nullptr);
+	DrawFrame();
+	CHECK(!shows("Studio\n") && !shared.shows);
+
+	// With a key for the pointer, the open menu still has the pointer all the time, as the other plugins' menus do. The key
+	// is then only for pinned things.
+	fake.cvars["bxt_camera_menu_keys"] = "pointer=ALT";
+	const int before = shared.shown;
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(shared.shown > before && shared.shows && shows("Studio\n"));
+	key(K_ALT, 1);
+	DrawFrame();
+	CHECK(shared.shows);
+	if (const auto file = std::getenv("BXT_MENU_DUMP"))
+		std::ofstream(file) << shared.calls;
+	key(K_ALT, 0);
+	DrawFrame();
+	CHECK(shared.shows);
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(!shows("Studio\n") && !shared.shows);
+
+	// The player walks on while it's open. Clicks, the wheel and Esc are for the menu.
+	Command("bxt_camera_menu");
+	DrawFrame();
+	for (const int walk : { 'w', 'd' }) {
+		game_key = 0;
+		const auto before_walking = shared.calls;
+		key(walk, 1);
+		CHECK(game_key == walk);
+		key(walk, 0);
+		DrawFrame();
+		CHECK(shows("Studio\n") && shared.calls == before_walking);
+	}
+	game_key = 0;
+	tab("Demos");
+	CHECK(game_key == 0 && !shows("Field of view\n"));
+	tab("Cameras");
+	CHECK(game_key == 0 && shows("Field of view\n"));
+
+	// The button menus are beside the open menu, with no buttons in it. They close with it, unless they're pinned. The
+	// one for demos is hidden on their tab, which has the same.
+	fake.cvars["bxt_camera_demos_position"] = "";
+	fake.cvars["bxt_camera_buttons_layout"] = "1";
+	DrawFrame();
+	CHECK(shows("Pinned menus\n") && shows("Freecam\n") && shows("There are no demos yet.\n"));
+	tab("Demos");
+	CHECK(!shows("There are no demos yet.\n"));
+	tab("Cameras");
+	// A setting with more than two values has a list of them, and Actions has everything for the camera.
+	CHECK(shows("+ New camera\n") && shows("Actions\n"));
+	click("Nothing");
+	CHECK(shows("You\n"));
+	click("You");
+	CHECK(shows("You\n") && !shows("Nothing\n"));
+	click("You");
+	click("Nothing");
+	click("Actions");
+	CHECK(shows("Rename\n") && shows("Make default\n"));
+	key(K_ESCAPE, 1);
+	key(K_ESCAPE, 0);
+	DrawFrame();
+	click("Pinned menus");
+	CHECK(shows("Pinned stay on screen\n") && shows("Demo menu\n"));
+	click("Controls");
+	CHECK(!fake.cvars["bxt_camera_controls_position"].empty());
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(shows("Freecam\n") && !shows("Studio\n") && !shows("There are no demos yet.\n"));
+	Command("bxt_camera_menu");
+	DrawFrame();
+	click("Pinned menus");
+	click("Controls (pinned)");
+	CHECK(fake.cvars["bxt_camera_controls_position"].empty());
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(!shows("Freecam\n") && !shows("Studio\n"));
+	Command("bxt_camera_menu");
+	DrawFrame();
+	fake.cvars["bxt_camera_buttons_layout"] = "0";
+	key(K_ESCAPE, 1);
+	key(K_ESCAPE, 0);
+	DrawFrame();
+	CHECK(!shows("Studio\n") && !shared.shows);
+
+	// The camera turns until the mouse button for that is let go, and meanwhile the pointer isn't there.
+	Command("bxt_camera_menu");
+	DrawFrame();
+	key(K_MOUSE1 + 2, 1);
+	DrawFrame();
+	CHECK(!shared.shows);
+	key(K_MOUSE1 + 2, 0);
+	DrawFrame();
+	CHECK(shared.shows && shows("Studio\n"));
+	// Pinned buttons can be clicked while the player holds the key for the pointer.
+	fake.cvars["bxt_camera_buttons_position"] = "0.3 0.3";
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(!shared.shows && !shows("Studio\n"));
+	Detour<void __cdecl(int, int)>("engine:Key_Event")(K_ALT, 1);
+	DrawFrame();
+	CHECK(shared.shows);
+	click("Hide picture");
+	CHECK(shows("Show picture\n"));
+	click("Show picture");
+	CHECK(shows("Hide picture\n"));
+	Detour<void __cdecl(int, int)>("engine:Key_Event")(K_ALT, 0);
+	DrawFrame();
+	CHECK(!shared.shows);
+	fake.cvars["bxt_camera_buttons_position"] = "";
+	DrawFrame();
+
+	// With the bar for switching menus, the plugin system is told while the whole menu is open, and it stays below the bar.
+	version = 12;
+	shared.top = 100;
+	fake.cvars["bxt_camera_menu_keys"] = "pointer=ALT";
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(shared.bar && shows("Studio\n") && shared.places.at("Studio").second >= 100);
+	// Another menu opens.
+	camera::MenuMouseLost(nullptr, "", nullptr);
+	DrawFrame();
+	CHECK(!shared.bar && !shows("Studio\n"));
+	// Pinned things don't open the bar, and don't get the pointer while another menu has it.
+	Command("bxt_camera_menu");
+	DrawFrame();
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(!shared.bar);
+	const int opens = shared.bar_opens;
+	shared.refused = true;
+	key(K_ALT, 1);
+	DrawFrame();
+	CHECK(!shared.shows && shared.bar_opens == opens);
+	key(K_ALT, 0);
+	DrawFrame();
+	shared.refused = false;
+	shared.top = 0;
+
+	version = 3;
+	shared.calls.clear();
+	RemoveCameras();
+	UseWholeMenu();
 }
 
 static void TestMenu()
@@ -8999,6 +9303,7 @@ int main(int, char** argv)
 	Run("TestPlayback", [&] { TestPlayback(); });
 	Run("TestLists", [&] { TestLists(); });
 	Run("TestMenu", [&] { TestMenu(); });
+	Run("TestSharedLook", [&] { TestSharedLook(); });
 	Run("TestFreecam", [&] { TestFreecam(); });
 	Run("TestFirstMenus", [&] { TestFirstMenus(); });
 	Run("TestUndo", [&] { TestUndo(); });

@@ -88,6 +88,48 @@ namespace camera
 		OpenDrop(start == std::string::npos ? "" : demo->name.substr(start), Choices(some, pinned));
 	}
 
+	bool Menu::ListsChoices(const Setting& shown) const
+	{
+		return Beside() && page != MenuPage::KEYS && page != MenuPage::KINDS && !shown.slider && !shown.info && shown.choices.size() > 2;
+	}
+
+	void Menu::DropForSetting(int index)
+	{
+		const auto& shown = settings[index];
+		std::vector<Choice> choices;
+		for (size_t i = 0; i < shown.choices.size(); ++i) {
+			Choice choice;
+			choice.text = shown.choices[i];
+			choice.chosen = static_cast<int>(i) == static_cast<int>(shown.value);
+			choice.run = [this, place = places[index], i] {
+				const auto text = SetPlace(place, static_cast<float>(i));
+				Refresh();
+				return text;
+			};
+			choices.push_back(std::move(choice));
+		}
+		OpenDrop(shown.name, std::move(choices));
+	}
+
+	// For the button above the settings.
+	void Menu::DropForActions()
+	{
+		if (tab == MenuTab::DEMOS) {
+			DropForDemo(false);
+		} else if (tab == MenuTab::SAVES) {
+			std::vector<MenuAction> some = { MenuAction::SAVE_NEW, MenuAction::SAVES_FOLDER };
+			const auto names = Names();
+			const int row = SelectedName();
+			if (row >= 0 && row < static_cast<int>(names.size()) && names[row].find_first_of("+-") != names[row].find_first_not_of(' '))
+				some = { MenuAction::SAVE_NEW, MenuAction::LOAD_SAVE, MenuAction::SAVE_OVER, MenuAction::RENAME_SAVE, MenuAction::DELETE_SAVE, MenuAction::SAVES_FOLDER };
+			OpenDrop(actions.NameOfSave().empty() ? "Saves" : actions.NameOfSave(), Choices(some, false));
+		} else if (camera < static_cast<int>(cameras.size())) {
+			DropForCamera();
+		}
+		drop.x = static_cast<float>(actions_button.x);
+		drop.y = static_cast<float>(actions_button.y + actions_button.height);
+	}
+
 	void Menu::DropForNewSave()
 	{
 		const auto names = actions.SaveChoices();
@@ -129,7 +171,7 @@ namespace camera
 
 	bool Menu::RightClick()
 	{
-		if (!Active() || Typing() || ordering || dragged >= 0 || moving || moving_buttons || seeking || scrolled || resized.edges)
+		if (!Active() || Typing() || ordering || dragged >= 0 || moving || moving_buttons || seeking || scrolled || resized.held)
 			return false;
 		const bool closed = !std::exchange(drop, {}).choices.empty();
 		if (guide_area.Has(mouse_x, mouse_y))
@@ -293,8 +335,7 @@ namespace camera
 		}
 		drop_area = { Clamp(static_cast<int>(drop.x), 0, std::max(canvas.width - width, 0)), Clamp(static_cast<int>(drop.y), 0, std::max(canvas.height - height, 0)), width, height };
 		const auto& area = drop_area;
-		canvas.Fill({ area.x - 1, area.y - 1, area.width + 2, area.height + 2 }, ACCENT);
-		canvas.Fill(area, BACKGROUND);
+		DrawPopup(canvas, area);
 		canvas.Text(area.x + GAP, area.y + 4, Fit(canvas, drop.title, area.width - 2 * GAP), ACCENT);
 		canvas.Fill({ area.x + GAP, area.y + row_height - 1, area.width - 2 * GAP, 1 }, { 1, 1, 1, 0.2f });
 		drop_places.clear();

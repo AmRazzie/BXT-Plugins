@@ -343,7 +343,7 @@ namespace camera
 				break;
 			}
 			if (guide.done) {
-				text = "This is the whole menu, and " + MenuKey() + " closes it. Drag its top to move it, and drag its edges or corners to change its size. "
+				text = "This is the whole menu, and " + MenuKey() + " closes it. Drag its top to move it, and drag its bottom right corner to change its size. "
 					"The menus on your screen can do that too.";
 			} else if (Typing()) {
 				text = "Press the key that should open the menu.";
@@ -505,8 +505,11 @@ namespace camera
 		const auto& area = guide_area;
 
 		// The background isn't transparent, because it's the most important thing now.
-		canvas.Fill(area, BACKGROUND);
-		canvas.Fill({ area.x, area.y, area.width, 2 }, ACCENT);
+		if (canvas.styled)
+			DrawPopup(canvas, area);
+		else
+			canvas.Fill(area, BACKGROUND);
+		canvas.Fill({ area.x + (canvas.styled ? PANEL_RADIUS : 0), area.y, area.width - (canvas.styled ? 2 * PANEL_RADIUS : 0), 2 }, ACCENT);
 		int y = area.y + GAP;
 		canvas.Text(area.x + GAP, y, heading, ACCENT);
 		if (counts) {
@@ -522,7 +525,7 @@ namespace camera
 		const auto draw = [&](GuideButton& button, int x) {
 			button.area = { x, y, canvas.TextWidth(button.text) + 2 * GAP, row_height };
 			const bool hover = usable && button.area.Has(mouse_x, mouse_y) && !guide.held;
-			canvas.Fill(button.area, hover ? HOVER : button.main ? SELECTED : BUTTON);
+			canvas.Box(button.area, hover ? HOVER : button.main ? SELECTED : BUTTON, RADIUS);
 			canvas.Text(x + GAP, y + (row_height - canvas.line) / 2, button.text, button.main ? ACCENT : WHITE);
 			guide_buttons.push_back(button);
 			return x + button.area.width + 4;
