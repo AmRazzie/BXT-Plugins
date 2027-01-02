@@ -650,6 +650,9 @@ static struct
 	bool shows = false;
 	int shown = 0, frames = 0;
 	float x = 0, y = 0, width = 1280, height = 720;
+	bool bar = false, refused = false;
+	int bar_opens = 0, bar_closes = 0;
+	float top = 0;
 } shared;
 
 static void Record(const char* what, float x, float y, float width, float height, const float* color, float extra)
@@ -669,7 +672,13 @@ static void AddSharedMenus(bxt_api& api)
 			{ 1, 176 / 255.0f, 26 / 255.0f, 1 }, { 16 / 255.0f, 17 / 255.0f, 20 / 255.0f, 0.96f }, { 35 / 255.0f, 38 / 255.0f, 43 / 255.0f, 1 },
 			{ 48 / 255.0f, 52 / 255.0f, 58 / 255.0f, 1 }, { 244 / 255.0f, 244 / 255.0f, 242 / 255.0f, 1 }, { 190 / 255.0f, 196 / 255.0f, 203 / 255.0f, 1 },
 			{ 86 / 255.0f, 91 / 255.0f, 97 / 255.0f, 1 }, { 53 / 255.0f, 56 / 255.0f, 61 / 255.0f, 1 }, { 1, 148 / 255.0f, 139 / 255.0f, 1 } };
+		look.top = shared.top;
 		*out = look;
+	};
+	api.menu_open = [](bxt_plugin*, int open) {
+		shared.bar = open != 0;
+		++(open ? shared.bar_opens : shared.bar_closes);
+		return 1;
 	};
 	api.menu_begin = [](bxt_plugin*) { shared.calls.clear(); shared.text.clear(); return 1; };
 	api.menu_end = [](bxt_plugin*) { ++shared.frames; };
@@ -697,6 +706,8 @@ static void AddSharedMenus(bxt_api& api)
 		shared.calls += "\n";
 	};
 	api.mouse_show = [](bxt_plugin*, float) {
+		if (shared.refused)
+			return 0;
 		if (!std::exchange(shared.shows, true)) {
 			shared.x = shared.width / 2;
 			shared.y = shared.height / 2;
@@ -5689,6 +5700,33 @@ static void TestSharedLook()
 	Command("bxt_camera_menu");
 	DrawFrame();
 	CHECK(!shows("Studio\n"));
+
+	// With the bar for switching menus, the plugin system is told while the whole menu is open, and it stays below the bar.
+	version = 12;
+	shared.top = 100;
+	fake.cvars["bxt_camera_menu_keys"] = "pointer=ALT";
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(shared.bar && shows("Studio\n") && shared.places.at("Studio").second >= 100);
+	// Another menu opens, also while Studio doesn't have the pointer.
+	camera::MenuMouseLost(nullptr, "", nullptr);
+	DrawFrame();
+	CHECK(!shared.bar && !shows("Studio\n"));
+	// Pinned things don't open the bar, and don't get the pointer while another menu has it.
+	Command("bxt_camera_menu");
+	DrawFrame();
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(!shared.bar);
+	const int opens = shared.bar_opens;
+	shared.refused = true;
+	key(K_ALT, 1);
+	DrawFrame();
+	CHECK(!shared.shows && shared.bar_opens == opens);
+	key(K_ALT, 0);
+	DrawFrame();
+	shared.refused = false;
+	shared.top = 0;
 
 	version = 3;
 	shared.calls.clear();

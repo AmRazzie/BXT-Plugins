@@ -748,6 +748,8 @@ namespace camera
 		}
 
 		bool shared_pointer = false; // The plugin system shows it, and draws it.
+		bool pointer_refused = false; // The menu of another plugin has it.
+		bool bar_open = false; // The plugin system knows that the whole menu is open.
 		int pointer_key = 0; // The player holds it to use the menu, or a right click kept the pointer after that.
 		bool pointer_down = false, pointer_stays = false;
 		bool shows_hud = false; // The HUD was hidden when the player pressed that key.
@@ -833,8 +835,9 @@ namespace camera
 			explicit MenuCanvas(const bxt_menu_look& look)
 			{
 				styled = true;
-				own_pointer = !shared_pointer;
+				own_pointer = !shared_pointer && !pointer_refused;
 				width = static_cast<int>(look.width);
+				top = static_cast<int>(std::ceil(look.top));
 				height = static_cast<int>(look.height);
 				// The rows are line + 8 high.
 				line = std::max(static_cast<int>(look.row_height) - 8, static_cast<int>(look.text_size) + 3);
@@ -935,20 +938,43 @@ namespace camera
 			return true;
 		}
 
+		// Tells the plugin system while the whole menu is open, which shows the bar for switching menus and closes the
+		// menus of other plugins. Pinned things don't count.
+		void SyncBar()
+		{
+			if (api->version < 12)
+				return;
+			const bool wanted = menu.IsOpen() && !LoadedMap().empty();
+			if (wanted && !bar_open) {
+				bar_open = api->menu_open(plugin, 1) != 0;
+			} else if (!wanted && bar_open) {
+				api->menu_open(plugin, 0);
+				bar_open = false;
+			}
+		}
+
 		// Shows the pointer that all menus share while a menu has the mouse, and follows it. Showing it also closes the menu
 		// of another plugin.
 		void SyncPointer()
 		{
 			if (!HasSharedMenus())
 				return;
+			// This is first, as the pointer can only be shown then while another menu is open.
+			SyncBar();
 			// While the player turns a camera, the mouse is read for that instead.
 			const bool wanted = MenuHasMouse() && !control::Turning();
 			if (wanted && !shared_pointer) {
 				shared_pointer = api->mouse_show(plugin, 0) != 0;
+				// The menu of another plugin has it, and pinned things don't close that.
+				pointer_refused = !shared_pointer && api->version >= 12;
 			} else if (!wanted && shared_pointer) {
 				api->mouse_hide(plugin);
 				shared_pointer = false;
 			}
+			if (!wanted)
+				pointer_refused = false;
+			if (pointer_refused)
+				menu.PointAt(-1, -1);
 			float x = 0, y = 0;
 			if (shared_pointer && api->menu_mouse(plugin, &x, &y))
 				menu.PointAt(x, y);
@@ -968,6 +994,10 @@ namespace camera
 	void BXT_CALL MenuMouseLost(bxt_plugin*, const char*, void*)
 	{
 		shared_pointer = false;
+		if (bar_open) {
+			api->menu_open(plugin, 0);
+			bar_open = false;
+		}
 		// Loading takes it away too, and then the menu stays.
 		if (LoadedMap().empty())
 			return;
@@ -1106,7 +1136,7 @@ namespace camera
 	void MoveMenuPointer(cl_enginefunc_t& client, const Vec3& turned)
 	{
 		// The plugin system moves that one.
-		if (shared_pointer)
+		if (shared_pointer || pointer_refused)
 			return;
 		const auto setting = [&](const char* name) { return client.pfnGetCvarFloat(const_cast<char*>(name)); };
 		const float x = setting("m_yaw") * setting("sensitivity"), y = setting("m_pitch") * setting("sensitivity");
@@ -1294,6 +1324,7 @@ namespace camera
 			++menu_uses;
 			UpdateSettings();
 			menu.Open();
+			SyncBar();
 			// This closes the menu of another plugin. Without the key for the pointer, it's given back right away.
 			if (HasSharedMenus() && !shared_pointer)
 				shared_pointer = api->mouse_show(plugin, 0) != 0;
@@ -1581,7 +1612,7 @@ namespace camera
 		SyncPointer();
 		// What is about places in the level is in pixels, and the menus are in their own units.
 		GameCanvas canvas(screen);
-		canvas.own_pointer = !shared_pointer;
+		canvas.own_pointer = !shared_pointer && !pointer_refused;
 		if (pick::Active()) {
 			pick::Draw(canvas);
 			menu.DrawPointer(canvas);

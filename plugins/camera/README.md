@@ -29,7 +29,7 @@ This page is about everything else:
 1. Copy the whole `camera` folder to `bxt_plugins`, next to `BunnymodXT-Plugin.dll`.
 2. Run `bxt_plugins_enable 1` in the console, and then `bxt_plugins_load camera`. You only need to do this once.
 
-The plugin is made for versions 3248, 4554 and 6153 of the game, and works with `sv_cheats 0`. It needs a library with plugin API 11, which draws the menus.
+The plugin is made for versions 3248, 4554 and 6153 of the game, and works with `sv_cheats 0`. It needs a library with plugin API 12, which draws the menus and the bar for switching between them.
 
 | File | What it is |
 | --- | --- |

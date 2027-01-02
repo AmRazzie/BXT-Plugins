@@ -3256,7 +3256,7 @@ namespace camera
 		};
 		// All tabs have the same size, so the ones with fewer buttons have more room for their lists.
 		const int most_buttons = std::max({ footer(MenuTab::CAMERAS, MenuPage::MAIN), footer(MenuTab::DEMOS, MenuPage::MAIN), footer(MenuTab::SAVES, MenuPage::MAIN) });
-		const int room = canvas.height - 2 * GAP - header - most_buttons;
+		const int room = canvas.height - canvas.top - 2 * GAP - header - most_buttons;
 		int camera_rows = Clamp(room / row_height, 1, size.rows > 0 ? size.rows : MOST_ROWS);
 		panel_others = header + most_buttons;
 		PlaceDetached(canvas);
@@ -3297,6 +3297,8 @@ namespace camera
 			else
 				FindRoom(canvas, picture);
 		}
+		// The bar for switching menus is at the top of the screen.
+		panel.y = std::max(panel.y, canvas.top);
 		title = { panel.x, panel.y, width, header };
 		if (mouse_x < 0) {
 			mouse_x = panel.x + panel.width / 2.0f;

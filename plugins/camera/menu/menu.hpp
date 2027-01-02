@@ -41,6 +41,7 @@ namespace camera
 
 		bool styled = false;
 		bool own_pointer = true; // Otherwise the plugin system draws it.
+		int top = 0; // The menu stays below this, as the bar for switching menus is there.
 
 		int width = 640, height = 480, line = 16;
 	};
