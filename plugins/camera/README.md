@@ -47,7 +47,7 @@ To update, run `bxt_plugins_reload camera`, copy the new files over the old ones
 
 To look around before you place one, run `bxt_camera_freecam` and fly to the right place first.
 
-Buttons for all of this are in the top right corner of your screen. Hold Alt to get the mouse, and click them. The pins on them put them into the menu, if you don't want them there.
+Buttons for all of this are in the top right corner of your screen. Hold Alt to get the mouse, and click them. If you don't want them there, click their pins: then they only show next to the menu.
 
 Give the menu a key for everything else:
 

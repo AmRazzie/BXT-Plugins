@@ -3566,7 +3566,7 @@ namespace camera
 		const bool shows_results = searching && !search.empty();
 		actions_button = {};
 		const bool cameras_tab = tab == MenuTab::CAMERAS || tab == MenuTab::PATH;
-		if (Beside() && !shows_results && tab != MenuTab::OPTIONS) {
+		if (Beside() && !shows_results && tab != MenuTab::OPTIONS && (tab != MenuTab::DEMOS || SelectedDemo())) {
 			const int side = tab == MenuTab::DEMOS ? 0 : inside * 32 / 100;
 			DrawHeader(canvas, { left, list.y, inside, row_height }, side);
 			list.y += row_height + 4;

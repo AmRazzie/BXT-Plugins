@@ -41,6 +41,9 @@ The menu and the pinned menus look like the **Plugins** menu of Bunnymod XT. The
 
 ## Using it
 
+- **Above the list and the settings** is the name of the camera or save that you chose, with **Actions**: a click lists everything that you can do with it.
+- **+ New camera** below the list adds one, and **?** next to it starts the guide.
+- A setting with **an arrow** opens a list of all its values.
 - Click a tab or press Tab to change it.
 - **Left click** a setting for its next value, and **right click** it for the one before. Drag the sliders, or use the arrow keys.
 - The mouse wheel only scrolls lists. You can also drag the bar at their side.
@@ -50,7 +53,7 @@ The menu and the pinned menus look like the **Plugins** menu of Bunnymod XT. The
 - **Drag the top** of the menu to move it, and **the dots in its bottom right corner** to change its size. **Position** and **Size** in the options, under **Menu** and **Look**, bring back the normal ones.
 - **Hold MOUSE3** and move the mouse to [turn the selected camera](CAMERAS.md#turning-it-in-the-menu).
 
-These buttons are on every tab:
+**Controls**, next to the menu, has the buttons for every tab:
 
 | Button | What it does |
 | --- | --- |
@@ -120,13 +123,17 @@ With **These keys work** in the options, or `bxt_camera_game_keys 1`, the keys o
 
 ## Pinned menus
 
-**Controls** and **Buttons** are on your screen from the start, in the top right corner. The pin on each of them puts it into the menu, and it stays there. The pins in the lower right corner of the menu put its parts on your screen again.
+While the menu is open, **Controls**, **Buttons** and the **Demo menu** are next to it. Each has a pin. **Pinned** (the pin is orange), it stays on your screen after you close the menu. Not pinned, it closes with the menu. **Pinned menus** at the top of the menu lists them all, and a click pins or unpins one, also your own menus.
 
-| Pin | What stays on the screen |
+| Menu | What it has |
 | --- | --- |
 | **Controls** | The buttons that every tab has. |
 | **Buttons** | The buttons of the tab for cameras or paths, with small tabs to change between them. |
-| **Demo menu** | A small menu with the list of demos, the timeline and the buttons for playing. This pin is on the tab **Demos**. |
+| **Demo menu** | A small menu with the list of demos, the timeline and the buttons for playing. It's hidden while the menu shows the tab **Demos**, which has the same. |
+
+**Controls** and **Buttons** are pinned from the start, in the top right corner. You can drag each one. Where you put one that isn't pinned only counts until you close the game.
+
+Without the look that all plugin menus share, these buttons are at the bottom of the menu instead, and the pins in its lower right corner put them on your screen.
 
 - To click them in the game, hold Alt, or the key that you chose for [**Keybind to use the mouse**](#playing-while-the-menu-is-open). While you hold it, your mouse moves the pointer and doesn't turn you, and the keys on the buttons work. While a demo plays, the keys also work without holding it.
 - Without such a key, the keys on the buttons always work in the game, also if **These keys work** is only on for the menu. Keys for moving, shooting and other commands that start with `+` stay as they are then, so buttons with such a key don't show it.
