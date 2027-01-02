@@ -86,6 +86,10 @@ The name starts with `engine:`, `client:`, `server:` or `sdl:`. The functions an
 
 `sdk/hlsdk.hpp` has the parts of the Half-Life SDK that go with them. The [camera](../plugins/camera) is an example of a plugin that uses most of this.
 
+## Menus
+
+A plugin with a menu puts `"menu"` and, if the folder's name isn't a good one, `"title"` in `plugin.json`. Since API 12, call `menu_open` when the full menu opens and closes, before `mouse_show`, and keep the menu below `bxt_menu_look.top`. Then there's a bar for switching between menus, and only one is open at a time. It works however the menu is drawn. `sdk/bxt_plugin.h` describes it.
+
 ## Working with other plugins
 
 Several plugins can change the same function, both with `hook_bxt` and, since version 5, with `hook`. The plugin that was loaded last is called first, and the function it calls next is the one of the plugin before it. If a plugin doesn't call the next function, the plugins before it don't run either. In older versions `hook` returns 0 for the second plugin.

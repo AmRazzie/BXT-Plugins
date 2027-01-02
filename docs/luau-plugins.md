@@ -98,6 +98,15 @@ In the `"world"` event:
 | `world:box(corner, corner)`, `world:wirebox(corner, corner)` | |
 | `world:pyramid(base, width, height)`, `world:sphere(center, radius)` | |
 
+### The bar above menus, and one menu at a time
+
+While a menu is open, there's a bar at the top of the screen for switching to the menus of other plugins. Only one menu is open at a time. This works for every menu, also one that draws everything itself. Needs API 12.
+
+1. Put `"api": 12` and `"menu": "bxt_my_menu"` in `plugin.json`. The command has to open the menu, and close it when it's open. `"title"` is the name on the bar, and without it the folder's name is used.
+2. Call `bxt.menu.open(true)` when the menu opens, **before** `bxt.mouse.show()`, and `bxt.menu.open(false)` when it closes. Only do this for the full menu, not for things that stay on the screen without it, such as pinned buttons.
+3. On `"mouse_lost"`, close the menu. It also comes when another menu opens, even if your plugin doesn't have the pointer.
+4. Keep the menu below the bar, which is `bxt.menu.look().top` units high (`top * scale` pixels).
+
 ### Entities
 
 These need a running server, so they return `nil` or an empty list in demos and on other servers.
