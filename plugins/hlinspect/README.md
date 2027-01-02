@@ -77,7 +77,7 @@ Click a tab or press Tab to change it. **Left click** a setting for its next val
 
 **Search**, or I, finds monsters, settings and keys in all tabs. Enter or a click goes there, and Esc ends the search.
 
-Drag the top of the menu to move it, and an edge or a corner to change its size.
+Drag the top of the menu to move it, and its corner at the bottom right, its right edge or its bottom edge to change its size.
 
 ### Clicking monsters in the level
 

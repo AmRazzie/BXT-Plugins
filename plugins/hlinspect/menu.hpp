@@ -30,6 +30,9 @@ namespace hli
 		virtual int TextWidth(const std::string& text, bool bold = false) = 0;
 		// These are only needed for the menu.
 		virtual void Border(const Area&, const Color&, int) {}
+		// For the key on a button.
+		virtual void SmallText(int x, int y, const std::string& text, const Color& color) { Text(x, y, text, color); }
+		virtual int SmallTextWidth(const std::string& text) { return TextWidth(text); }
 		virtual void Circle(int, int, int, const Color&) {}
 		virtual void CloseIcon(const Area&, const Color&) {}
 
@@ -41,10 +44,12 @@ namespace hli
 	inline Color BACKGROUND{ 0.063f, 0.067f, 0.078f, 0.96f }, TITLE{ 0.137f, 0.149f, 0.169f }, CONTROL{ 0.188f, 0.204f, 0.227f },
 		WHITE{ 0.957f, 0.957f, 0.949f }, GRAY{ 0.745f, 0.769f, 0.796f }, ACCENT{ 1, 0.69f, 0.102f }, BORDER{ 0.337f, 0.357f, 0.38f },
 		DIVIDER{ 0.208f, 0.22f, 0.239f };
+	// Made from the player's colors in the same way as in the Plugins menu, when the menu is drawn.
+	inline Color HOVER{ 0.125f, 0.135f, 0.153f }, BUTTON_HOVER{ 0.28f, 0.3f, 0.32f }, SELECTED{ 0.28f, 0.21f, 0.086f },
+		TAB{ 0.22f, 0.17f, 0.082f }, CATEGORY{ 0.204f, 0.163f, 0.089f };
 	// These aren't in the player's look.
-	inline const Color FOOTER{ 0.051f, 0.055f, 0.067f }, HOVER{ 0.255f, 0.278f, 0.314f }, SELECTED{ 0.286f, 0.216f, 0.106f },
-		TAB{ 0.22f, 0.176f, 0.106f }, CATEGORY{ 0.204f, 0.169f, 0.106f }, CATEGORY_TEXT{ 1, 0.745f, 0.278f }, ON_ACCENT{ 0.067f, 0.071f, 0.078f },
-		SWITCH_OFF{ 0.38f, 0.408f, 0.447f }, DISABLED{ 0.43f, 0.45f, 0.48f }, GREEN{ 0.43f, 0.86f, 0.43f }, DARK{ 0, 0, 0, 0.5f };
+	inline const Color ON_ACCENT{ 0.067f, 0.071f, 0.078f }, SWITCH_OFF{ 0.38f, 0.408f, 0.447f }, DISABLED{ 0.43f, 0.45f, 0.48f },
+		GREEN{ 0.43f, 0.86f, 0.43f }, DARK{ 0, 0, 0, 0.5f };
 
 	// What a key can do. The ones from PICK on are also buttons.
 	enum class Action { NONE, POINTER, OPEN, NEXT_TAB, SEARCH, OPTIONS, PICK, TRACK, TRACK_TYPE, RENAME, TRACK_ALL, STOP_ALL, HIDE, KEEP_POINTER, COUNT };

@@ -425,7 +425,8 @@ namespace hli::input
 			{
 				width = static_cast<int>(look.width);
 				height = static_cast<int>(look.height);
-				line = static_cast<int>(look.text_size) + 3;
+				// The same heights as in the Plugins menu.
+				line = 18 + std::max(static_cast<int>(std::lround((look.text_size - 13) * 1.4f)), 0);
 				row = std::max(static_cast<int>(look.row_height), line + 2);
 				const auto color = [](const float* from) { return Color{ from[0], from[1], from[2], from[3] }; };
 				ACCENT = color(look.accent);
@@ -436,6 +437,14 @@ namespace hli::input
 				GRAY = color(look.gray_text);
 				BORDER = color(look.border);
 				DIVIDER = color(look.divider);
+				const auto mix = [](const Color& from, const Color& to, float part) {
+					return Color{ from.r + (to.r - from.r) * part, from.g + (to.g - from.g) * part, from.b + (to.b - from.b) * part, 1 };
+				};
+				HOVER = mix(BACKGROUND, CONTROL, 0.5f);
+				BUTTON_HOVER = mix(CONTROL, WHITE, 0.12f);
+				SELECTED = mix(BACKGROUND, ACCENT, 0.235f);
+				TAB = mix(BACKGROUND, ACCENT, 0.18f);
+				CATEGORY = mix(BACKGROUND, ACCENT, 0.15f);
 			}
 
 			void Fill(const Area& area, const Color& color, int radius) override
@@ -459,6 +468,17 @@ namespace hli::input
 			int TextWidth(const std::string& text, bool bold) override
 			{
 				return static_cast<int>(std::ceil(api->menu_text_width(plugin, text.c_str(), bold ? BXT_FONT_BOLD : BXT_FONT_NORMAL)));
+			}
+
+			void SmallText(int x, int y, const std::string& text, const Color& color) override
+			{
+				if (!text.empty())
+					api->menu_text(plugin, F(x), F(y), F(SmallTextWidth(text) + 2), F(line), text.c_str(), &color.r, BXT_FONT_SMALL, BXT_ALIGN_LEFT);
+			}
+
+			int SmallTextWidth(const std::string& text) override
+			{
+				return static_cast<int>(std::ceil(api->menu_text_width(plugin, text.c_str(), BXT_FONT_SMALL)));
 			}
 
 			void Circle(int x, int y, int diameter, const Color& color) override

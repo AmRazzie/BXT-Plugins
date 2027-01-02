@@ -261,6 +261,7 @@ namespace
 	int (__cdecl* hud_key_event)(int, int, const char*);
 	void (__cdecl* hud_vid_init)();
 	bool in_menu = false;
+	hli::Area window; // The last one with round corners and a line around it.
 
 	// The shared pointer of the plugin system, and another menu that can take it.
 	bool pointer_shown = false, pointer_lost = false, key_is_down = false, key_kept = false;
@@ -543,6 +544,8 @@ namespace
 				<< int(color[0] * 255) << ',' << int(color[1] * 255) << ',' << int(color[2] * 255) << ")' fill-opacity='" << color[3] << "'/>\n";
 		};
 		api.menu_border = [](bxt_plugin*, float x, float y, float w, float h, const float* color, float radius) {
+			if (radius == 7)
+				window = { static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), static_cast<int>(h) };
 			picture << "<rect x='" << x << "' y='" << y << "' width='" << w << "' height='" << h << "' rx='" << radius << "' fill='none' stroke='rgb("
 				<< int(color[0] * 255) << ',' << int(color[1] * 255) << ',' << int(color[2] * 255) << ")'/>\n";
 		};
@@ -1141,14 +1144,25 @@ namespace
 		Frame();
 		Check(cvars["hli_menu_position"] == "1.0000 1.0000", "the menu is in the corner, at " + cvars["hli_menu_position"]);
 		Has("CloseIcon");
-		const auto corner = *Find("HLInspect");
-		const float left = corner.x - 8.0f, top = corner.y - 5.0f;
-		MoveTo(left + 1, top + 1);
+		cvars["hli_menu_position"] = "0 0";
+		Frame();
+		// Only the right and the bottom change the size.
+		const auto old_window = window;
+		MoveTo(old_window.x + 1.0f, old_window.y + 1.0f);
 		SendKey(K_MOUSE1, 1);
-		MoveTo(left + 41, top + 61);
+		MoveTo(old_window.x + 41.0f, old_window.y + 61.0f);
 		SendKey(K_MOUSE1, 0);
 		Frame();
-		Check(Find("HLInspect")->y > corner.y + 20 && cvars["hli_menu_size"] != "", "the size of the menu");
+		Check(window.width == old_window.width && window.height == old_window.height, "the top left doesn't change the size");
+		cvars["hli_menu_position"] = "0 0";
+		Frame();
+		MoveTo(window.x + window.width - 4.0f, window.y + window.height - 4.0f);
+		SendKey(K_MOUSE1, 1);
+		MoveTo(window.x + window.width + 60.0f, window.y + window.height - 70.0f);
+		SendKey(K_MOUSE1, 0);
+		Frame();
+		Check(window.x == old_window.x && window.y == old_window.y && window.width > old_window.width && window.height < old_window.height && cvars["hli_menu_size"] != "",
+			"the corner at the bottom right changes the size");
 		cvars["hli_menu_size"] = cvars["hli_menu_position"] = "";
 
 		// A right click on a free place keeps the pointer.

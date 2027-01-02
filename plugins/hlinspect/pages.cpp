@@ -447,7 +447,7 @@ namespace hli
 				Note("Size and colors: see the Plugins menu"),
 				Variable(ActionName(Action::KEEP_POINTER), cvars.menu_keep_pointer, ActionHelp(Action::KEEP_POINTER)),
 				Automatic("Position", cvars.menu_position, "Drag the top of the menu to move it."),
-				Automatic("Size", cvars.menu_size, "Drag an edge or a corner of the menu to change its size."),
+				Automatic("Size", cvars.menu_size, "Pull the corner at the bottom right to change the size."),
 			}, keys };
 		}
 
