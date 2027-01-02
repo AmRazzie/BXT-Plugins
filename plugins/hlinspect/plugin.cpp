@@ -107,14 +107,21 @@ namespace hli
 		return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 	}
 
+	bxt_menu_look Look()
+	{
+		bxt_menu_look look = {};
+		api->menu_look(plugin, &look, sizeof(look));
+		return look;
+	}
+
 	bool Hidden()
 	{
-		return api->version >= 9 && api->hud_hidden(plugin);
+		return api->hud_hidden(plugin);
 	}
 
 	bool KeysOff()
 	{
-		return api->version >= 9 && api->keys_off(plugin);
+		return api->keys_off(plugin);
 	}
 
 	namespace
@@ -143,12 +150,10 @@ namespace hli
 				{ cvars.bigmomma, "hli_bigmomma", "0" },
 				{ cvars.demo, "hli_demo", "1" },
 				{ cvars.preset_auto, "hli_preset_auto", "1" },
-				{ cvars.menu_speed, "hli_menu_speed", "1" },
-				{ cvars.menu_transparency, "hli_menu_transparency", "10" },
 				{ cvars.menu_position, "hli_menu_position", "" },
 				{ cvars.menu_size, "hli_menu_size", "" },
 				{ cvars.menu_keys, "hli_menu_keys", "" },
-				{ cvars.menu_keep_pointer, "hli_menu_keep_pointer", "0" },
+				{ cvars.menu_keep_pointer, "hli_menu_keep_pointer", "1" },
 			};
 			for (const auto& one : ALL) {
 				one.cvar = api->cvar(plugin, one.name, one.value);
@@ -165,9 +170,10 @@ namespace hli
 			show::Labels();
 			if (input::PointerOut())
 				pick::FindInView();
+			input::DrawOverlay();
 		}
 
-		void Handle(bxt_event event)
+		void Handle(bxt_event event, const char* text)
 		{
 			switch (event) {
 			case BXT_EVENT_FRAME:
@@ -181,9 +187,12 @@ namespace hli
 					demo::Record();
 				}
 				show::Hud();
-				// Before API 8 there's no event for them.
-				if (api->version < 8)
-					Labels();
+				break;
+			case BXT_EVENT_KEY:
+				input::Key(text);
+				break;
+			case BXT_EVENT_MOUSE_LOST:
+				input::PointerLost();
 				break;
 			case BXT_EVENT_LABELS:
 				Labels();
@@ -228,9 +237,9 @@ namespace hli
 			}
 		}
 
-		void BXT_CALL OnEvent(bxt_plugin*, const char*, void* event)
+		void BXT_CALL OnEvent(bxt_plugin*, const char* text, void* event)
 		{
-			Handle(static_cast<bxt_event>(reinterpret_cast<std::intptr_t>(event)));
+			Handle(static_cast<bxt_event>(reinterpret_cast<std::intptr_t>(event)), text);
 		}
 	}
 }
@@ -241,8 +250,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 {
 	api = bxt;
 	plugin = self;
-	if (api->version < 7) {
-		Print("hlinspect needs a newer version of Bunnymod XT, with plugin API 7.");
+	if (api->version < 11) {
+		Print("hlinspect needs a newer version of Bunnymod XT, with plugin API 11.");
 		return 0;
 	}
 	if (!AddCvars() || !AddCommands() || !input::Hook())
@@ -250,8 +259,7 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 
 	presets::Read();
 	for (const auto event : { BXT_EVENT_FRAME, BXT_EVENT_HUD, BXT_EVENT_WORLD, BXT_EVENT_MAP, BXT_EVENT_DEMO_RECORD, BXT_EVENT_DEMO_PLAY,
-			BXT_EVENT_DEMO_STOP, BXT_EVENT_DEMO_DATA, BXT_EVENT_UNLOAD, BXT_EVENT_LABELS })
-		if (event != BXT_EVENT_LABELS || api->version >= 8)
-			api->on(plugin, event, OnEvent, reinterpret_cast<void*>(static_cast<std::intptr_t>(event)));
+			BXT_EVENT_DEMO_STOP, BXT_EVENT_DEMO_DATA, BXT_EVENT_UNLOAD, BXT_EVENT_LABELS, BXT_EVENT_KEY, BXT_EVENT_MOUSE_LOST })
+		api->on(plugin, event, OnEvent, reinterpret_cast<void*>(static_cast<std::intptr_t>(event)));
 	return 1;
 }

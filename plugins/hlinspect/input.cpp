@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <iterator>
 #include <map>
 #include <set>
@@ -26,12 +27,7 @@ namespace hli::input
 	{
 		void (__cdecl* next_Key_Event)(int, int);
 		int (__cdecl* next_HUD_Key_Event)(int, int, const char*);
-		void (__cdecl* next_HUD_Init)();
 		void (__cdecl* next_HUD_VidInit)();
-		void (__cdecl* next_HUD_Redraw)(float, int);
-		void (__cdecl* original_CreateMove)(float, usercmd_t*, int);
-		void* create_move = nullptr; // The function that is hooked for that.
-
 		const char COMMAND[] = "hli_menu";
 		constexpr double SAME_MOMENT = 0.5;
 
@@ -49,7 +45,8 @@ namespace hli::input
 		std::map<int, double> pressed; // When, for keys that are held down.
 		bool shift = false;
 
-		bool mouse_started = false, turned_by_engine = false;
+		bool had_pointer = false; // HasMouse() at the last change.
+		bool no_pointer = false; // It couldn't be shown, for example while a level loads.
 
 		// Keys.
 
@@ -70,16 +67,31 @@ namespace hli::input
 			return picking || (menu.IsOpen() && (PointerKept() || !menu.HasPointerKey()));
 		}
 
+		// Reads where the shared pointer is, if this plugin has it.
+		void SyncPointer()
+		{
+			float x, y;
+			if (had_pointer && api->menu_mouse(plugin, &x, &y))
+				menu.MoveTo(x, y);
+		}
+
+		// Takes the shared pointer, which also closes the menu of another plugin, or gives it back. Only when something
+		// changes, so that this doesn't take it back from a menu that was opened after this one.
 		void UpdatePointer()
 		{
 			const bool has = HasMouse();
-			static bool had = false;
-			if (has == std::exchange(had, has))
+			if (has == had_pointer && !(has && no_pointer))
 				return;
-			mouse_started = false;
-			menu.Point(has);
-			if (!has)
+			had_pointer = has;
+			no_pointer = false;
+			if (has) {
+				no_pointer = !api->mouse_show(plugin, 0); // With the speed of all menus.
+			} else {
+				api->mouse_hide(plugin);
 				pick::Reset();
+			}
+			menu.Point(has);
+			SyncPointer();
 		}
 
 		void StopPointer()
@@ -117,6 +129,11 @@ namespace hli::input
 			return true;
 		}
 
+		bool IsMouseButton(int key)
+		{
+			return (key >= K_MOUSE1 && key < K_MOUSE1 + 5) || key == K_MWHEELUP || key == K_MWHEELDOWN;
+		}
+
 		bool OpenMenu()
 		{
 			if (Map().empty()) {
@@ -131,8 +148,8 @@ namespace hli::input
 			const bool console = ConsoleOpen();
 			if (console)
 				Print("Close the console to use the menu. To open it with a key: bind F9 hli_menu");
-			// The same key also closes it.
-			opened_with = !console && Now() - last_key_time < SAME_MOMENT ? last_key : 0;
+			// The same key also closes it. A mouse button is more likely a click, for example in the Plugins menu.
+			opened_with = !console && Now() - last_key_time < SAME_MOMENT && !IsMouseButton(last_key) ? last_key : 0;
 			frames_without_hud = 0;
 			picking = false;
 			menu.Open();
@@ -321,7 +338,7 @@ namespace hli::input
 				return true;
 			}
 			// The system repeats Esc if it's still held after it did something here.
-			if (key == K_ESCAPE && !ForMenu(key) && taken.count(key))
+			if (key == K_ESCAPE && !ForMenu(key) && taken.count(key) && Repeated(key))
 				return true;
 			// The engine would open its own menu with this.
 			if (key == K_ESCAPE && menu.IsOpen() && !ForMenu(key)) {
@@ -378,221 +395,6 @@ namespace hli::input
 			return next_HUD_Key_Event(down, key, binding);
 		}
 
-		// The mouse. The game turns the player with it, in many different ways, so this lets it turn from straight ahead and looks
-		// how far it got. That also has the player's sensitivity in it.
-
-		cvar_t* FindVariable(const char* name)
-		{
-			const auto client = Client();
-			return client && client->pfnGetCvarPointer ? client->pfnGetCvarPointer(name) : nullptr;
-		}
-
-		// Without mouse look, the game uses the mouse to walk instead of looking up and down, so it's always on for the time of this.
-		struct MouseLook
-		{
-			struct Button
-			{
-				int down[2], state;
-			};
-
-			Button* button = nullptr;
-			int old = 0;
-
-			MouseLook()
-			{
-				if (const auto find = reinterpret_cast<Button* (__cdecl*)(const char*)>(api->symbol(plugin, "client", "KB_Find")))
-					button = find("in_mlook");
-				if (button)
-					old = std::exchange(button->state, button->state | 1);
-			}
-
-			~MouseLook()
-			{
-				if (button)
-					button->state = old;
-			}
-		};
-
-		// With +strafe, the game walks with the mouse instead of turning. A demo can also have that from the player who recorded it.
-		// These make the mouse so strong that it's easy to see in the movement, and then how far it went.
-		struct MouseWalk
-		{
-			static constexpr float STRENGTH = 10000000, LEAST = 100000;
-
-			struct Variable
-			{
-				cvar_t* cvar;
-				float old;
-
-				Variable(const char* name, float value)
-					: cvar(FindVariable(name)), old(cvar ? cvar->value : 0)
-				{
-					if (cvar)
-						cvar->value = value;
-				}
-
-				~Variable()
-				{
-					if (cvar)
-						cvar->value = old;
-				}
-			};
-
-			const Variable side{ "m_side", STRENGTH }, forward{ "m_forward", STRENGTH }, strafe{ "lookstrafe", 0 };
-
-			// Returns false if the mouse didn't do this.
-			bool Read(const usercmd_t& cmd, float& x, float& y) const
-			{
-				const auto moved = [](const Variable& variable, float movement) {
-					return variable.cvar && std::abs(movement) > LEAST ? movement / STRENGTH : 0;
-				};
-				x = moved(side, cmd.sidemove);
-				// In noclip, the mouse goes up and down instead.
-				y = -moved(forward, cmd.forwardmove) - moved(forward, cmd.upmove);
-				return x != 0 || y != 0;
-			}
-		};
-
-		float Setting(const char* name)
-		{
-			return Client()->pfnGetCvarFloat(const_cast<char*>(name));
-		}
-
-		// How far the mouse moved, in its own steps times the sensitivity. The player's angles stay as they are.
-		void ReadMouse(cl_enginefunc_t& client, float frame_time, usercmd_t* cmd, float& right, float& down)
-		{
-			float player[3], turned[3] = {};
-			client.GetViewAngles(player);
-			client.SetViewAngles(turned);
-			float x = 0, y = 0;
-			bool walked;
-			{
-				const MouseLook look;
-				const MouseWalk walk;
-				original_CreateMove(frame_time, cmd, 1);
-				walked = walk.Read(*cmd, x, y);
-			}
-			client.GetViewAngles(turned);
-			client.SetViewAngles(player);
-			std::copy(player, player + 3, &cmd->viewangles[0]);
-			if (walked) {
-				// The mouse doesn't move anymore, so this is only the player's keys.
-				usercmd_t keys = {};
-				original_CreateMove(0, &keys, 1);
-				client.SetViewAngles(player);
-				cmd->forwardmove = keys.forwardmove;
-				cmd->sidemove = keys.sidemove;
-				cmd->upmove = keys.upmove;
-				right = x;
-				down = y;
-				return;
-			}
-			const float yaw = Setting("m_yaw"), pitch = Setting("m_pitch");
-			right = yaw != 0 ? -std::remainder(turned[1], 360.0f) / yaw : 0;
-			down = pitch != 0 ? turned[0] / pitch : 0;
-		}
-
-		void MovePointer(float right, float down)
-		{
-			// Without the sensitivity, so that the pointer is the same for everyone.
-			const float sensitivity = Setting("sensitivity"), speed = Number(cvars.menu_speed, 0.05f, 20);
-			if (sensitivity > 0)
-				menu.MoveMouse(right / sensitivity * speed, down / sensitivity * speed);
-		}
-
-		void __cdecl CL_CreateMove(float frame_time, usercmd_t* cmd, int active)
-		{
-			const auto client = Client();
-			if (!active || !client || !HasMouse()) {
-				original_CreateMove(frame_time, cmd, active);
-				return;
-			}
-			float right, down;
-			ReadMouse(*client, frame_time, cmd, right, down);
-			turned_by_engine = InDemo();
-			MovePointer(right, down);
-		}
-
-		// Gets how far the mouse moved since the last call, in pixels, and moves the pointer of Windows back to the middle of the
-		// window. Returns false if the player uses another window.
-		bool MoveSystemPointer(int middle_x, int middle_y, int& x, int& y)
-		{
-#ifdef _WIN32
-			static POINT last = {};
-			const HWND window = GetForegroundWindow();
-			DWORD process = 0;
-			RECT area;
-			POINT pointer;
-			if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId()
-				|| !GetWindowRect(window, &area) || !GetCursorPos(&pointer))
-				return false;
-			POINT middle = { middle_x, middle_y };
-			if (!PtInRect(&area, middle))
-				middle = { (area.left + area.right) / 2, (area.top + area.bottom) / 2 };
-			x = pointer.x - last.x;
-			y = pointer.y - last.y;
-			if (pointer.x != middle.x || pointer.y != middle.y)
-				SetCursorPos(middle.x, middle.y);
-			// With a scaled screen, this can be a little different from what was set.
-			if (!GetCursorPos(&last))
-				last = middle;
-			return true;
-#else
-			return false;
-#endif
-		}
-
-		// Not every engine asks for the player's movement while a demo plays, so this does. Some versions of the game don't use the
-		// mouse in demos either.
-		void MovePointerInDemo()
-		{
-			static enum { UNKNOWN, GAME, OWN } mouse = UNKNOWN;
-			const auto client = Client();
-			if (!client || !InDemo() || !HasMouse() || ConsoleOpen() || std::exchange(turned_by_engine, false)) {
-				mouse_started = false;
-				return;
-			}
-			float right = 0, down = 0;
-			if (original_CreateMove) {
-				usercmd_t unused = {};
-				ReadMouse(*client, 0, &unused, right, down);
-			}
-			if (mouse == UNKNOWN && (right != 0 || down != 0))
-				mouse = GAME;
-			if (mouse == GAME) {
-				MovePointer(right, down);
-				return;
-			}
-			int x = 0, y = 0;
-			if (!MoveSystemPointer(client->GetWindowCenterX(), client->GetWindowCenterY(), x, y)) {
-				mouse_started = false;
-				return;
-			}
-			// The first time only puts the pointer in the middle. The game can also move it, to a slightly different place. That
-			// looks like the mouse moves by the same distance in every frame, so this finds it and takes it away.
-			static int last_x = 0, last_y = 0, still_x = 0, still_y = 0;
-			static double since = 0;
-			constexpr double LONG_ENOUGH = 0.25;
-			if (!std::exchange(mouse_started, true)) {
-				last_x = last_y = still_x = still_y = 0;
-				since = Now();
-				return;
-			}
-			if (x != last_x || y != last_y) {
-				last_x = x;
-				last_y = y;
-				since = Now();
-			} else if (Now() - since >= LONG_ENOUGH) {
-				still_x = x;
-				still_y = y;
-			}
-			if (x == still_x && y == still_y)
-				return;
-			mouse = OWN;
-			const float speed = Number(cvars.menu_speed, 0.05f, 20);
-			menu.MoveMouse((x - still_x) * speed, (y - still_y) * speed);
-		}
-
 		// Drawing.
 
 		// The font of the game only has the letters of Western Europe.
@@ -616,6 +418,62 @@ namespace hli::input
 			return out;
 		}
 
+		// The menu, with the shared look of the menus of plugins. Its places are in the units of that.
+		struct MenuCanvas : Canvas
+		{
+			explicit MenuCanvas(const bxt_menu_look& look)
+			{
+				width = static_cast<int>(look.width);
+				height = static_cast<int>(look.height);
+				line = static_cast<int>(look.text_size) + 3;
+				row = std::max(static_cast<int>(look.row_height), line + 2);
+				const auto color = [](const float* from) { return Color{ from[0], from[1], from[2], from[3] }; };
+				ACCENT = color(look.accent);
+				BACKGROUND = color(look.background);
+				TITLE = color(look.title);
+				CONTROL = color(look.control);
+				WHITE = color(look.text);
+				GRAY = color(look.gray_text);
+				BORDER = color(look.border);
+				DIVIDER = color(look.divider);
+			}
+
+			void Fill(const Area& area, const Color& color, int radius) override
+			{
+				api->menu_fill(plugin, F(area.x), F(area.y), F(area.width), F(area.height), &color.r, F(radius));
+			}
+
+			void Border(const Area& area, const Color& color, int radius) override
+			{
+				api->menu_border(plugin, F(area.x), F(area.y), F(area.width), F(area.height), &color.r, F(radius));
+			}
+
+			void Text(int x, int y, const std::string& text, const Color& color, bool bold) override
+			{
+				// The menu has already cut it to its room.
+				if (!text.empty())
+					api->menu_text(plugin, F(x), F(y), F(TextWidth(text, bold) + 2), F(line), text.c_str(), &color.r,
+						bold ? BXT_FONT_BOLD : BXT_FONT_NORMAL, BXT_ALIGN_LEFT);
+			}
+
+			int TextWidth(const std::string& text, bool bold) override
+			{
+				return static_cast<int>(std::ceil(api->menu_text_width(plugin, text.c_str(), bold ? BXT_FONT_BOLD : BXT_FONT_NORMAL)));
+			}
+
+			void Circle(int x, int y, int diameter, const Color& color) override
+			{
+				api->menu_circle(plugin, F(x), F(y), F(diameter), &color.r);
+			}
+
+			void CloseIcon(const Area& area, const Color& color) override
+			{
+				api->menu_icon(plugin, F(area.x), F(area.y), F(area.width), F(area.height), BXT_ICON_CLOSE, &color.r);
+			}
+
+			static float F(int value) { return static_cast<float>(value); }
+		};
+
 		struct GameCanvas : Canvas
 		{
 			explicit GameCanvas(const bxt_screen& screen)
@@ -625,18 +483,18 @@ namespace hli::input
 				line = std::max(screen.line_height, 8);
 			}
 
-			void Fill(const Area& area, const Color& color) override
+			void Fill(const Area& area, const Color& color, int) override
 			{
 				FillRectangle(area, color);
 			}
 
-			void Text(int x, int y, const std::string& text, const Color& color) override
+			void Text(int x, int y, const std::string& text, const Color& color, bool) override
 			{
 				if (!text.empty())
 					api->draw_text(plugin, x, y, FontText(text).c_str(), &color.r);
 			}
 
-			int TextWidth(const std::string& text) override
+			int TextWidth(const std::string& text, bool) override
 			{
 				int length = 0, height = 0;
 				if (const auto client = Client())
@@ -645,55 +503,11 @@ namespace hli::input
 			}
 		};
 
-		void DrawOverlay()
+		// The screen in the units of the menu.
+		void UseMenuScreen()
 		{
-			frames_without_hud = 0;
-			if (!Hidden() && (menu.IsOpen() || picking)) {
-				bxt_screen screen;
-				api->screen(plugin, &screen);
-				GameCanvas canvas(screen);
-				menu.SetScreen(canvas.width, canvas.height);
-				if (menu.PointsBeside()) {
-					float x, y;
-					menu.PointerPlace(x, y);
-					pick::Draw(canvas, x, y);
-				}
-				if (picking) {
-					const std::string text = "Click monsters to track them, and right click them to stop that. The mouse wheel goes to the next one. Esc ends this.";
-					canvas.Text((canvas.width - canvas.TextWidth(text)) / 2, canvas.height / 6, text, ACCENT);
-				}
-				menu.Draw(canvas);
-				menu.DrawPointer(canvas);
-			}
-			pick::EndFrame();
-		}
-
-		// This is in front of what everything else draws on the HUD.
-		void __cdecl HUD_Redraw(float time, int intermission)
-		{
-			next_HUD_Redraw(time, intermission);
-			DrawOverlay();
-		}
-
-		void HookMouse()
-		{
-			const auto target = api->symbol(plugin, "client", "CL_CreateMove");
-			if (!target || target == create_move)
-				return;
-			create_move = target;
-			if (!api->hook(plugin, target, reinterpret_cast<void*>(CL_CreateMove), reinterpret_cast<void**>(&original_CreateMove)))
-				original_CreateMove = nullptr;
-		}
-
-		void __cdecl HUD_Init()
-		{
-			// The game can load its client library again.
-			if (create_move)
-				api->unhook(plugin, create_move);
-			create_move = nullptr;
-			original_CreateMove = nullptr;
-			HookMouse();
-			next_HUD_Init();
+			const auto look = Look();
+			menu.SetScreen(static_cast<int>(look.width), static_cast<int>(look.height));
 		}
 
 		void __cdecl HUD_VidInit()
@@ -708,14 +522,78 @@ namespace hli::input
 		}
 	}
 
+	void DrawOverlay()
+	{
+		frames_without_hud = 0;
+		if (!Hidden() && (menu.IsOpen() || picking)) {
+			SyncPointer();
+			bxt_screen screen;
+			api->screen(plugin, &screen);
+			GameCanvas canvas(screen);
+			// This is in the pixels of the HUD, where the level is.
+			int x, y;
+			if (menu.PointsBeside() && api->mouse_position(plugin, &x, &y))
+				pick::Draw(canvas, static_cast<float>(x), static_cast<float>(y));
+			if (picking) {
+				const std::string text = "Click monsters to track them, and right click them to stop that. The mouse wheel goes to the next one. Esc ends this.";
+				canvas.Text((canvas.width - canvas.TextWidth(text, false)) / 2, canvas.height / 6, text, ACCENT, false);
+			}
+			if (menu.IsOpen() && api->menu_begin(plugin)) {
+				MenuCanvas window(Look());
+				menu.Draw(window);
+				api->menu_end(plugin);
+			}
+		}
+		pick::EndFrame();
+	}
+
+	void Key(const std::string& name)
+	{
+		// The engine's letters are the small ones.
+		int code = name.size() == 1 ? static_cast<unsigned char>(name[0]) : 0;
+		for (int key = 1; key < 256 && !code; ++key)
+			if (SameName(KeyName(key), name))
+				code = key;
+		if (!code)
+			return;
+		const bool down = api->key_down(plugin) != 0;
+		SyncPointer();
+		if (down && KeysOff())
+			return;
+		bool take = Take(code, down);
+		// The game never gets the mouse buttons and the wheel while the pointer is out, so this is the only place for them.
+		if (!take && down && IsMouseButton(code))
+			take = PressInGame(code, "");
+		// The key for the pointer also has to reach the functions that see it being released.
+		if (take && !menu.IsPointerKey(code))
+			api->keep_key(plugin);
+		// Without the pointer, this key isn't seen being released. The plugin system then stops its repeats itself.
+		if (down && !had_pointer)
+			pressed.erase(code);
+	}
+
+	void PointerLost()
+	{
+		had_pointer = no_pointer = false;
+		pointer_down = false;
+		pressed.clear();
+		menu.Point(false);
+		pick::Reset();
+		// A level that ends takes it too, and then the menu takes it again in the next one.
+		if (Map().empty())
+			return;
+		picking = reopens = false;
+		menu.Close();
+		pointer_key = 0;
+		pointer_stays = kept_on = false;
+	}
+
 	bool Hook()
 	{
 		const struct { const char* name; void* detour; void** next; } FUNCTIONS[] = {
 			{ "engine:Key_Event", reinterpret_cast<void*>(Key_Event), reinterpret_cast<void**>(&next_Key_Event) },
 			{ "client:HUD_Key_Event", reinterpret_cast<void*>(HUD_Key_Event), reinterpret_cast<void**>(&next_HUD_Key_Event) },
-			{ "client:HUD_Init", reinterpret_cast<void*>(HUD_Init), reinterpret_cast<void**>(&next_HUD_Init) },
 			{ "client:HUD_VidInit", reinterpret_cast<void*>(HUD_VidInit), reinterpret_cast<void**>(&next_HUD_VidInit) },
-			{ "client:HUD_Redraw", reinterpret_cast<void*>(HUD_Redraw), reinterpret_cast<void**>(&next_HUD_Redraw) },
 		};
 		for (const auto& function : FUNCTIONS)
 			if (!api->hook_bxt(plugin, function.name, function.detour, function.next)) {
@@ -765,13 +643,12 @@ namespace hli::input
 		pointer_key = 0;
 		pointer_stays = kept_on = false;
 		picking = true;
-		bxt_screen screen;
-		api->screen(plugin, &screen);
-		menu.SetScreen(screen.width, screen.height);
-		menu.PutPointer(screen.width / 2.0f, screen.height / 2.0f);
+		UseMenuScreen();
 		pick::Reset();
+		// A pointer that is shown again is in the middle.
+		api->mouse_hide(plugin);
+		had_pointer = false;
 		UpdatePointer();
-		menu.Point(true);
 		return "";
 	}
 
@@ -794,7 +671,6 @@ namespace hli::input
 
 	void Frame()
 	{
-		HookMouse();
 		if ((KeysOff() || Hidden()) && (menu.IsOpen() || picking)) {
 			picking = reopens = false;
 			CloseMenu();
@@ -809,6 +685,7 @@ namespace hli::input
 		if (pointer_key && !menu.IsPointerKey(pointer_key))
 			StopPointer();
 		UpdatePointer();
+		SyncPointer();
 		// Without a HUD, for example in the main menu, it can't have the keys. Demos also have none while they load the next level,
 		// but then it stays.
 		constexpr int LONGEST = 30;
@@ -816,6 +693,5 @@ namespace hli::input
 			picking = reopens = false;
 			CloseMenu();
 		}
-		MovePointerInDemo();
 	}
 }

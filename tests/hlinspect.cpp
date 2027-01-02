@@ -260,14 +260,20 @@ namespace
 	void (__cdecl* key_event)(int, int);
 	int (__cdecl* hud_key_event)(int, int, const char*);
 	void (__cdecl* hud_vid_init)();
-	void (__cdecl* hud_redraw)(float, int);
-	void (__cdecl* create_move)(float, usercmd_t*, int);
 	bool in_menu = false;
 
-	void Fire(bxt_event event)
+	// The shared pointer of the plugin system, and another menu that can take it.
+	bool pointer_shown = false, pointer_lost = false, key_is_down = false, key_kept = false;
+	float pointer_x = 0, pointer_y = 0;
+	std::set<int> down_in_game, down_in_plugin, kept_keys;
+	bxt_menu_look look = { 1280, 720, 1, 13, 26, 1, { 1, 0.69f, 0.1f, 1 }, { 0.06f, 0.07f, 0.08f, 0.96f }, { 0.14f, 0.15f, 0.17f, 1 },
+		{ 0.19f, 0.2f, 0.23f, 1 }, { 0.96f, 0.96f, 0.95f, 1 }, { 0.75f, 0.77f, 0.8f, 1 }, { 0.34f, 0.36f, 0.38f, 1 }, { 0.21f, 0.22f, 0.24f, 1 },
+		{ 1, 0.58f, 0.55f, 1 } };
+
+	void Fire(bxt_event event, const char* text = "")
 	{
 		for (const auto& handler : events[event])
-			handler.first(nullptr, "", handler.second);
+			handler.first(nullptr, text, handler.second);
 	}
 
 	void __cdecl EngineKeyEvent(int key, int down)
@@ -299,7 +305,7 @@ namespace
 		return 1;
 	}
 
-	void __cdecl GameHudRedraw(float, int)
+	void GameHudRedraw()
 	{
 		Fire(BXT_EVENT_HUD);
 		Fire(BXT_EVENT_LABELS);
@@ -310,6 +316,51 @@ namespace
 	{
 		angles[1] -= 0.022f * 3 * std::exchange(mouse_right, 0.0f);
 		angles[0] += 0.022f * 3 * std::exchange(mouse_down, 0.0f);
+	}
+
+	bool IsMouseKey(int key)
+	{
+		return (key >= K_MOUSE1 && key < K_MOUSE1 + 5) || key == K_MWHEELUP || key == K_MWHEELDOWN;
+	}
+
+	void TellKey(int key, bool down)
+	{
+		auto name = hli::KeyName(key);
+		for (auto& letter : name)
+			letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+		key_is_down = down;
+		Fire(BXT_EVENT_KEY, name.c_str());
+	}
+
+	void SendKey(int key, int down)
+	{
+		if (!down) {
+			const bool was_kept = kept_keys.erase(key) != 0, was_in_game = down_in_game.erase(key) != 0;
+			if (down_in_plugin.erase(key) && pointer_shown)
+				TellKey(key, false);
+			if (!was_kept || was_in_game)
+				key_event(key, 0);
+			return;
+		}
+		if (!pointer_shown || key == '`' || console || (!IsMouseKey(key) && down_in_game.count(key))) {
+			if (!pointer_shown)
+				down_in_game.insert(key);
+			key_event(key, 1);
+			return;
+		}
+		down_in_plugin.insert(key);
+		key_kept = false;
+		TellKey(key, true);
+		if (key == K_ESCAPE && !key_kept && pointer_shown) {
+			pointer_shown = false;
+			pointer_lost = true;
+		}
+		if (key_kept || key == K_ESCAPE || IsMouseKey(key)) {
+			kept_keys.insert(key);
+			return;
+		}
+		down_in_game.insert(key);
+		key_event(key, 1);
 	}
 
 	bool ToScreen(const float* point, int& x, int& y)
@@ -366,7 +417,7 @@ namespace
 	bxt_api MakeApi()
 	{
 		bxt_api api = {};
-		api.version = 9;
+		api.version = 11;
 		api.print = [](bxt_plugin*, const char* text) { prints.push_back(text); };
 		api.on = [](bxt_plugin*, bxt_event event, bxt_event_fn function, void* user) { events[event].push_back({ function, user }); };
 		api.command = [](bxt_plugin*, const char* name, bxt_command_fn function, void* user) -> int { return commands.insert({ name, { function, user } }).second; };
@@ -414,9 +465,7 @@ namespace
 			*size = image_size;
 			return image;
 		};
-		api.symbol = [](bxt_plugin*, const char*, const char* name) -> void* {
-			return !std::strcmp(name, "CL_CreateMove") ? reinterpret_cast<void*>(GameCreateMove) : nullptr;
-		};
+		api.symbol = [](bxt_plugin*, const char*, const char*) -> void* { return nullptr; };
 		api.find_pattern = [](bxt_plugin*, const char*, const char* pattern) -> void* {
 			const auto bytes = ParsePattern(pattern);
 			const auto found = std::search(image, image + image_size, bytes.begin(), bytes.end(), [](unsigned char a, int b) { return b < 0 || a == b; });
@@ -428,12 +477,6 @@ namespace
 			std::memcpy(out, address, size);
 			return 1;
 		};
-		api.hook = [](bxt_plugin*, void*, void* detour, void** original) -> int {
-			create_move = reinterpret_cast<decltype(create_move)>(detour);
-			*original = reinterpret_cast<void*>(GameCreateMove);
-			return 1;
-		};
-		api.unhook = [](bxt_plugin*, void*) -> int { return 1; };
 		api.build_number = [](bxt_plugin*) -> int { return 4554; };
 		api.hook_bxt = [](bxt_plugin*, const char* name, void* detour, void** next) -> int {
 			static void (__cdecl* const nothing)() = [] {};
@@ -447,9 +490,6 @@ namespace
 				*next = reinterpret_cast<void*>(GameKeyEvent);
 			} else if (wanted == "client:HUD_VidInit") {
 				hud_vid_init = reinterpret_cast<decltype(hud_vid_init)>(detour);
-			} else if (wanted == "client:HUD_Redraw") {
-				hud_redraw = reinterpret_cast<decltype(hud_redraw)>(detour);
-				*next = reinterpret_cast<void*>(GameHudRedraw);
 			}
 			return 1;
 		};
@@ -463,6 +503,63 @@ namespace
 		};
 		api.hud_hidden = [](bxt_plugin*) -> int { return hidden; };
 		api.keys_off = [](bxt_plugin*) -> int { return keys_off; };
+		api.mouse_show = [](bxt_plugin*, float) -> int {
+			if (level.empty() || hidden || keys_off)
+				return 0;
+			pointer_lost = false;
+			if (!pointer_shown) {
+				pointer_x = width / 2.0f;
+				pointer_y = height / 2.0f;
+				down_in_plugin.clear();
+			}
+			pointer_shown = true;
+			return 1;
+		};
+		api.mouse_hide = [](bxt_plugin*) { pointer_shown = false; };
+		api.mouse_position = [](bxt_plugin*, int* x, int* y) -> int {
+			*x = static_cast<int>(pointer_x);
+			*y = static_cast<int>(pointer_y);
+			return pointer_shown;
+		};
+		api.key_down = [](bxt_plugin*) -> int { return key_is_down; };
+		api.keep_key = [](bxt_plugin*) { key_kept = true; };
+		api.menu_look = [](bxt_plugin*, bxt_menu_look* out, size_t) {
+			look.width = static_cast<float>(width);
+			look.height = static_cast<float>(height);
+			*out = look;
+		};
+		api.menu_mouse = [](bxt_plugin*, float* x, float* y) -> int {
+			*x = pointer_x;
+			*y = pointer_y;
+			return pointer_shown;
+		};
+		api.menu_begin = [](bxt_plugin*) -> int {
+			in_menu = true;
+			return !hidden;
+		};
+		api.menu_end = [](bxt_plugin*) { in_menu = false; };
+		api.menu_fill = [](bxt_plugin*, float x, float y, float w, float h, const float* color, float radius) {
+			picture << "<rect x='" << x << "' y='" << y << "' width='" << std::max(w, 0.0f) << "' height='" << std::max(h, 0.0f) << "' rx='" << radius << "' fill='rgb("
+				<< int(color[0] * 255) << ',' << int(color[1] * 255) << ',' << int(color[2] * 255) << ")' fill-opacity='" << color[3] << "'/>\n";
+		};
+		api.menu_border = [](bxt_plugin*, float x, float y, float w, float h, const float* color, float radius) {
+			picture << "<rect x='" << x << "' y='" << y << "' width='" << w << "' height='" << h << "' rx='" << radius << "' fill='none' stroke='rgb("
+				<< int(color[0] * 255) << ',' << int(color[1] * 255) << ',' << int(color[2] * 255) << ")'/>\n";
+		};
+		api.menu_text = [](bxt_plugin*, float x, float y, float, float h, const char* text, const float* color, bxt_font font, bxt_align) {
+			texts.push_back({ static_cast<int>(x), static_cast<int>(y), text, true });
+			picture << "<text x='" << x << "' y='" << y + h / 2 + 4 << "' font-size='12' font-family='monospace' font-weight='" << (font == BXT_FONT_BOLD ? "bold" : "normal")
+				<< "' xml:space='preserve' fill='rgb(" << int(color[0] * 255) << ',' << int(color[1] * 255) << ',' << int(color[2] * 255) << ")'>" << Escape(text) << "</text>\n";
+		};
+		api.menu_text_width = [](bxt_plugin*, const char* text, bxt_font) { return std::strlen(text) * 7.0f; };
+		api.menu_circle = [](bxt_plugin*, float x, float y, float diameter, const float* color) {
+			picture << "<circle cx='" << x << "' cy='" << y << "' r='" << diameter / 2 << "' fill='rgb(" << int(color[0] * 255) << ',' << int(color[1] * 255) << ','
+				<< int(color[2] * 255) << ")'/>\n";
+		};
+		api.menu_icon = [](bxt_plugin*, float x, float y, float w, float h, bxt_icon, const float*) {
+			texts.push_back({ static_cast<int>(x + w / 2 - 3), static_cast<int>(y), "CloseIcon", true });
+			picture << "<path d='M" << x + w / 2 - 5 << ' ' << y + h / 2 - 5 << "l10 10m0 -10l-10 10' stroke='#bec4cb' stroke-width='2'/>\n";
+		};
 		return api;
 	}
 
@@ -475,11 +572,16 @@ namespace
 		picture.str("");
 		game_time += 0.1f;
 		globals.time = game_time;
-		usercmd_t cmd = {};
-		if (!playing)
-			create_move(0.01f, &cmd, 1);
+		if (std::exchange(pointer_lost, false))
+			Fire(BXT_EVENT_MOUSE_LOST);
+		if (pointer_shown && !console) {
+			pointer_x = std::max(std::min(pointer_x + std::exchange(mouse_right, 0.0f), width - 1.0f), 0.0f);
+			pointer_y = std::max(std::min(pointer_y + std::exchange(mouse_down, 0.0f), height - 1.0f), 0.0f);
+		} else if (!playing) {
+			GameCreateMove(0.01f, nullptr, 1);
+		}
 		Fire(BXT_EVENT_WORLD);
-		hud_redraw(game_time, 0);
+		GameHudRedraw();
 		Fire(BXT_EVENT_FRAME);
 	}
 
@@ -504,23 +606,16 @@ namespace
 
 	void Press(int key)
 	{
-		key_event(key, 1);
-		key_event(key, 0);
+		SendKey(key, 1);
+		SendKey(key, 0);
 	}
 
 	void MoveTo(float x, float y)
 	{
 		float now_x, now_y;
-		hli::menu.PointerPlace(now_x, now_y);
-		// Through the mouse of the game.
-		mouse_right = x - now_x;
-		mouse_down = y - now_y;
+		mouse_right = x - pointer_x;
+		mouse_down = y - pointer_y;
 		Frame();
-		if (playing) {
-			hli::menu.PointerPlace(now_x, now_y);
-			hli::menu.MoveMouse(x - now_x, y - now_y);
-			Frame();
-		}
 		hli::menu.PointerPlace(now_x, now_y);
 		Check(std::abs(now_x - x) < 1.5f && std::abs(now_y - y) < 1.5f, "the mouse moves the pointer to " + std::to_string(x) + " " + std::to_string(y));
 	}
@@ -838,6 +933,33 @@ namespace
 	void TestMenu()
 	{
 		binds = { { "hli_menu", "F9" }, { "+forward", "w" }, { "+moveleft", "a" }, { "+use", "e" }, { "impulse 100", "f" } };
+		// With the pointer from the start, and one menu at a time.
+		Check(cvars["hli_menu_keep_pointer"] == "1", "the pointer is kept on at first");
+		Press(K_F9);
+		Frame();
+		Check(hli::menu.IsOpen() && pointer_shown, "the menu opens with the shared pointer");
+		game_keys.clear();
+		Press('w');
+		Press(K_TAB);
+		Frame();
+		Check(game_keys == std::vector<int>({ 'w' }) && hli::menu.Tab() == 1, "the player walks, and Tab is the menu's");
+		// Another plugin takes the pointer.
+		pointer_shown = false;
+		pointer_lost = true;
+		Frame();
+		Check(!hli::menu.IsOpen() && !pointer_shown, "another menu closes this one");
+		Frame();
+		Check(!pointer_shown, "and the pointer isn't taken back");
+		Press(K_F9);
+		Frame();
+		Check(hli::menu.IsOpen() && pointer_shown, "it opens again");
+		hli::menu.ShowTab(0);
+		Press(K_ESCAPE);
+		Frame();
+		Check(!hli::menu.IsOpen() && !pointer_shown && !engine_menu, "Esc closes it");
+		// The player holds the key for the pointer.
+		cvars["hli_menu_keep_pointer"] = "0";
+		Frame();
 		Press(K_F9);
 		Check(hli::menu.IsOpen(), "a bind opens the menu");
 		Frame();
@@ -855,7 +977,7 @@ namespace
 		game_keys.clear();
 		const float before = angles[1];
 
-		key_event(K_ALT, 1);
+		SendKey(K_ALT, 1);
 		Frame();
 		Click("41: monster_human_grunt");
 		Has("Squad of 2");
@@ -988,15 +1110,9 @@ namespace
 		// The options.
 		Press('o');
 		Frame();
-		Has("Transparency");
+		Has("Size and colors: see the Plugins menu");
+		HasNot("Transparency");
 		SavePicture("options");
-		const auto slider = Find("10%");
-		MoveTo(slider->x + 5.0f, slider->y + 5.0f);
-		key_event(K_MOUSE1, 1);
-		MoveTo(slider ? Find("%")->x + 400.0f : 0, Find("Transparency")->y + 5.0f);
-		key_event(K_MOUSE1, 0);
-		Check(cvars["hli_menu_transparency"] == "100", "dragging a slider");
-		cvars["hli_menu_transparency"] = "10";
 		Frame();
 		// The button at the bottom has the same name.
 		const auto key_row = std::find_if(texts.begin(), texts.end(), [](const auto& text) { return text.text == "Track"; });
@@ -1016,26 +1132,26 @@ namespace
 		// Moving it and its size.
 		const auto title = Find("HLInspect");
 		MoveTo(title->x + 2.0f, title->y + 5.0f);
-		key_event(K_MOUSE1, 1);
+		SendKey(K_MOUSE1, 1);
 		MoveTo(width - 2.0f, height - 2.0f);
-		key_event(K_MOUSE1, 0);
+		SendKey(K_MOUSE1, 0);
 		Frame();
 		Check(cvars["hli_menu_position"] == "1.0000 1.0000", "the menu is in the corner, at " + cvars["hli_menu_position"]);
-		Has("Close ESC");
+		Has("CloseIcon");
 		const auto corner = *Find("HLInspect");
-		const float left = corner.x - 8.0f, top = corner.y - 3.0f;
+		const float left = corner.x - 8.0f, top = corner.y - 5.0f;
 		MoveTo(left + 1, top + 1);
-		key_event(K_MOUSE1, 1);
+		SendKey(K_MOUSE1, 1);
 		MoveTo(left + 41, top + 61);
-		key_event(K_MOUSE1, 0);
+		SendKey(K_MOUSE1, 0);
 		Frame();
-		Check(Find("HLInspect")->y > corner.y + 30 && cvars["hli_menu_size"] != "", "the size of the menu"); // A narrower one has more rows of buttons.
+		Check(Find("HLInspect")->y > corner.y + 20 && cvars["hli_menu_size"] != "", "the size of the menu");
 		cvars["hli_menu_size"] = cvars["hli_menu_position"] = "";
 
 		// A right click on a free place keeps the pointer.
 		MoveTo(width - 5.0f, 5);
 		Press(K_MOUSE1 + 1);
-		key_event(K_ALT, 0);
+		SendKey(K_ALT, 0);
 		Frame();
 		Press('o');
 		Frame();
@@ -1057,10 +1173,10 @@ namespace
 
 		// The pointer can stay on.
 		Press(K_F9);
-		key_event(K_ALT, 1);
+		SendKey(K_ALT, 1);
 		Press('k');
 		Frame();
-		key_event(K_ALT, 0);
+		SendKey(K_ALT, 0);
 		Check(cvars["hli_menu_keep_pointer"] == "1", "its key");
 		Press('o');
 		Check(hli::menu.Tab() == 3, "the menu has the keys without holding one");
@@ -1120,7 +1236,7 @@ namespace
 				edict.v.origin.z = -150;
 		binds["hli_menu"] = "F9";
 		Press(K_F9);
-		key_event(K_ALT, 1);
+		SendKey(K_ALT, 1);
 		Frame();
 		MoveTo(width / 2 - 200.0f, height / 2 + 130.0f);
 		Has("41: monster_human_grunt");
@@ -1163,7 +1279,7 @@ namespace
 		Press('p');
 		Frame();
 		Check(!hli::menu.IsOpen(), "the menu is closed for picking");
-		key_event(K_ALT, 0);
+		SendKey(K_ALT, 0);
 		Has("Click monsters to track them");
 		hli::StopTracking();
 		MoveTo(width / 2 - 200.0f, height / 2 + 130.0f);
@@ -1191,7 +1307,7 @@ namespace
 
 		// In the view of a camera, which is in a corner.
 		Press(K_F9);
-		key_event(K_ALT, 1);
+		SendKey(K_ALT, 1);
 		Frame();
 		cvars["hli_menu_position"] = cvars["hli_menu_size"] = "";
 	}
@@ -1226,7 +1342,7 @@ namespace
 			return std::string((std::istreambuf_iterator<char>(stream)), {});
 		};
 		const float first = place(41), second = place(42);
-		key_event(K_ALT, 0);
+		SendKey(K_ALT, 0);
 		Press(K_ESCAPE);
 		std::vector<int> serials;
 		for (const auto& edict : edicts)
@@ -1353,8 +1469,9 @@ namespace
 		load_save(3);
 		Check(!IsTracked(101), "no wrong one when it isn't known");
 		Check(IsTracked(60), "the only one of its kind is found anywhere");
+		height = 1080; // For more rows.
 		Press(K_F9);
-		key_event(K_ALT, 1);
+		SendKey(K_ALT, 1);
 		Frame();
 		Has("Tracked, but not found here: 1");
 		SavePicture("missing");
@@ -1362,7 +1479,7 @@ namespace
 		Click("This is monster_headcrab");
 		Check(IsTracked(101), "the player tells which one it is");
 		HasNot("not found here");
-		key_event(K_ALT, 0);
+		SendKey(K_ALT, 0);
 		Press(K_ESCAPE);
 		load_save(3);
 		Check(IsTracked(101), "then it's found the next time");
@@ -1438,7 +1555,7 @@ namespace
 
 		// The menu.
 		Press(K_F9);
-		key_event(K_ALT, 1);
+		SendKey(K_ALT, 1);
 		Frame();
 		Click("Presets");
 		Has("this map is c1a3");
@@ -1467,7 +1584,7 @@ namespace
 		Click("Delete it");
 		Check(!presets::Find("My preset"), "deleting in the menu");
 		Click("Monsters");
-		key_event(K_ALT, 0);
+		SendKey(K_ALT, 0);
 		Press(K_ESCAPE);
 
 		// A file that can't be written.
@@ -1540,11 +1657,11 @@ namespace
 			Press(K_F9);
 			Check(hli::menu.IsOpen(), which + "the menu opens");
 			Frame();
-			key_event(K_ALT, 1);
+			SendKey(K_ALT, 1);
 			Frame();
 			Click("42: monster_human_grunt");
 			Check(hli::pages::Selected() && hli::pages::Selected()->index == 42, which + "selecting a monster");
-			key_event(K_ALT, 0);
+			SendKey(K_ALT, 0);
 			Press('t');
 			Frame();
 			Check(hli::menu.Tab() == 0 && !hli::pages::Selected()->tracked, which + "keys work without the pointer");
@@ -1586,7 +1703,6 @@ int main(int, char** arguments)
 	const auto api = MakeApi();
 	Check(bxt_plugin_main(&api, nullptr) == 1, "the plugin loads");
 	Fire(BXT_EVENT_FRAME);
-	Check(create_move != nullptr, "the mouse is hooked");
 	Fire(BXT_EVENT_MAP);
 
 	if (const auto size = std::getenv("HLI_SCREEN"))
