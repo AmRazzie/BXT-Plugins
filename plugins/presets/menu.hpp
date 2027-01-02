@@ -29,6 +29,7 @@ namespace presets
 	struct Look
 	{
 		float width = 1280, height = 720; // Of the screen.
+		float top = 0; // The bar for switching menus is this high, and the menu stays below it.
 		float row_height = 26, text_size = 13;
 		Color accent, background, title, control, text, gray_text, border, divider, error;
 	};

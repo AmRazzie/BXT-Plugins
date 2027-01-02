@@ -67,6 +67,8 @@ static struct
 	bool pointer = false, mouse_works = true, hidden = false, keys_off = false, down = false, kept = false;
 	float x = 0, y = 0;
 	int shows = 0, fills = 0;
+	bool menu_open = false;
+	float top = 30; // Of the bar for switching menus.
 	// Where each text was drawn last.
 	std::map<std::string, std::array<float, 4>> places;
 	cl_enginefunc_t client = {};
@@ -187,7 +189,7 @@ static void RunLine(const std::string& line)
 static bxt_api MakeApi()
 {
 	bxt_api api{};
-	api.version = 11;
+	api.version = 12;
 	api.print = [](bxt_plugin*, const char* text) { fake.console += text; };
 	api.run = [](bxt_plugin*, const char* text) { fake.queue.push_back(text); };
 	api.on = [](bxt_plugin*, bxt_event event, bxt_event_fn function, void*) { fake.events[event] = function; };
@@ -203,8 +205,13 @@ static bxt_api MakeApi()
 	api.cvar_set = [](bxt_plugin*, bxt_cvar* cvar, const char* value) { reinterpret_cast<FakeVariable*>(cvar)->value = value; };
 	api.hud_hidden = [](bxt_plugin*) { return static_cast<int>(fake.hidden); };
 	api.keys_off = [](bxt_plugin*) { return static_cast<int>(fake.keys_off); };
+	api.menu_open = [](bxt_plugin*, int open) {
+		fake.menu_open = open != 0;
+		return 1;
+	};
 	api.mouse_show = [](bxt_plugin*, float speed) {
 		CHECK(speed == 0); // The one of all menus.
+		CHECK(fake.menu_open); // The plugin has to tell first.
 		if (!fake.mouse_works || fake.hidden || fake.keys_off)
 			return 0;
 		++fake.shows;
@@ -220,6 +227,7 @@ static bxt_api MakeApi()
 		out->height = 720;
 		out->text_size = 13;
 		out->row_height = 26;
+		out->top = fake.top;
 	};
 	api.menu_mouse = [](bxt_plugin*, float* x, float* y) {
 		if (!fake.pointer)
@@ -415,7 +423,7 @@ static std::string Saved(const std::string& name)
 static void TestPlugin()
 {
 	auto old = MakeApi();
-	old.version = 10;
+	old.version = 11;
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
 	fake.console.clear();
 	static const auto api = MakeApi();
@@ -595,8 +603,18 @@ static void TestInput()
 	Key(K_MOUSE1, false);
 	Frame();
 	CHECK(fake.places["Presets"][0] > title[0] + 150);
+	// Dragged all the way up, it stays below the bar.
+	const auto moved = fake.places["Presets"];
+	fake.x = moved[0] + 5;
+	fake.y = moved[1] + 5;
+	Key(K_MOUSE1);
+	fake.y = 0;
+	Frame();
+	Key(K_MOUSE1, false);
+	Frame();
+	CHECK(fake.places["Presets"][1] == fake.top);
 	Press(K_ESCAPE);
-	CHECK(!fake.pointer && fs::exists(fake.plugins / "presets" / "window.txt"));
+	CHECK(!fake.pointer && !fake.menu_open && fs::exists(fake.plugins / "presets" / "window.txt"));
 
 	// Another menu takes the pointer.
 	Command("bxt_presets");
@@ -606,7 +624,7 @@ static void TestInput()
 	CHECK(fake.shows == shows); // It isn't taken back.
 	fake.events[BXT_EVENT_MOUSE_LOST](nullptr, "", nullptr);
 	Frame();
-	CHECK(fake.drawn.empty());
+	CHECK(fake.drawn.empty() && !fake.menu_open);
 
 	fake.level = "";
 	Command("bxt_presets");
@@ -614,7 +632,7 @@ static void TestInput()
 	fake.level = "maps/c1a0.bsp";
 	fake.mouse_works = false;
 	Command("bxt_presets");
-	CHECK(Printed("the mouse can't be read"));
+	CHECK(Printed("the mouse can't be read") && !fake.menu_open);
 	fake.mouse_works = true;
 
 	// The console gets its keys.
