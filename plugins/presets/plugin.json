@@ -1,6 +1,7 @@
 {
-	"version": "0.5",
+	"version": "0.6",
 	"author": "BunnymodXT-Plugin",
 	"description": "A menu for saving and loading presets of settings and key binds.",
-	"api": 5
+	"menu": "bxt_presets",
+	"api": 11
 }

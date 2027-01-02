@@ -22,7 +22,6 @@
 #include "HLSDK/public/keydefs.h"
 
 #include "binds.hpp"
-#include "draw.hpp"
 #include "menu.hpp"
 #include "presets.hpp"
 
@@ -56,27 +55,23 @@ static struct
 	size_t biggest_frame = 0;
 	std::map<std::string, bxt_command_fn> commands;
 	std::map<int, bxt_event_fn> events;
-	std::map<std::string, void*> detours;
 	std::list<FakeVariable> variables;
 	cvar_t* first = nullptr;
 	std::array<std::string, 256> binds;
 	std::array<const char*, 256> bind_pointers = {};
 	bool binds_found = true;
-	std::vector<int> keys, client_keys;
-	bool console_open = false, demo = false;
+	std::vector<int> keys; // What the game got.
+	bool console_open = false;
 	std::string level = "maps/c1a0.bsp";
-	float angles[3] = { 80, 170, 0 };
-	float seen[3] = {};
-	int fills = 0;
+	// The pointer of Bunnymod XT.
+	bool pointer = false, mouse_works = true, hidden = false, keys_off = false, down = false, kept = false;
+	float x = 0, y = 0;
+	int shows = 0, fills = 0;
+	// Where each text was drawn last.
+	std::map<std::string, std::array<float, 4>> places;
 	cl_enginefunc_t client = {};
-	demo_api_t demo_api = {};
 	fs::path plugins;
 } fake;
-
-void presets::FillRectangle(const Area&, const Color&)
-{
-	++fake.fills;
-}
 
 // Bunnymod XT's names are in its library, which is this program here. The names of plugins are not.
 static FakeVariable& AddVariable(const char* name, const std::string& value, bool plugin = false)
@@ -192,7 +187,7 @@ static void RunLine(const std::string& line)
 static bxt_api MakeApi()
 {
 	bxt_api api{};
-	api.version = 5;
+	api.version = 11;
 	api.print = [](bxt_plugin*, const char* text) { fake.console += text; };
 	api.run = [](bxt_plugin*, const char* text) { fake.queue.push_back(text); };
 	api.on = [](bxt_plugin*, bxt_event event, bxt_event_fn function, void*) { fake.events[event] = function; };
@@ -206,8 +201,45 @@ static bxt_api MakeApi()
 	};
 	api.cvar_float = [](bxt_plugin*, bxt_cvar* cvar) { return std::strtof(reinterpret_cast<FakeVariable*>(cvar)->value.c_str(), nullptr); };
 	api.cvar_set = [](bxt_plugin*, bxt_cvar* cvar, const char* value) { reinterpret_cast<FakeVariable*>(cvar)->value = value; };
-	api.draw_text = [](bxt_plugin*, int x, int, const char* text, const float*) { fake.drawn += std::string(text) + '\n'; return x; };
-	api.screen = [](bxt_plugin*, bxt_screen* out) { *out = { 640, 480, 14 }; };
+	api.hud_hidden = [](bxt_plugin*) { return static_cast<int>(fake.hidden); };
+	api.keys_off = [](bxt_plugin*) { return static_cast<int>(fake.keys_off); };
+	api.mouse_show = [](bxt_plugin*, float speed) {
+		CHECK(speed == 0); // The one of all menus.
+		if (!fake.mouse_works || fake.hidden || fake.keys_off)
+			return 0;
+		++fake.shows;
+		fake.pointer = true;
+		return 1;
+	};
+	api.mouse_hide = [](bxt_plugin*) { fake.pointer = false; };
+	api.key_down = [](bxt_plugin*) { return static_cast<int>(fake.down); };
+	api.keep_key = [](bxt_plugin*) { fake.kept = true; };
+	api.menu_look = [](bxt_plugin*, bxt_menu_look* out, size_t) {
+		*out = {};
+		out->width = 1280;
+		out->height = 720;
+		out->text_size = 13;
+		out->row_height = 26;
+	};
+	api.menu_mouse = [](bxt_plugin*, float* x, float* y) {
+		if (!fake.pointer)
+			return 0;
+		*x = fake.x;
+		*y = fake.y;
+		return 1;
+	};
+	api.menu_begin = [](bxt_plugin*) { return static_cast<int>(!fake.hidden); };
+	api.menu_end = [](bxt_plugin*) {};
+	api.menu_fill = [](bxt_plugin*, float, float, float, float, const float*, float) { ++fake.fills; };
+	api.menu_border = [](bxt_plugin*, float, float, float, float, const float*, float) {};
+	api.menu_text = [](bxt_plugin*, float x, float y, float width, float height, const char* text, const float*, bxt_font, bxt_align) {
+		fake.drawn += std::string(text) + '\n';
+		fake.places[text] = { x, y, width, height };
+	};
+	api.menu_text_width = [](bxt_plugin*, const char* text, bxt_font) { return std::strlen(text) * 7.0f; };
+	api.menu_icon = [](bxt_plugin*, float, float, float, float, bxt_icon, const float*) {};
+	api.menu_clip = [](bxt_plugin*, float, float, float, float) {};
+	api.menu_unclip = [](bxt_plugin*) {};
 	api.get_interface = [](bxt_plugin*, const char* name) -> void* {
 		if (!std::strcmp(name, "cl_enginefuncs")) return &fake.client;
 		if (!std::strcmp(name, "engine:cvar_vars")) return &fake.first;
@@ -233,19 +265,6 @@ static bxt_api MakeApi()
 			}
 		return 0;
 	};
-	api.hook_bxt = [](bxt_plugin*, const char* name_, void* detour, void** next) {
-		const std::string name(name_);
-		fake.detours[name] = detour;
-		if (name == "engine:Key_Event")
-			*next = reinterpret_cast<void*>(+[](int key, int down) { fake.keys.push_back(down ? key : -key); });
-		else if (name == "client:HUD_Key_Event")
-			*next = reinterpret_cast<void*>(+[](int, int key, const char*) { fake.client_keys.push_back(key); return 1; });
-		else if (name == "client:V_CalcRefdef")
-			*next = reinterpret_cast<void*>(+[](ref_params_t* params) { std::copy(params->cl_viewangles + 0, params->cl_viewangles + 3, fake.seen); });
-		else if (name == "client:HUD_VidInit")
-			*next = reinterpret_cast<void*>(+[] {});
-		return 1;
-	};
 	return api;
 }
 
@@ -254,7 +273,7 @@ static void Command(const std::string& name, const std::vector<const char*>& arg
 	fake.commands.at(name)(nullptr, static_cast<int>(args.size()), args.data(), nullptr);
 }
 
-static void Frame(float yaw = 0, float pitch = 0)
+static void Frame()
 {
 	size_t size = 0;
 	const auto queue = std::move(fake.queue);
@@ -265,15 +284,13 @@ static void Frame(float yaw = 0, float pitch = 0)
 	}
 	fake.biggest_frame = std::max(fake.biggest_frame, size);
 
-	fake.angles[0] = std::min(std::max(fake.angles[0] + pitch, -89.0f), 89.0f);
-	fake.angles[1] = std::remainder(fake.angles[1] + yaw, 360.0f);
-	ref_params_t params{};
-	std::copy(fake.angles, fake.angles + 3, params.cl_viewangles);
-	reinterpret_cast<void (__cdecl*)(ref_params_t*)>(fake.detours["client:V_CalcRefdef"])(&params);
 	fake.drawn.clear();
+	fake.places.clear();
 	fake.events[BXT_EVENT_HUD](nullptr, "", nullptr);
 	fake.events[BXT_EVENT_FRAME](nullptr, "", nullptr);
 }
+
+static void Press(int key);
 
 static void Frames()
 {
@@ -285,9 +302,38 @@ static void Frames()
 	}
 }
 
+// Like Bunnymod XT: the plugin with the pointer hears about keys, and the game gets the ones that it doesn't keep.
 static void Key(int key, bool down = true)
 {
-	reinterpret_cast<void (__cdecl*)(int, int)>(fake.detours["engine:Key_Event"])(key, down);
+	fake.kept = false;
+	if (fake.pointer && !fake.console_open) {
+		auto name = KeyName(key);
+		if (key == K_SHIFT)
+			name = "shift";
+		for (auto& letter : name)
+			letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+		fake.down = down;
+		fake.events[BXT_EVENT_KEY](nullptr, name.c_str(), nullptr);
+	}
+	const bool mouse = key == K_MOUSE1 || key == K_MWHEELUP || key == K_MWHEELDOWN || key == K_ESCAPE;
+	if (fake.kept || (mouse && fake.pointer))
+		return;
+	fake.keys.push_back(down ? key : -key);
+	// The game runs what the key is bound to.
+	if (down && !fake.console_open && fake.binds[key] == "bxt_presets")
+		fake.commands.at("bxt_presets")(nullptr, 0, nullptr, nullptr);
+}
+
+// Moves the pointer to a text in the menu and clicks it.
+static void ClickOn(const std::string& text)
+{
+	Frame();
+	CHECK(fake.places.count(text) == 1);
+	const auto place = fake.places[text];
+	fake.x = place[0] + std::min(place[2], 20.0f) / 2;
+	fake.y = place[1] + place[3] / 2;
+	Press(K_MOUSE1);
+	Frame();
 }
 
 static void Press(int key)
@@ -369,11 +415,11 @@ static std::string Saved(const std::string& name)
 static void TestPlugin()
 {
 	auto old = MakeApi();
-	old.version = 4;
+	old.version = 10;
 	CHECK(!bxt_plugin_main(&old, nullptr) && Printed("needs a newer version"));
 	fake.console.clear();
 	static const auto api = MakeApi();
-	CHECK(bxt_plugin_main(&api, nullptr) && fake.detours.size() == 4);
+	CHECK(bxt_plugin_main(&api, nullptr));
 
 	AddVariable("bxt_hud", "1");
 	AddVariable("bxt_hud_color", "");
@@ -394,29 +440,29 @@ static void TestPlugin()
 
 	// Without the menu, everything goes to the game.
 	Frame();
-	CHECK(fake.fills == 0 && fake.seen[0] == 80);
+	CHECK(fake.fills == 0);
 	Press('w');
 	CHECK(fake.keys == (std::vector<int>{ 'w', -'w' }));
 
-	// The key that opened it was pressed before.
-	Key('w');
-	Key((K_F1 + 6));
 	fake.keys.clear();
 	Command("bxt_presets");
 	Frame();
-	CHECK(Drawn("No presets yet"));
-	Key((K_F1 + 6), false);
-	Key('w', false);
-	CHECK(fake.keys == (std::vector<int>{ -(K_F1 + 6), -'w' }));
+	CHECK(fake.pointer && Drawn("No presets yet"));
+	// The player can still walk and shoot in the game's other keys, but the menu keeps its own.
+	Press('x');
+	CHECK(fake.keys == (std::vector<int>{ 'x', -'x' }));
+	fake.keys.clear();
 
 	Press('n');
 	Type("My Run");
 	Frame();
-	CHECK(Drawn("My Run_") && Drawn("Key binds"));
+	CHECK(Drawn("My Run\n") && Drawn("Key binds"));
 	Press(K_ENTER);
 	Frame();
 	CHECK(Drawn("Saved \"My Run\".") && Drawn("Same as now."));
-	CHECK(fake.keys.size() == 2);
+	// Only the releases reach the game.
+	for (const int key : fake.keys)
+		CHECK(key < 0);
 	auto text = Saved("My Run");
 	CHECK(text.find("// BXT settings\nbxt_hud \"1\"\nbxt_hud_color \"\"\n\n// Plugin settings") != std::string::npos);
 	CHECK(text.find("hli_nodes \"0\"") != std::string::npos && text.find("bxt_plugins_load camera\nbxt_plugins_unload tankfird\n") == std::string::npos);
@@ -476,9 +522,11 @@ static void TestPlugin()
 	fake.keys.clear();
 	Press((K_F1 + 6));
 	Frame();
-	CHECK(fake.drawn.empty() && fake.keys.empty());
+	CHECK(fake.drawn.empty() && !fake.pointer);
 	Press((K_F1 + 6));
-	CHECK(fake.keys.size() == 2);
+	Frame();
+	CHECK(fake.pointer && Drawn("Presets"));
+	Press((K_F1 + 6));
 
 	// Updating keeps the parts.
 	SetVariable("bxt_hud", "2");
@@ -505,89 +553,77 @@ static void TestPlugin()
 static void TestInput()
 {
 	fake.console.clear();
-	fake.keys.clear();
-	fake.client_keys.clear();
-	std::copy_n(std::array<float, 3>{ 80, 170, 0 }.data(), 3, fake.angles);
 
-	// The picture stays, even when looking down, and the pointer clicks on Close.
+	// Clicking, and what would change.
+	SetVariable("bxt_hud", "5");
 	Command("bxt_presets");
-	Frame();
-	CHECK(fake.seen[0] == 80 && fake.seen[1] == 170 && fake.angles[0] == 60);
-	const auto button_at = [](float y) {
-		// 3 * 0.022 degrees for one step of the mouse. From the middle, across the 180 degrees.
-		for (int i = 0; i < 40; ++i)
-			Frame(-0.066f * 5);
-		Frame(0, 0.066f * y);
-		CHECK(fake.seen[0] == 80 && fake.seen[1] == 170);
-	};
-	button_at(-200);
-	// Goes down until something is there.
-	for (int i = 0; i < 60; ++i) {
-		Frame(0, 0.066f * 5);
-		Press(K_MOUSE1);
-		Frame();
-		if (Drawn("Name of the new preset:"))
-			break;
-	}
+	ClickOn("hud");
+	CHECK(Drawn("1 different from now.") && Drawn("bxt_hud\n5 -> 2"));
+	ClickOn("Delete");
+	CHECK(Drawn("Delete hud? This can't be undone."));
+	ClickOn("Cancel");
+	CHECK(Drawn("Differences") && !Saved("hud").empty());
+	ClickOn("Load");
+	Frames();
+	CHECK(Value("bxt_hud") == "2" && Drawn("Same as now."));
+	ClickOn("Save as new");
 	CHECK(Drawn("Name of the new preset:"));
 	Press(K_ESCAPE);
-	Press(K_ESCAPE);
 	Frame();
-	CHECK(fake.drawn.empty() && fake.angles[0] == 80 && fake.angles[1] == 170 && fake.keys.empty());
-	// Loading "hud" or another one with the first click is fine, but it has to be finished.
-	Frames();
+	CHECK(fake.pointer && !Drawn("Name of the new preset:"));
 
-	// A teleporter turns the player.
+	// A key that walks is left to the game, and isn't written on its button.
+	SetBind("s", "+back");
+	Command("bxt_presets");
 	Command("bxt_presets");
 	Frame();
-	Frame(100);
+	CHECK(Drawn("Load at start\n") && !Drawn("Load at start (S)"));
+	fake.keys.clear();
+	const auto restore = Value("bxt_presets_restore");
+	Press('s');
+	CHECK(fake.keys == (std::vector<int>{ 's', -'s' }) && Value("bxt_presets_restore") == restore);
+	SetBind("s", "");
+
+	// The menu is moved by its title, and stays there.
 	Frame();
-	CHECK(std::abs(fake.seen[1] + 90) < 0.01f);
+	const auto title = fake.places["Presets"];
+	fake.x = title[0] + 5;
+	fake.y = title[1] + 5;
+	Key(K_MOUSE1);
+	fake.x += 200;
+	Frame();
+	Key(K_MOUSE1, false);
+	Frame();
+	CHECK(fake.places["Presets"][0] > title[0] + 150);
+	Press(K_ESCAPE);
+	CHECK(!fake.pointer && fs::exists(fake.plugins / "presets" / "window.txt"));
+
+	// Another menu takes the pointer.
 	Command("bxt_presets");
-	CHECK(std::abs(fake.angles[1] + 90) < 0.01f);
+	fake.pointer = false;
+	const int shows = fake.shows;
+	Frame();
+	CHECK(fake.shows == shows); // It isn't taken back.
+	fake.events[BXT_EVENT_MOUSE_LOST](nullptr, "", nullptr);
+	Frame();
+	CHECK(fake.drawn.empty());
+
+	fake.level = "";
+	Command("bxt_presets");
+	CHECK(Printed("Load a map first") && !fake.pointer);
+	fake.level = "maps/c1a0.bsp";
+	fake.mouse_works = false;
+	Command("bxt_presets");
+	CHECK(Printed("the mouse can't be read"));
+	fake.mouse_works = true;
 
 	// The console gets its keys.
 	fake.console_open = true;
-	fake.console.clear();
 	Command("bxt_presets");
 	CHECK(Printed("Close the console"));
-	Press('n');
-	CHECK(fake.keys.size() == 2);
-	// Also if the game only seems to have an open console.
-	const auto client_key = reinterpret_cast<int (__cdecl*)(int, int, const char*)>(fake.detours["client:HUD_Key_Event"]);
-	CHECK(client_key(1, 'n', "") == 0 && fake.client_keys.empty());
-	Frame();
-	CHECK(Drawn("Name of the new preset:"));
 	fake.console_open = false;
-	Press(K_ESCAPE);
-	fake.keys.clear();
-	Press('`');
-	CHECK(fake.keys.size() == 2 && client_key(1, 'n', "") == 1);
-
-	// Demos turn the view.
-	fake.demo = true;
 	Command("bxt_presets");
-	Frame(30);
-	Frame();
-	CHECK(std::abs(fake.angles[1] + 60) < 0.01f && Drawn("BXT presets"));
-	Press(K_ESCAPE);
-	CHECK(std::abs(fake.angles[1] + 60) < 0.01f);
-	fake.demo = false;
-
-	// Without a HUD or after loading a save, the game gets its keys back.
-	Command("bxt_presets");
-	for (int i = 0; i < 40; ++i)
-		fake.events[BXT_EVENT_FRAME](nullptr, "", nullptr);
-	Frame();
-	CHECK(fake.drawn.empty());
-	Command("bxt_presets");
-	reinterpret_cast<void (__cdecl*)()>(fake.detours["client:HUD_VidInit"])();
-	Frame();
-	CHECK(fake.drawn.empty());
-	fake.level = "";
-	Command("bxt_presets");
-	CHECK(Printed("Load a map first"));
-	fake.level = "maps/c1a0.bsp";
+	Frames();
 
 	// Rename and delete.
 	Command("bxt_presets");
@@ -610,7 +646,7 @@ static void TestInput()
 		Press(K_MWHEELDOWN);
 	fake.events[BXT_EVENT_UNLOAD](nullptr, "", nullptr);
 	Frame();
-	CHECK(fake.drawn.empty());
+	CHECK(fake.drawn.empty() && !fake.pointer);
 }
 
 static void TestRestore(const bxt_api& api)
@@ -627,7 +663,7 @@ static void TestRestore(const bxt_api& api)
 		for (int i = 0; i < 20; ++i) {
 			Press(K_DEL);
 			Frame();
-			if (Drawn(std::string("Delete \"") + name)) {
+			if (Drawn(std::string("Delete ") + name + "?")) {
 				Press(K_ENTER);
 				break;
 			}
@@ -652,7 +688,7 @@ static void TestRestore(const bxt_api& api)
 	CHECK(ReadFile(file) == "run\nkeys\n");
 	Command("bxt_presets");
 	Frame();
-	CHECK(Drawn("loaded\nrun\n") && Drawn("Load at start: on"));
+	CHECK(Drawn("run\n") && Drawn("Load at start (S)") && Value("bxt_presets_restore") == "1");
 	Command("bxt_presets");
 
 	const auto change = [] {
@@ -688,7 +724,12 @@ static void TestRestore(const bxt_api& api)
 	Command("bxt_presets");
 	Press('s');
 	Frame();
-	CHECK(Drawn("Load at start: off"));
+	// The plugin has a new variable after each start, and the last one is its own.
+	std::string off;
+	for (auto& variable : fake.variables)
+		if (variable.own_name == "bxt_presets_restore")
+			off = variable.value;
+	CHECK(off == "0");
 	change();
 	const auto main_with_off = [&] {
 		start(true);
@@ -718,29 +759,15 @@ static void TestRestore(const bxt_api& api)
 // The player hides the plugin or turns off the keybinds of all plugins, with the commands of Bunnymod XT.
 static void TestToggles()
 {
-	static bool hidden, keys_off;
-	static auto api = MakeApi();
-	api.version = 9;
-	api.hud_hidden = [](bxt_plugin*) { return static_cast<int>(hidden); };
-	api.keys_off = [](bxt_plugin*) { return static_cast<int>(keys_off); };
+	static const auto api = MakeApi();
 	CHECK(bxt_plugin_main(&api, nullptr));
-	const auto open = [] {
-		fake.drawn.clear();
-		Frame();
-		return !fake.drawn.empty();
-	};
-	for (const auto off : { &hidden, &keys_off }) {
-		CHECK(!open());
-		Command("bxt_presets");
-		CHECK(open());
+	for (const auto off : { &fake.hidden, &fake.keys_off }) {
 		*off = true;
-		Frame();
-		CHECK(!open());
 		fake.console.clear();
 		Command("bxt_presets");
-		CHECK(!open() && Printed(off == &hidden ? "bxt_plugins_hud presets 1" : "bxt_plugins_keys 1"));
+		Frame();
+		CHECK(!fake.pointer && fake.drawn.empty() && Printed(off == &fake.hidden ? "bxt_plugins_hud presets 1" : "bxt_plugins_keys 1"));
 		*off = false;
-		CHECK(!open());
 	}
 }
 
@@ -755,6 +782,7 @@ int main(int, char** argv)
 	}
 	fs::remove_all(own / "saved");
 	fs::remove(own / "last.txt");
+	fs::remove(own / "window.txt");
 	fs::remove_all(fake.plugins / "test files");
 	for (const auto name : { "camera", "tankfird", "not a plugin" })
 		fs::create_directories(fake.plugins / name);
@@ -768,12 +796,6 @@ int main(int, char** argv)
 	fake.client.Con_IsVisible = [] { return static_cast<int>(fake.console_open); };
 	fake.client.pfnGetCvarPointer = [](const char* name) -> cvar_s* { const auto variable = Variable(name); return variable ? &variable->cvar : nullptr; };
 	fake.client.pfnGetCvarFloat = [](char* name) { return std::string(name) == "sensitivity" ? 3.0f : 0.022f; };
-	fake.client.pfnDrawConsoleStringLen = [](const char* text, int* length, int* height) { *length = static_cast<int>(std::strlen(text)) * 7; *height = 14; };
-	fake.client.GetViewAngles = [](float* out) { std::copy(fake.angles, fake.angles + 3, out); };
-	fake.client.SetViewAngles = [](float* in) { std::copy(in, in + 3, fake.angles); };
-	fake.demo_api.IsPlayingback = [] { return static_cast<int>(fake.demo); };
-	fake.client.pDemoAPI = &fake.demo_api;
-
 	TestFiles();
 	TestKeys();
 	TestPlugin();
