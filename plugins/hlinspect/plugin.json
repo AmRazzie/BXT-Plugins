@@ -1,7 +1,8 @@
 {
-	"version": "3.3",
+	"version": "3.4",
 	"author": "HLInspect authors",
 	"description": "Shows monster schedules, routes, sounds, scripted sequences and the node graph. A port of HLInspect.",
 	"menu": "hli_menu",
-	"api": 11
+	"title": "HLinspect",
+	"api": 12
 }

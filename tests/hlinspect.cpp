@@ -269,7 +269,9 @@ namespace
 	std::set<int> down_in_game, down_in_plugin, kept_keys;
 	bxt_menu_look look = { 1280, 720, 1, 13, 26, 1, { 1, 0.69f, 0.1f, 1 }, { 0.06f, 0.07f, 0.08f, 0.96f }, { 0.14f, 0.15f, 0.17f, 1 },
 		{ 0.19f, 0.2f, 0.23f, 1 }, { 0.96f, 0.96f, 0.95f, 1 }, { 0.75f, 0.77f, 0.8f, 1 }, { 0.34f, 0.36f, 0.38f, 1 }, { 0.21f, 0.22f, 0.24f, 1 },
-		{ 1, 0.58f, 0.55f, 1 } };
+		{ 1, 0.58f, 0.55f, 1 }, 0 };
+	// Whether the plugin system counts the menu as open, and whether it did when the pointer was taken.
+	bool told_menu = false, told_before_pointer = false;
 
 	void Fire(bxt_event event, const char* text = "")
 	{
@@ -418,7 +420,13 @@ namespace
 	bxt_api MakeApi()
 	{
 		bxt_api api = {};
-		api.version = 11;
+		api.version = 12;
+		api.menu_open = [](bxt_plugin*, int open) -> int {
+			if (open && (level.empty() || hidden || keys_off))
+				return 0;
+			told_menu = open != 0;
+			return 1;
+		};
 		api.print = [](bxt_plugin*, const char* text) { prints.push_back(text); };
 		api.on = [](bxt_plugin*, bxt_event event, bxt_event_fn function, void* user) { events[event].push_back({ function, user }); };
 		api.command = [](bxt_plugin*, const char* name, bxt_command_fn function, void* user) -> int { return commands.insert({ name, { function, user } }).second; };
@@ -509,6 +517,7 @@ namespace
 				return 0;
 			pointer_lost = false;
 			if (!pointer_shown) {
+				told_before_pointer = told_menu;
 				pointer_x = width / 2.0f;
 				pointer_y = height / 2.0f;
 				down_in_plugin.clear();
@@ -936,12 +945,22 @@ namespace
 	void TestMenu()
 	{
 		binds = { { "hli_menu", "F9" }, { "+forward", "w" }, { "+moveleft", "a" }, { "+use", "e" }, { "impulse 100", "f" } };
+		const auto taller = std::exchange(cvars["hli_menu_size"], "");
+		// With a bar for switching menus at the top of the screen.
+		look.top = 24;
 		// With the pointer from the start, and one menu at a time.
 		Check(cvars["hli_menu_keep_pointer"] == "1", "the pointer is kept on at first");
 		Press(K_F9);
 		Frame();
 		Check(hli::menu.IsOpen() && pointer_shown, "the menu opens with the shared pointer");
-		const auto titles = [] { return std::count_if(texts.begin(), texts.end(), [](const auto& text) { return text.text == "HLInspect"; }); };
+		Check(told_menu && told_before_pointer, "the plugin system is told first");
+		Check(window.y >= look.top, "the menu is below the bar for switching menus");
+		pointer_shown = false;
+		Frame();
+		Check(hli::menu.IsOpen() && pointer_shown, "a pointer that went without a word is taken again");
+		Check(window.width == 650 && window.height == 514, "it's as big as the Plugins menu at first");
+		cvars["hli_menu_size"] = taller;
+		const auto titles = [] { return std::count_if(texts.begin(), texts.end(), [](const auto& text) { return text.text == "HLinspect"; }); };
 		Fire(BXT_EVENT_LABELS); // For a view of a camera.
 		Check(titles() == 1, "the menu is only on the screen, not in each view");
 		game_keys.clear();
@@ -953,7 +972,7 @@ namespace
 		pointer_shown = false;
 		pointer_lost = true;
 		Frame();
-		Check(!hli::menu.IsOpen() && !pointer_shown, "another menu closes this one");
+		Check(!hli::menu.IsOpen() && !pointer_shown && !told_menu, "another menu closes this one");
 		Frame();
 		Check(!pointer_shown, "and the pointer isn't taken back");
 		Press(K_F9);
@@ -962,7 +981,23 @@ namespace
 		hli::menu.ShowTab(0);
 		Press(K_ESCAPE);
 		Frame();
-		Check(!hli::menu.IsOpen() && !pointer_shown && !engine_menu, "Esc closes it");
+		Check(!hli::menu.IsOpen() && !pointer_shown && !engine_menu && !told_menu, "Esc closes it");
+		// A level that ends takes the pointer, and the menu stays for the next one.
+		Press(K_F9);
+		Frame();
+		const auto same_level = level;
+		level.clear();
+		pointer_shown = false;
+		pointer_lost = true;
+		Frame();
+		Check(hli::menu.IsOpen() && !told_menu, "the menu stays while a level loads");
+		level = same_level;
+		Frame();
+		Check(hli::menu.IsOpen() && pointer_shown && told_menu, "and the plugin system is told about it again");
+		hli::menu.ShowTab(0);
+		Press(K_ESCAPE);
+		Frame();
+		look.top = 0; // The checks below are for lists with all their rows.
 		// The player holds the key for the pointer.
 		cvars["hli_menu_keep_pointer"] = "0";
 		Frame();
@@ -972,6 +1007,7 @@ namespace
 		Has("Tracked: 0");
 		Has("Others here: 37");
 		Has("Hold ALT to use the mouse");
+		Check(!pointer_shown && told_menu, "the menu counts as open without the pointer too");
 		// Without the pointer, everything is for the game.
 		game_keys.clear();
 		mouse_right = 100;
@@ -1136,7 +1172,9 @@ namespace
 		Check(hli::menu.KeyOf(hli::Action::TRACK) == "T", "the keys from the start");
 
 		// Moving it and its size.
-		const auto title = Find("HLInspect");
+		const auto title = Find("HLinspect");
+		look.top = 24;
+		Frame();
 		MoveTo(title->x + 2.0f, title->y + 5.0f);
 		SendKey(K_MOUSE1, 1);
 		MoveTo(width - 2.0f, height - 2.0f);
@@ -1145,6 +1183,9 @@ namespace
 		Check(cvars["hli_menu_position"] == "1.0000 1.0000", "the menu is in the corner, at " + cvars["hli_menu_position"]);
 		Has("CloseIcon");
 		cvars["hli_menu_position"] = "0 0";
+		Frame();
+		Check(window.y == 24, "the top of the screen is the bar's");
+		look.top = 0;
 		Frame();
 		// Only the right and the bottom change the size.
 		const auto old_window = window;
@@ -1163,7 +1204,8 @@ namespace
 		Frame();
 		Check(window.x == old_window.x && window.y == old_window.y && window.width > old_window.width && window.height < old_window.height && cvars["hli_menu_size"] != "",
 			"the corner at the bottom right changes the size");
-		cvars["hli_menu_size"] = cvars["hli_menu_position"] = "";
+		cvars["hli_menu_position"] = "";
+		cvars["hli_menu_size"] = "25 16";
 
 		// A right click on a free place keeps the pointer.
 		MoveTo(width - 5.0f, 5);
@@ -1326,7 +1368,8 @@ namespace
 		Press(K_F9);
 		SendKey(K_ALT, 1);
 		Frame();
-		cvars["hli_menu_position"] = cvars["hli_menu_size"] = "";
+		cvars["hli_menu_position"] = "";
+		cvars["hli_menu_size"] = "25 16";
 	}
 
 	// Everything in the level is made anew, and the player could be on another map.
@@ -1487,6 +1530,7 @@ namespace
 		Check(!IsTracked(101), "no wrong one when it isn't known");
 		Check(IsTracked(60), "the only one of its kind is found anywhere");
 		height = 1080; // For more rows.
+		cvars["hli_menu_size"] = "25 20";
 		Press(K_F9);
 		SendKey(K_ALT, 1);
 		Frame();
@@ -1726,6 +1770,8 @@ int main(int, char** arguments)
 		std::istringstream(size) >> width >> height;
 	TestFilters();
 	TestSmooth();
+	// Taller than at first, so that the lists have the rows that the checks look at. TestMenu also has the size at first.
+	cvars["hli_menu_size"] = "25 16";
 	TestTexts();
 	TestCommands();
 	TestTracking();

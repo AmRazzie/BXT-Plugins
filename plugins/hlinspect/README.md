@@ -4,7 +4,7 @@ Shows what the monsters are doing and why, in the level and in a menu. It's a po
 
 Since version 3.0 it's a DLL. If you had an older version, delete its files that end with `.lua` first, because a folder can't have both. Your settings and demos stay.
 
-It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chronicles and mods that didn't change the monster code much. `hli_status` shows what was found in your version of the game. On your own server, and in [demos](#demos) that were recorded with the plugin. Since version 3.3 it needs a Bunnymod XT library with plugin API 11. With camera 2.58 or newer, the texts next to monsters and sounds are also in every view of the camera plugin.
+It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chronicles and mods that didn't change the monster code much. `hli_status` shows what was found in your version of the game. On your own server, and in [demos](#demos) that were recorded with the plugin. Since version 3.4 it needs a Bunnymod XT library with plugin API 12. With camera 2.58 or newer, the texts next to monsters and sounds are also in every view of the camera plugin.
 
 The text of a monster starts at its feet, or higher up if the view doesn't show them. Monsters move about 10 times a second, and since version 1.6 the text moves smoothly in between, like the game draws the models. Demos also have what's needed for this since version 1.6.1. In older ones the text can shake a little. The position in the text, the boxes and the lines are where the monster really is for the game.
 
@@ -56,7 +56,7 @@ Tracked monsters are remembered when you change the level or load a save, until 
 
 ## The menu
 
-`hli_menu` opens the menu. It has the same look as the Plugins menu, with the size, text, colors, transparency and pointer speed that you choose there. Only one full menu is open at a time, so opening another one closes it. You can also open it from the Plugins menu. It needs a key, because it doesn't work while the console is open. Choose one in its options, or with `bind`:
+`hli_menu` opens the menu. It has the same look as the Plugins menu, with the size, text, colors, transparency and pointer speed that you choose there. While it's open, there's a bar at the top of the screen for switching to the menus of other plugins, and the menu stays below it. Only one full menu is open at a time, so opening another one closes it, also while the pointer is hidden. You can also open it from the Plugins menu. It needs a key, because it doesn't work while the console is open. Choose one in its options, or with `bind`:
 
 ```
 bind F9 "hli_menu"
