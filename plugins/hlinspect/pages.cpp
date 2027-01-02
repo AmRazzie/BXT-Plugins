@@ -37,6 +37,8 @@ namespace hli
 		Row Switch(const std::string& text, bool on, const std::string& help, const std::function<void(bool on)>& set)
 		{
 			Row row{ Kind::VALUE, text, on ? "on" : "off", help, &WHITE, on ? &GREEN : &GRAY };
+			row.toggle = true;
+			row.on = on;
 			row.change = [on, set](bool) { set(!on); };
 			return row;
 		}
@@ -52,18 +54,6 @@ namespace hli
 		{
 			Row row{ Kind::VALUE, text, "", help };
 			row.change = [run](bool) { run(); };
-			return row;
-		}
-
-		Row Slider(const std::string& text, bxt_cvar* cvar, float min, float max, float step, const std::string& unit, const std::string& help)
-		{
-			Row row{ Kind::SLIDER, text, "", help };
-			row.number = Number(cvar, min, max);
-			row.value = Short(row.number) + unit;
-			row.min = min;
-			row.max = max;
-			row.step = step;
-			row.set = [cvar](float value) { Set(cvar, Short(value)); };
 			return row;
 		}
 
@@ -454,11 +444,10 @@ namespace hli
 			keys.push_back(Button("Reset the keybinds", "All of these get the key that they had at first.", [] { Set(cvars.menu_keys, ""); }));
 			return { {
 				Header("Look"),
-				Slider("Transparency", cvars.menu_transparency, 0, 100, 5, "%", "How much you see through the menu. The text stays as it is."),
+				Note("Size and colors: see the Plugins menu"),
 				Variable(ActionName(Action::KEEP_POINTER), cvars.menu_keep_pointer, ActionHelp(Action::KEEP_POINTER)),
-				Slider("Pointer speed", cvars.menu_speed, 0.1f, 5, 0.1f, "", "How fast the mouse moves the pointer in the menu."),
 				Automatic("Position", cvars.menu_position, "Drag the top of the menu to move it."),
-				Automatic("Size", cvars.menu_size, "Drag an edge or a corner of the menu to change its size."),
+				Automatic("Size", cvars.menu_size, "Pull the corner at the bottom right to change the size."),
 			}, keys };
 		}
 
@@ -520,7 +509,6 @@ namespace hli
 			void SetPosition(const std::string& position) override { Set(cvars.menu_position, position); }
 			std::string Size() override { return Text(cvars.menu_size); }
 			void SetSize(const std::string& size) override { Set(cvars.menu_size, size); }
-			float Transparency() override { return Number(cvars.menu_transparency, 0, 100) / 100; }
 			std::vector<std::string> PlayerKeys() override { return input::PlayerKeys(); }
 			bool KeysNeedPointer() override { return !InDemo(); }
 			bool KeepsPointer() override { return On(cvars.menu_keep_pointer); }

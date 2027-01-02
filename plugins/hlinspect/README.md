@@ -4,7 +4,7 @@ Shows what the monsters are doing and why, in the level and in a menu. It's a po
 
 Since version 3.0 it's a DLL. If you had an older version, delete its files that end with `.lua` first, because a folder can't have both. Your settings and demos stay.
 
-It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chronicles and mods that didn't change the monster code much. `hli_status` shows what was found in your version of the game. On your own server, and in [demos](#demos) that were recorded with the plugin. It needs a Bunnymod XT library with plugin API 7. With API 8 and camera 2.58 or newer, the texts next to monsters and sounds are also in every view of the camera plugin.
+It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chronicles and mods that didn't change the monster code much. `hli_status` shows what was found in your version of the game. On your own server, and in [demos](#demos) that were recorded with the plugin. Since version 3.3 it needs a Bunnymod XT library with plugin API 11. With camera 2.58 or newer, the texts next to monsters and sounds are also in every view of the camera plugin.
 
 The text of a monster starts at its feet, or higher up if the view doesn't show them. Monsters move about 10 times a second, and since version 1.6 the text moves smoothly in between, like the game draws the models. Demos also have what's needed for this since version 1.6.1. In older ones the text can shake a little. The position in the text, the boxes and the lines are where the monster really is for the game.
 
@@ -56,7 +56,7 @@ Tracked monsters are remembered when you change the level or load a save, until 
 
 ## The menu
 
-`hli_menu` opens a menu that works like the one of the camera plugin. It needs a key, because it doesn't work while the console is open. Choose one in its options, or with `bind`:
+`hli_menu` opens the menu. It has the same look as the Plugins menu, with the size, text, colors, transparency and pointer speed that you choose there. Only one full menu is open at a time, so opening another one closes it. You can also open it from the Plugins menu. It needs a key, because it doesn't work while the console is open. Choose one in its options, or with `bind`:
 
 ```
 bind F9 "hli_menu"
@@ -64,9 +64,9 @@ bind F9 "hli_menu"
 
 The same key or Esc closes it. The game goes on behind it, and you can play while it's open.
 
-**Hold Alt to use the mouse and the keys of the menu.** Without it, they are for the game, and the keys that you walk with always are. In demos, the keys of the buttons work without Alt.
+**The menu has the mouse pointer when it opens.** Press Alt to look around and shoot, and press it again to have the pointer back. The keys that you walk with are always for the game.
 
-**Keep the pointer on**, or K, lets you use the menu without holding Alt. The pointer is also there every time you open the menu then. Press Alt to look around and shoot, and press it again to have the pointer back. It's remembered, in the variable `hli_menu_keep_pointer`. To keep the pointer only for now, right click a free place while you hold Alt. It stays until you press Alt again or Esc.
+**Keep the pointer on**, or K, is on at first. With it off, you hold Alt to use the menu, and the keys of the buttons only work while you hold it, except in demos. Then a right click on a free place keeps the pointer until you press Alt again or Esc. While you don't have the pointer, another menu can open next to this one.
 
 - **Monsters** has the tracked monsters at the top, and below them the others on the map by their type. Click **track** or **remove** at the end of a row to change that, for one monster or for its whole type. Click the name of a monster to see what it's doing, its squad and its spawn flags. It has an orange box in the level while the menu is open. **Right click** one for a list of what you can do with it, such as tracking only this one.
 - **Show** turns on and off everything that the variables above do. What you turn on for monsters is only for the tracked ones.
@@ -77,7 +77,7 @@ Click a tab or press Tab to change it. **Left click** a setting for its next val
 
 **Search**, or I, finds monsters, settings and keys in all tabs. Enter or a click goes there, and Esc ends the search.
 
-Drag the top of the menu to move it, and an edge or a corner to change its size.
+Drag the top of the menu to move it, and its corner at the bottom right, its right edge or its bottom edge to change its size.
 
 ### Clicking monsters in the level
 
@@ -87,12 +87,10 @@ While the menu is open and you have the pointer, every monster that you can see 
 
 | Variable | What it does |
 | --- | --- |
-| `hli_menu_keep_pointer 1` | The menu has the pointer without holding a key. |
-| `hli_menu_speed 1` | How fast the mouse moves the pointer. |
-| `hli_menu_transparency 10` | How much you see through the menu, in percent. |
+| `hli_menu_keep_pointer 1` | The menu has the pointer without holding a key. It's on at first. |
 | `hli_menu_position`, `hli_menu_size`, `hli_menu_keys` | Where it is, how big it is, and its keybinds. Set by the menu. Empty is how they are at first. |
 
-The menu doesn't have the pointer on Linux while a demo plays.
+The menu needs the pointer of the plugin system, which doesn't work on Linux yet.
 
 Nihilanth has no schedules or tasks. Its text has its level, irritation and number of spheres instead, which decide what it does.
 

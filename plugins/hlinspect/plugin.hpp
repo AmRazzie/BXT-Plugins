@@ -44,7 +44,7 @@ namespace hli
 	{
 		bxt_cvar *hide, *track_all, *types, *excluded, *text, *dead, *spawnflags, *squads, *nodes, *node_links, *cine, *cine_possess, *routes, *bbox, *sounds,
 			*sound_range, *sound_links, *bigmomma, *demo, *preset_auto;
-		bxt_cvar *menu_speed, *menu_transparency, *menu_position, *menu_size, *menu_keys, *menu_keep_pointer;
+		bxt_cvar *menu_position, *menu_size, *menu_keys, *menu_keep_pointer;
 	} cvars;
 
 	bool On(bxt_cvar* cvar);
@@ -64,6 +64,7 @@ namespace hli
 	double Now(); // Real seconds.
 	bool Hidden(); // The player has hidden this plugin, or turned off the keybinds of all plugins.
 	bool KeysOff();
+	bxt_menu_look Look(); // The look that the player has chosen for all menus.
 
 	bool AddCommands(); // Returns false if a name is taken.
 	// These come from the commands and from the menu. The texts are for the player.

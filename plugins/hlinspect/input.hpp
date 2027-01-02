@@ -19,4 +19,9 @@ namespace hli::input
 	std::vector<std::string> PlayerKeys();
 
 	void Frame(); // Every frame, also without a HUD.
+	// A key while this plugin has the shared pointer, and that the pointer went to something else.
+	void Key(const std::string& name);
+	void PointerLost();
+	// The menu and what belongs to it. Called where texts in the level are drawn, so the shared pointer comes above it.
+	void DrawOverlay();
 }
