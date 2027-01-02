@@ -8,11 +8,17 @@ Copy this folder to `bxt_plugins` next to the Bunnymod XT library, run `bxt_plug
 bind F7 bxt_presets
 ```
 
-It works with `sv_cheats 0`, and needs a Bunnymod XT library with plugin API 5 and the `bxt_plugins_load` command.
+It works with `sv_cheats 0`, and needs a Bunnymod XT library with plugin API 11. The Plugins menu also has an *Open menu* button for it.
 
 ## The menu
 
-Use the mouse, or the keys that are written on the buttons. The arrow keys and the mouse wheel choose a preset. The menu is only there while you are in a map, and the game goes on behind it. It doesn't open while the keybinds of plugins are off with `bxt_plugins_keys`, or while it's hidden with `bxt_plugins_hud`.
+It looks like the Plugins menu, and gets its colors, font, size, transparency and pointer speed from there. Only one such menu is open at a time, so opening another one closes this one.
+
+The saved presets are on the left. On the right is what the selected preset has, and what loading it would change, as *current -> saved*. Use the mouse, or the keys that are written on the buttons. The arrow keys and the mouse wheel choose a preset, and the wheel over the list of differences scrolls it. Drag the title to move the menu, and the corner at the bottom right to change its size.
+
+The game goes on behind the menu, and it gets the keys that the menu doesn't use, so you can walk. If one of your walking keys is also a key of a button, such as S, it walks, and isn't written on the button. While you type a name, all keys are for the name.
+
+The menu is only there while you are in a map. It doesn't open while the keybinds of plugins are off with `bxt_plugins_keys`, or while it's hidden with `bxt_plugins_hud`.
 
 A preset can include any of these, and you choose which ones when you save or update it:
 
@@ -75,7 +81,6 @@ Keep the `saved` folder and `last.txt` when you update the plugin.
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `bxt_presets_restore` | `1` | Whether the last preset is loaded when the game starts. |
-| `bxt_presets_mouse_speed` | `1` | Speed of the mouse pointer in the menu. |
 | `bxt_presets_plugin_settings` | `bxt_* hli_*` | Which variables are saved as plugin settings. Add the names from other plugins, or ones of the game like `sensitivity`. `*` means anything. |
 | `bxt_presets_exclude` | `_bxt_* bxt_tas_* bxt_taslog*` | Which variables are never saved. |
 
@@ -85,5 +90,4 @@ Keep the `saved` folder and `last.txt` when you update the plugin.
 - Settings of a plugin that hasn't been loaded since the game started aren't in the game, so they are skipped.
 - If you load a plugin's preset without *Which plugins are loaded*, the plugin itself stays as it is.
 - The menu finds your binds in the game's memory. If that doesn't work in your version of the game, it says so when you save, and you can still write them in the file.
-- In demos the menu only works with the keys.
-- If you hold a movement key while you open the menu, you keep moving until you let go of it.
+- The speed of the pointer is the one for all menus, under Options in the Plugins menu.

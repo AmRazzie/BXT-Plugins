@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -19,7 +18,6 @@
 #include "HLSDK/public/keydefs.h"
 
 #include "binds.hpp"
-#include "draw.hpp"
 #include "menu.hpp"
 #include "presets.hpp"
 
@@ -44,7 +42,6 @@ namespace
 	{
 		bxt_cvar* plugin_settings;
 		bxt_cvar* exclude;
-		bxt_cvar* mouse_speed;
 		bxt_cvar* restore;
 	} cvars;
 
@@ -226,6 +223,41 @@ namespace
 		return joined;
 	}
 
+	// The words of a command that PluginChanges() or SettingChanges() made. Quotes keep words together.
+	std::vector<std::string> Words(const std::string& command)
+	{
+		std::vector<std::string> words;
+		for (size_t at = 0; at < command.size();) {
+			if (command[at] == ' ') {
+				++at;
+				continue;
+			}
+			const bool quoted = command[at] == '"';
+			const auto start = at + (quoted ? 1 : 0);
+			auto end = command.find(quoted ? '"' : ' ', start);
+			end = end == std::string::npos ? command.size() : end;
+			words.push_back(command.substr(start, end - start));
+			at = end + 1;
+		}
+		return words;
+	}
+
+	// What the command changes, for the list of differences.
+	Actions::Change Difference(const Preset& now, const std::string& command)
+	{
+		const auto words = Words(command);
+		const auto shown = [](const std::string& value) { return value.empty() ? std::string("nothing") : value; };
+		if (words[0] == "bind" || words[0] == "unbind") {
+			const auto found = now.parts[BINDS].find(words[1]);
+			const auto old = found != now.parts[BINDS].end() ? found->second : std::string();
+			return { "Key " + words[1], shown(old) + " -> " + shown(words.size() > 2 ? words[2] : "") };
+		}
+		if (words[0].compare(0, 11, "bxt_plugins") == 0 && words.size() == 2)
+			return { "Plugin " + words[1], words[0] == "bxt_plugins_load" ? "Off -> On" : "On -> Off" };
+		const auto old = now.FindSetting(words[0]);
+		return { words[0], shown(old ? *old : "") + " -> " + shown(words.size() > 1 ? words[1] : "") };
+	}
+
 	std::unique_ptr<Files> files;
 
 	// The presets that were loaded last. It can be several, because one with only key binds doesn't replace the settings
@@ -375,12 +407,12 @@ namespace
 			return files->Names();
 		}
 
-		std::string Describe(const std::string& name) override
+		Summary Describe(const std::string& name) override
 		{
 			Preset preset;
 			std::vector<int> wrong_lines;
 			if (!files->Read(name, preset, wrong_lines))
-				return "This preset can't be read.";
+				return { "This preset can't be read.", "", {} };
 			const auto& parts = preset.parts;
 			std::vector<std::string> texts;
 			const auto add = [&](size_t count, const char* one, const char* many) {
@@ -394,13 +426,18 @@ namespace
 				texts.push_back(Count(loaded, "loaded plugin", "loaded plugins"));
 			add(parts[BINDS].size(), "key bind", "key binds");
 			if (texts.empty())
-				return "This preset is empty.";
+				return { "This preset is empty.", "", {} };
 
 			auto now = current::Read().preset;
 			current::AddOther(preset, now);
 			std::vector<std::string> missing;
-			const auto different = PluginChanges(now, preset).size() + SettingChanges(now, preset, missing).size();
-			return Join(texts, ", ") + ". " + (different ? std::to_string(different) + " different from now." : "Same as now.");
+			auto commands = PluginChanges(now, preset);
+			const auto settings = SettingChanges(now, preset, missing);
+			commands.insert(commands.end(), settings.begin(), settings.end());
+			Summary summary{ Join(texts, ", ") + ".", commands.empty() ? "Same as now." : std::to_string(commands.size()) + " different from now.", {} };
+			for (const auto& command : commands)
+				summary.changes.push_back(Difference(now, command));
+			return summary;
 		}
 
 		unsigned Parts(const std::string& name) override
@@ -551,85 +588,52 @@ namespace
 	PresetActions actions;
 	Menu menu(actions);
 
-	// The pointer moves with the player's view, because every version of the game reads the mouse in its own way. The
-	// view is put back every frame, so it stays still.
-	namespace mouse
-	{
-		// The game can't look further up or down than this, so there has to be room.
-		constexpr float MAX_PITCH = 60;
-		// A bigger turn in one frame is from the game, for example a teleporter.
-		constexpr float MAX_TURN = 45;
-
-		bool active = false;
-		float view[3]; // What the player sees.
-		float rest[3]; // Where the engine's angles are put back.
-
-		void Take(const float angles[3])
-		{
-			std::copy(angles, angles + 3, view);
-			std::copy(angles, angles + 3, rest);
-			rest[0] = std::min(std::max(rest[0], -MAX_PITCH), MAX_PITCH);
-		}
-
-		void Stop()
-		{
-			const auto client = Client();
-			if (active && client && !PlayingDemo())
-				client->SetViewAngles(view);
-			active = false;
-		}
-
-		void Frame(ref_params_t* params)
-		{
-			const auto client = Client();
-			// The angles in a demo are from the demo.
-			if (!menu.IsOpen() || !client || PlayingDemo()) {
-				active = false;
-				return;
-			}
-			float angles[3];
-			client->GetViewAngles(angles);
-			if (!active) {
-				active = true;
-				Take(angles);
-			}
-			float yaw = angles[1] - rest[1];
-			yaw -= 360 * std::floor((yaw + 180) / 360);
-			const float pitch = angles[0] - rest[0];
-			if (std::abs(yaw) > MAX_TURN || std::abs(pitch) > MAX_TURN) {
-				Take(angles);
-			} else {
-				const auto setting = [&](const char* name) { return client->pfnGetCvarFloat(const_cast<char*>(name)); };
-				const float speed = api->cvar_float(plugin, cvars.mouse_speed);
-				const float x = setting("m_yaw") * setting("sensitivity"), y = setting("m_pitch") * setting("sensitivity");
-				if (x != 0 && y != 0)
-					menu.MoveMouse(-yaw / x * speed, pitch / y * speed);
-			}
-			client->SetViewAngles(rest);
-			std::copy(view, view + 3, &params->cl_viewangles[0]);
-		}
-	}
-
-	// Frames since the menu was drawn. Without a HUD, for example in the main menu, it can't have the keys.
-	int frames_not_drawn = 0;
-	// Keys that the menu took, so the game doesn't see their releases either.
-	std::set<int> taken;
 	// The keys that open the menu.
 	std::set<int> menu_keys;
 	bool shift = false;
+	// Where the menu was, as it's written in the file.
+	std::string saved_place;
+
+	std::filesystem::path PlacePath()
+	{
+		return Folder() / "window.txt";
+	}
+
+	std::string PlaceText()
+	{
+		std::ostringstream text;
+		text << menu.place.x << ' ' << menu.place.y << ' ' << menu.place.width << ' ' << menu.place.height << '\n';
+		return text.str();
+	}
+
+	void ReadPlace()
+	{
+		std::ifstream file(PlacePath());
+		Place place;
+		if (file >> place.x >> place.y >> place.width >> place.height)
+			menu.place = place;
+		saved_place = PlaceText();
+	}
+
+	// After the menu has closed, however that happened.
+	void Closed()
+	{
+		menu.Close();
+		const auto text = PlaceText();
+		if (text != saved_place)
+			std::ofstream(PlacePath()) << (saved_place = text);
+	}
 
 	void CloseMenu()
 	{
-		mouse::Stop();
-		menu.Close();
+		api->mouse_hide(plugin);
+		Closed();
 	}
 
-	// Why the player can't use the menu now, or nullptr. From plugin API 9, the player can turn off the keybinds of all
-	// plugins and hide what they draw.
+	// Why the player can't use the menu now, or nullptr. The player can turn off the keybinds of all plugins and hide what
+	// they draw.
 	const char* MenuIsOff()
 	{
-		if (api->version < 9)
-			return nullptr;
 		if (api->keys_off(plugin))
 			return "The menu needs the keybinds of plugins. Turn them on with bxt_plugins_keys 1.";
 		if (api->hud_hidden(plugin))
@@ -643,122 +647,149 @@ namespace
 		return client && client->Con_IsVisible();
 	}
 
-	void FindMenuKeys()
+	// The keys that open the menu, and the ones that walk.
+	void ReadMenuKeys()
 	{
+		constexpr const char* WALKING[] = { "+forward", "+back", "+moveleft", "+moveright" };
 		menu_keys.clear();
+		std::set<int> walking;
 		Preset preset;
 		if (current::ReadKeys(preset)) {
-			for (const auto& bind : preset.parts[BINDS])
+			for (const auto& bind : preset.parts[BINDS]) {
 				if (SameName(bind.second, "bxt_presets"))
 					menu_keys.insert(KeyNumber(bind.first));
+				for (const auto command : WALKING)
+					if (SameName(bind.second, command))
+						walking.insert(KeyNumber(bind.first));
+			}
 		} else if (const auto client = Client()) {
 			// This can also be a key for bxt_presets_load.
 			if (const auto key = client->Key_LookupBinding("bxt_presets"))
 				menu_keys.insert(KeyNumber(key));
+			for (const auto command : WALKING)
+				if (const auto key = client->Key_LookupBinding(command))
+					walking.insert(KeyNumber(key));
 		}
+		menu.SetWalkingKeys(std::move(walking));
 	}
 
-	void GiveKey(int key, const char* binding)
+	bool UpdatePointer()
 	{
-		// The key that opened the menu also closes it.
-		if (!menu.Typing() && binding && SameName(binding, "bxt_presets"))
-			CloseMenu();
-		else
-			menu.KeyDown(key, shift);
-		if (!menu.IsOpen())
-			CloseMenu();
-	}
-
-	void (__cdecl* next_Key_Event)(int, int);
-	int (__cdecl* next_HUD_Key_Event)(int, int, const char*);
-	void (__cdecl* next_V_CalcRefdef)(ref_params_t*);
-	void (__cdecl* next_HUD_VidInit)();
-
-	void __cdecl Key_Event(int key, int down)
-	{
-		if (key == K_SHIFT)
-			shift = down != 0;
-		if (!down) {
-			if (!taken.erase(key))
-				next_Key_Event(key, down);
-			return;
-		}
-		if (!menu.IsOpen() || ConsoleOpen()) {
-			next_Key_Event(key, down);
-			return;
-		}
-		// The console opens over the menu.
-		if (!menu.Typing() && (key == '`' || key == '~')) {
-			CloseMenu();
-			next_Key_Event(key, down);
-			return;
-		}
-		taken.insert(key);
-		GiveKey(key, menu_keys.count(key) ? "bxt_presets" : nullptr);
-	}
-
-	// The engine only calls this when the keys are for the game. It gets here with an open menu if Key_Event() wasn't
-	// found, or if this version of the game is wrong about the console.
-	int __cdecl HUD_Key_Event(int down, int key, const char* binding)
-	{
-		if (!down || !menu.IsOpen())
-			return next_HUD_Key_Event(down, key, binding);
-		GiveKey(key, binding);
-		return 0;
-	}
-
-	void __cdecl V_CalcRefdef(ref_params_t* params)
-	{
-		mouse::Frame(params);
-		next_V_CalcRefdef(params);
-	}
-
-	void __cdecl HUD_VidInit()
-	{
-		// A new map or a loaded save, which has its own angles.
-		mouse::active = false;
-		menu.Close();
-		next_HUD_VidInit();
+		float x = 0, y = 0;
+		// False if another menu has the pointer.
+		if (!api->menu_mouse(plugin, &x, &y))
+			return false;
+		menu.PointAt(x, y);
+		return true;
 	}
 
 	struct GameCanvas : Canvas
 	{
-		GameCanvas()
+		explicit GameCanvas(const bxt_menu_look& from)
 		{
-			bxt_screen screen;
-			api->screen(plugin, &screen);
-			width = screen.width;
-			height = screen.height;
-			line = std::max(screen.line_height, 8);
+			const auto color = [](const float (&value)[4]) {
+				return Color{ value[0], value[1], value[2], value[3] };
+			};
+			look.width = from.width;
+			look.height = from.height;
+			look.row_height = from.row_height;
+			look.text_size = from.text_size;
+			look.accent = color(from.accent);
+			look.background = color(from.background);
+			look.title = color(from.title);
+			look.control = color(from.control);
+			look.text = color(from.text);
+			look.gray_text = color(from.gray_text);
+			look.border = color(from.border);
+			look.divider = color(from.divider);
+			look.error = color(from.error);
 		}
 
-		void Fill(const Area& area, const Color& color) override
+		void Fill(const Area& area, const Color& color, float radius) override
 		{
-			FillRectangle(area, color);
+			api->menu_fill(plugin, area.x, area.y, area.width, area.height, &color.r, radius);
 		}
 
-		void Text(int x, int y, const std::string& text, const Color& color) override
+		void Border(const Area& area, const Color& color, float radius) override
+		{
+			api->menu_border(plugin, area.x, area.y, area.width, area.height, &color.r, radius);
+		}
+
+		void Text(const Area& area, const std::string& text, const Color& color, Font font, Align align) override
 		{
 			if (!text.empty())
-				api->draw_text(plugin, x, y, text.c_str(), &color.r);
+				api->menu_text(plugin, area.x, area.y, area.width, area.height, text.c_str(), &color.r,
+					static_cast<bxt_font>(font), static_cast<bxt_align>(align));
 		}
 
-		int TextWidth(const std::string& text) override
+		float TextWidth(const std::string& text, Font font) override
 		{
-			int length = 0, height = 0;
-			if (const auto client = Client())
-				client->pfnDrawConsoleStringLen(text.c_str(), &length, &height);
-			return length;
+			return api->menu_text_width(plugin, text.c_str(), static_cast<bxt_font>(font));
+		}
+
+		void Symbol(const Area& area, Icon icon, const Color& color) override
+		{
+			api->menu_icon(plugin, area.x, area.y, area.width, area.height, icon == Icon::CLOSE ? BXT_ICON_CLOSE : BXT_ICON_CHECK, &color.r);
+		}
+
+		void Clip(const Area& area) override
+		{
+			api->menu_clip(plugin, area.x, area.y, area.width, area.height);
+		}
+
+		void Unclip() override
+		{
+			api->menu_unclip(plugin);
 		}
 	};
 
 	void BXT_CALL Hud(bxt_plugin*, const char*, void*)
 	{
-		frames_not_drawn = 0;
 		if (!menu.IsOpen())
 			return;
-		GameCanvas canvas;
+		bxt_menu_look look = {};
+		api->menu_look(plugin, &look, sizeof(look));
+		// Not when another menu has the pointer, because showing it again would take it back.
+		if (UpdatePointer())
+			api->mouse_show(plugin, 0); // The speed of all menus.
+		if (!api->menu_begin(plugin))
+			return;
+		GameCanvas canvas(look);
 		menu.Draw(canvas);
+		api->menu_end(plugin);
+	}
+
+	void BXT_CALL Key(bxt_plugin*, const char* name, void*)
+	{
+		const bool down = api->key_down(plugin) != 0;
+		const int key = KeyNumber(name);
+		if (key == K_SHIFT) {
+			shift = down;
+			if (menu.Typing())
+				api->keep_key(plugin);
+			return;
+		}
+		if (!menu.IsOpen())
+			return;
+		UpdatePointer();
+		if (!down) {
+			if (key == K_MOUSE1)
+				menu.Release();
+			return;
+		}
+		// The key that opens the menu also closes it, by running its command.
+		if (!menu.Typing() && menu_keys.count(key))
+			return;
+		if (menu.KeyDown(key, shift))
+			api->keep_key(plugin);
+		if (!menu.IsOpen())
+			CloseMenu();
+	}
+
+	// Another menu was opened, the plugin was hidden, the keybinds were turned off or the level ended.
+	void BXT_CALL MouseLost(bxt_plugin*, const char*, void*)
+	{
+		Closed();
 	}
 
 	// Whether the game has just started, and not only this plugin.
@@ -783,13 +814,14 @@ namespace
 	{
 		if (frames_to_restore > 0 && --frames_to_restore == 0 && actions.Restores() && loading::step == loading::Step::NONE)
 			actions.Restore();
-		if (menu.IsOpen() && (++frames_not_drawn > 30 || MenuIsOff()))
-			CloseMenu();
 		Actions::Result result;
 		if (loading::Frame(result)) {
 			Print(result.text);
-			if (menu.IsOpen())
+			if (menu.IsOpen()) {
+				// The preset can have changed them.
+				ReadMenuKeys();
 				menu.Tell(result);
+			}
 		}
 	}
 
@@ -809,10 +841,15 @@ namespace
 			Print(reason);
 			return;
 		}
+		// This also closes the menu of another plugin.
+		if (!api->mouse_show(plugin, 0)) {
+			Print("The menu can't be opened, because the mouse can't be read in this version of the game.");
+			return;
+		}
 		if (ConsoleOpen())
 			Print("Close the console to use the menu. To open it with a key: bind F7 bxt_presets");
-		frames_not_drawn = 0;
-		FindMenuKeys();
+		shift = false;
+		ReadMenuKeys();
 		menu.Open();
 	}
 
@@ -868,8 +905,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 {
 	api = bxt;
 	plugin = self;
-	if (api->version < 5) {
-		Print("The preset menu needs a newer version of Bunnymod XT, with plugin API 5.");
+	if (api->version < 11) {
+		Print("The preset menu needs a newer version of Bunnymod XT, with plugin API 11.");
 		return 0;
 	}
 
@@ -881,7 +918,6 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 	};
 	if (!cvar(cvars.plugin_settings, "bxt_presets_plugin_settings", "bxt_* hli_*")
 		|| !cvar(cvars.exclude, "bxt_presets_exclude", "_bxt_* bxt_tas_* bxt_taslog*")
-		|| !cvar(cvars.mouse_speed, "bxt_presets_mouse_speed", "1")
 		|| !cvar(cvars.restore, "bxt_presets_restore", "1")
 		|| !api->command(plugin, "bxt_presets", MenuCommand, nullptr)
 		|| !api->command(plugin, "bxt_presets_save", SaveCommand, nullptr)
@@ -889,22 +925,13 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 		|| !api->command(plugin, "bxt_presets_undo", UndoCommand, nullptr))
 		return 0;
 
-	const struct { const char* name; void* detour; void** next; } functions[] = {
-		{ "engine:Key_Event", reinterpret_cast<void*>(Key_Event), reinterpret_cast<void**>(&next_Key_Event) },
-		{ "client:HUD_Key_Event", reinterpret_cast<void*>(HUD_Key_Event), reinterpret_cast<void**>(&next_HUD_Key_Event) },
-		{ "client:V_CalcRefdef", reinterpret_cast<void*>(V_CalcRefdef), reinterpret_cast<void**>(&next_V_CalcRefdef) },
-		{ "client:HUD_VidInit", reinterpret_cast<void*>(HUD_VidInit), reinterpret_cast<void**>(&next_HUD_VidInit) },
-	};
-	for (const auto& function : functions)
-		if (!api->hook_bxt(plugin, function.name, function.detour, function.next)) {
-			Print(std::string("This version of Bunnymod XT doesn't have ") + function.name + ", which the preset menu needs.");
-			return 0;
-		}
-
 	api->on(plugin, BXT_EVENT_HUD, Hud, nullptr);
+	api->on(plugin, BXT_EVENT_KEY, Key, nullptr);
+	api->on(plugin, BXT_EVENT_MOUSE_LOST, MouseLost, nullptr);
 	api->on(plugin, BXT_EVENT_FRAME, Frame, nullptr);
 	api->on(plugin, BXT_EVENT_UNLOAD, Unload, nullptr);
 
+	ReadPlace();
 	last::names = last::Read();
 	if (FirstStart() && !last::names.empty())
 		frames_to_restore = FRAMES_BEFORE_RESTORE;
