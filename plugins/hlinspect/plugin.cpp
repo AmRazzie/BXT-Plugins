@@ -256,8 +256,8 @@ BXT_PLUGIN_EXPORT int BXT_CALL bxt_plugin_main(const bxt_api* bxt, bxt_plugin* s
 {
 	api = bxt;
 	plugin = self;
-	if (api->version < 11) {
-		Print("hlinspect needs a newer version of Bunnymod XT, with plugin API 11.");
+	if (api->version < 12) {
+		Print("hlinspect needs a newer version of Bunnymod XT, with plugin API 12.");
 		return 0;
 	}
 	if (!AddCvars() || !AddCommands() || !input::Hook())

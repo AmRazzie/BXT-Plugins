@@ -805,7 +805,7 @@ namespace hli
 			// Parts of the free room, so that it's at the same place with another resolution.
 			const auto part = [](int place, int room) { return room > 0 ? static_cast<float>(place) / room : 0; };
 			if (mouse_x != drag_x || mouse_y != drag_y)
-				host.SetPosition(TwoNumbers(part(panel.x, screen_width - panel.width), part(panel.y, screen_height - panel.height)));
+				host.SetPosition(TwoNumbers(part(panel.x, screen_width - panel.width), part(panel.y - screen_top, screen_height - screen_top - panel.height)));
 			ReadLists();
 		}
 	}
@@ -853,16 +853,19 @@ namespace hli
 	{
 		// The title, the tabs, the buttons and the footer with help are always there.
 		other_height = TitleHeight(canvas) + GAP + row_height + GAP + GAP + button_rows * (row_height + 4) + GAP / 2 + FooterHeight(canvas);
+		// The part of the screen below the bar for switching menus.
+		screen_top = std::min(std::max(canvas.top, 0), canvas.height - 1);
+		const int below = canvas.height - screen_top;
 		float wide = 0, rows = 0, x = 0, y = 0;
 		if (!ReadTwo(host.Size(), wide, rows)) {
 			wide = std::min(std::max(canvas.width * 0.55f, 580.0f), 900.0f) / row_height;
-			rows = std::min(std::max((canvas.height * 0.85f - other_height) / row_height, 6.0f), 18.0f);
+			rows = std::min(std::max((below * 0.85f - other_height) / row_height, 6.0f), 18.0f);
 		}
-		const int most_rows = std::max((canvas.height - other_height) / row_height, 1);
+		const int most_rows = std::max((below - other_height) / row_height, 1);
 		panel.width = Limit(static_cast<int>(std::lround(std::min(wide, 1000.0f) * row_height)), std::min(LEAST_WIDTH, canvas.width), canvas.width);
 		panel.height = other_height + Limit(static_cast<int>(std::min(rows, 1000.0f)), std::min(LEAST_ROWS, most_rows), most_rows) * row_height;
 
-		const int room_x = std::max(canvas.width - panel.width, 0), room_y = std::max(canvas.height - panel.height, 0);
+		const int room_x = std::max(canvas.width - panel.width, 0), room_y = std::max(below - panel.height, 0);
 		if (drag == Drag::MOVE) {
 			panel.x = static_cast<int>(drag_start.x + mouse_x - drag_x);
 			panel.y = static_cast<int>(drag_start.y + mouse_y - drag_y);
@@ -871,13 +874,13 @@ namespace hli
 			panel.y = drag_start.y;
 		} else if (ReadTwo(host.Position(), x, y)) {
 			panel.x = static_cast<int>(std::lround(std::min(std::max(x, 0.0f), 1.0f) * room_x));
-			panel.y = static_cast<int>(std::lround(std::min(std::max(y, 0.0f), 1.0f) * room_y));
+			panel.y = screen_top + static_cast<int>(std::lround(std::min(std::max(y, 0.0f), 1.0f) * room_y));
 		} else {
 			panel.x = 20;
-			panel.y = room_y / 2;
+			panel.y = screen_top + room_y / 2;
 		}
 		panel.x = Limit(panel.x, 0, room_x);
-		panel.y = Limit(panel.y, 0, room_y);
+		panel.y = Limit(panel.y, screen_top, screen_top + room_y);
 	}
 
 	std::string Menu::KeyText(Action action)
@@ -998,7 +1001,7 @@ namespace hli
 		for (const auto& choice : choices)
 			width = std::max(width, canvas.TextWidth(choice.text) + 2 * GAP);
 		const int height = static_cast<int>(choices.size()) * row_height;
-		dropdown_area = { Limit(static_cast<int>(choices_x), 0, std::max(canvas.width - width, 0)), Limit(static_cast<int>(choices_y), 0, std::max(canvas.height - height, 0)), width, height };
+		dropdown_area = { Limit(static_cast<int>(choices_x), 0, std::max(canvas.width - width, 0)), Limit(static_cast<int>(choices_y), screen_top, std::max(canvas.height - height, screen_top)), width, height };
 		auto surface = BACKGROUND;
 		surface.a = 1;
 		canvas.Fill(dropdown_area, surface, 4);

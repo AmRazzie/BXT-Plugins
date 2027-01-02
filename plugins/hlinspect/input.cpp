@@ -46,6 +46,7 @@ namespace hli::input
 		bool shift = false;
 
 		bool had_pointer = false; // HasMouse() at the last change.
+		bool told_open = false; // What the plugin system was told about the menu.
 		bool no_pointer = false; // It couldn't be shown, for example while a level loads.
 
 		// Keys.
@@ -65,6 +66,18 @@ namespace hli::input
 		bool HasMouse()
 		{
 			return picking || (menu.IsOpen() && (PointerKept() || !menu.HasPointerKey()));
+		}
+
+		// Tells the plugin system that the full menu opens or closes. It then shows the bar for switching menus, and only keeps
+		// one menu open. Returns false if the menu can't be open now.
+		bool TellMenu(bool open)
+		{
+			if (open == told_open)
+				return true;
+			if (!api->menu_open(plugin, open) && open)
+				return false;
+			told_open = open;
+			return true;
 		}
 
 		// Reads where the shared pointer is, if this plugin has it.
@@ -150,6 +163,11 @@ namespace hli::input
 				Print("Close the console to use the menu. To open it with a key: bind F9 hli_menu");
 			// The same key also closes it. A mouse button is more likely a click, for example in the Plugins menu.
 			opened_with = !console && Now() - last_key_time < SAME_MOMENT && !IsMouseButton(last_key) ? last_key : 0;
+			// Before the pointer is taken, which only an open menu can take from another one.
+			if (!TellMenu(true)) {
+				Print("The menu can't be opened now.");
+				return false;
+			}
 			frames_without_hud = 0;
 			picking = false;
 			menu.Open();
@@ -161,6 +179,7 @@ namespace hli::input
 		void CloseMenu()
 		{
 			menu.Close();
+			TellMenu(false);
 			if (!picking)
 				StopPointer();
 		}
@@ -428,6 +447,7 @@ namespace hli::input
 				// The same heights as in the Plugins menu.
 				line = 18 + std::max(static_cast<int>(std::lround((look.text_size - 13) * 1.4f)), 0);
 				row = std::max(static_cast<int>(look.row_height), line + 2);
+				top = static_cast<int>(std::ceil(look.top));
 				const auto color = [](const float* from) { return Color{ from[0], from[1], from[2], from[3] }; };
 				ACCENT = color(look.accent);
 				BACKGROUND = color(look.background);
@@ -599,6 +619,8 @@ namespace hli::input
 		pressed.clear();
 		menu.Point(false);
 		pick::Reset();
+		// The plugin system doesn't count the menu as open anymore.
+		TellMenu(false);
 		// A level that ends takes it too, and then the menu takes it again in the next one.
 		if (Map().empty())
 			return;
@@ -660,6 +682,7 @@ namespace hli::input
 			return problem;
 		reopens = menu.IsOpen();
 		menu.Close();
+		TellMenu(false); // Picking is in the level, without the menu.
 		pointer_key = 0;
 		pointer_stays = kept_on = false;
 		picking = true;
@@ -701,6 +724,9 @@ namespace hli::input
 			if (menu.IsOpen())
 				KeepPointer(keeps);
 		}
+		// After a level change the menu is still here, and the plugin system has to be told again.
+		if (menu.IsOpen() && !told_open && !Map().empty())
+			TellMenu(true);
 		// The player chose another key for it.
 		if (pointer_key && !menu.IsPointerKey(pointer_key))
 			StopPointer();

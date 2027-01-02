@@ -38,6 +38,8 @@ namespace hli
 
 		// The height of a row of the menu.
 		int width = 640, height = 480, line = 16, row = 26;
+		// The menu stays below this, where the bar for switching menus is.
+		int top = 0;
 	};
 
 	// The colors of the shared menu look. The first ones are the player's, and the menu reads them each time it's drawn.
@@ -181,7 +183,7 @@ namespace hli
 
 		// From the last time it was drawn.
 		Area panel, dropdown_area;
-		int screen_width = 640, screen_height = 480, row_height = 22, other_height = 0;
+		int screen_width = 640, screen_height = 480, screen_top = 0, row_height = 22, other_height = 0;
 		struct Spot
 		{
 			Area area;
