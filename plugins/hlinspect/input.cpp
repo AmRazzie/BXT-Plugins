@@ -163,6 +163,8 @@ namespace hli::input
 				Print("Close the console to use the menu. To open it with a key: bind F9 hli_menu");
 			// The same key also closes it. A mouse button is more likely a click, for example in the Plugins menu.
 			opened_with = !console && Now() - last_key_time < SAME_MOMENT && !IsMouseButton(last_key) ? last_key : 0;
+			// Opening always tells the plugin system and takes the pointer, whatever happened before.
+			told_open = had_pointer = false;
 			// Before the pointer is taken, which only an open menu can take from another one.
 			if (!TellMenu(true)) {
 				Print("The menu can't be opened now.");
@@ -727,6 +729,10 @@ namespace hli::input
 		// After a level change the menu is still here, and the plugin system has to be told again.
 		if (menu.IsOpen() && !told_open && !Map().empty())
 			TellMenu(true);
+		// Taken away without telling, so it has to be taken again. A menu that takes it does tell, and before this.
+		float x, y;
+		if (had_pointer && !no_pointer && !api->menu_mouse(plugin, &x, &y))
+			had_pointer = false;
 		// The player chose another key for it.
 		if (pointer_key && !menu.IsPointerKey(pointer_key))
 			StopPointer();

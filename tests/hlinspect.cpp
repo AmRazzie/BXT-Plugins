@@ -955,6 +955,9 @@ namespace
 		Check(hli::menu.IsOpen() && pointer_shown, "the menu opens with the shared pointer");
 		Check(told_menu && told_before_pointer, "the plugin system is told first");
 		Check(window.y >= look.top, "the menu is below the bar for switching menus");
+		pointer_shown = false;
+		Frame();
+		Check(hli::menu.IsOpen() && pointer_shown, "a pointer that went without a word is taken again");
 		Check(window.width == 650 && window.height == 514, "it's as big as the Plugins menu at first");
 		cvars["hli_menu_size"] = taller;
 		const auto titles = [] { return std::count_if(texts.begin(), texts.end(), [](const auto& text) { return text.text == "HLinspect"; }); };
