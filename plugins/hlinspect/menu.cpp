@@ -17,7 +17,7 @@ namespace hli
 	namespace
 	{
 		// The same sizes as in the Plugins menu.
-		constexpr int GAP = 6, BAR_WIDTH = 5, STRIP = 3, ROUND = 7, SWITCH_WIDTH = 30, CORNER = 16, EDGE_WIDTH = 6;
+		constexpr int TEXT_LEFT = 8, GAP = 6, BAR_WIDTH = 5, STRIP = 3, ROUND = 7, SWITCH_WIDTH = 30, CORNER = 16, EDGE_WIDTH = 6;
 
 		int TitleHeight(const Canvas& canvas)
 		{
@@ -29,6 +29,9 @@ namespace hli
 			return 8 + 2 * canvas.line;
 		}
 		constexpr int LEAST_WIDTH = 480, LEAST_ROWS = 3;
+		// Those of the Plugins and Presets menus.
+		constexpr int DEFAULT_WIDTH = 650, DEFAULT_HEIGHT = 514, EDGE = 4, BUTTON_ROWS = 2, BUTTON_GAP = 4;
+		constexpr float LEFT_SHARE = 0.49f; // As in the design.
 		constexpr double HOLD_SECONDS = 0.8, MESSAGE_SECONDS = 5;
 		constexpr size_t LONGEST_TEXT = 150;
 		constexpr int SEARCH_LISTS = -1; // Where the menu remembers that the lists are from a search. Tabs start at 0.
@@ -849,21 +852,26 @@ namespace hli
 			std::max(std::round((height - other_height) / row_height), static_cast<float>(LEAST_ROWS))));
 	}
 
-	void Menu::Place(Canvas& canvas, int button_rows)
+	void Menu::Place(Canvas& canvas, int buttons_height)
 	{
 		// The title, the tabs, the buttons and the footer with help are always there.
-		other_height = TitleHeight(canvas) + GAP + row_height + GAP + GAP + button_rows * (row_height + 4) + GAP / 2 + FooterHeight(canvas);
+		other_height = TitleHeight(canvas) + GAP + row_height + GAP + buttons_height + GAP + FooterHeight(canvas);
 		// The part of the screen below the bar for switching menus.
 		screen_top = std::min(std::max(canvas.top, 0), canvas.height - 1);
 		const int below = canvas.height - screen_top;
 		float wide = 0, rows = 0, x = 0, y = 0;
-		if (!ReadTwo(host.Size(), wide, rows)) {
-			wide = std::min(std::max(canvas.width * 0.55f, 580.0f), 900.0f) / row_height;
-			rows = std::min(std::max((below * 0.85f - other_height) / row_height, 6.0f), 18.0f);
+		const bool sized = ReadTwo(host.Size(), wide, rows);
+		if (!sized) {
+			wide = static_cast<float>(DEFAULT_WIDTH) / row_height;
+			rows = static_cast<float>((DEFAULT_HEIGHT - other_height) / row_height);
 		}
 		const int most_rows = std::max((below - other_height) / row_height, 1);
 		panel.width = Limit(static_cast<int>(std::lround(std::min(wide, 1000.0f) * row_height)), std::min(LEAST_WIDTH, canvas.width), canvas.width);
 		panel.height = other_height + Limit(static_cast<int>(std::min(rows, 1000.0f)), std::min(LEAST_ROWS, most_rows), most_rows) * row_height;
+
+		// Exactly as high as the others, with what doesn't fill a row left empty.
+		if (!sized)
+			panel.height = Limit(DEFAULT_HEIGHT, panel.height, std::max(below - 2 * EDGE, panel.height));
 
 		const int room_x = std::max(canvas.width - panel.width, 0), room_y = std::max(below - panel.height, 0);
 		if (drag == Drag::MOVE) {
@@ -876,8 +884,8 @@ namespace hli
 			panel.x = static_cast<int>(std::lround(std::min(std::max(x, 0.0f), 1.0f) * room_x));
 			panel.y = screen_top + static_cast<int>(std::lround(std::min(std::max(y, 0.0f), 1.0f) * room_y));
 		} else {
-			panel.x = 20;
-			panel.y = screen_top + room_y / 2;
+			panel.x = static_cast<int>(std::lround(0.03f * room_x));
+			panel.y = screen_top + static_cast<int>(std::lround(0.15f * room_y));
 		}
 		panel.x = Limit(panel.x, 0, room_x);
 		panel.y = Limit(panel.y, screen_top, screen_top + room_y);
@@ -945,14 +953,14 @@ namespace hli
 			const int width = canvas.TextWidth(value);
 			if (row.press) {
 				const Area spot{ area.x + area.width - width - GAP, area.y, width + GAP, area.height - 1 };
-				canvas.Fill(spot, hovered && spot.Has(mouse_x, mouse_y) ? BUTTON_HOVER : CONTROL, 4);
+				canvas.Fill({ spot.x, spot.y + 2, spot.width, spot.height - 3 }, hovered && spot.Has(mouse_x, mouse_y) ? BUTTON_HOVER : CONTROL, 4);
 				const auto press = row.press;
 				spots.push_back({ spot, [this, press] { press(); if (open) ReadLists(); }, row.press_help });
 			}
 			canvas.Text(area.x + area.width - width - GAP / 2, text_y, value, value_color);
 			room -= width + GAP;
 		}
-		canvas.Text(area.x + GAP / 2, text_y, Fit(canvas, row.text, room), color);
+		canvas.Text(area.x + TEXT_LEFT, text_y, Fit(canvas, row.text, room - TEXT_LEFT + GAP / 2), color);
 	}
 
 	void Menu::DrawList(Canvas& canvas, size_t number)
@@ -972,23 +980,25 @@ namespace hli
 			(pointing && bar.Has(mouse_x, mouse_y)) || drag == Drag::BAR ? ACCENT : GRAY);
 	}
 
-	void Menu::DrawButton(Canvas& canvas, const Area& area, Action action)
+	void Menu::DrawButton(Canvas& canvas, const Area& area, Action action, bool important)
 	{
 		const bool enabled = host.Enabled(action), on = host.IsOn(action);
 		const bool hovered = enabled && pointing && choices.empty() && area.Has(mouse_x, mouse_y);
-		canvas.Fill(area, hovered ? BUTTON_HOVER : on ? SELECTED : CONTROL, 4);
+		const Color light{ ACCENT.r + (WHITE.r - ACCENT.r) * 0.12f, ACCENT.g + (WHITE.g - ACCENT.g) * 0.12f, ACCENT.b + (WHITE.b - ACCENT.b) * 0.12f, 1 };
+		const bool main = important && enabled;
+		canvas.Fill(area, main ? (hovered ? light : ACCENT) : hovered ? BUTTON_HOVER : on ? SELECTED : CONTROL, 4);
 		const auto key = KeyText(action);
-		const auto& color = !enabled ? DISABLED : on ? ACCENT : WHITE;
+		const auto& color = !enabled ? DISABLED : main ? ON_ACCENT : on ? ACCENT : WHITE;
 		const int y = area.y + (area.height - canvas.line) / 2;
 		// The name is in the middle, or on the left with the small key on the right.
 		if (key.empty()) {
 			const auto name = Fit(canvas, ActionName(action), area.width - GAP);
-			canvas.Text(area.x + (area.width - canvas.TextWidth(name)) / 2, y, name, color);
+			canvas.Text(area.x + (area.width - canvas.TextWidth(name)) / 2, y, name, color, main);
 		} else {
 			const int key_width = canvas.SmallTextWidth(key);
-			canvas.Text(area.x + 8, y, Fit(canvas, ActionName(action), area.width - key_width - 22), color);
+			canvas.Text(area.x + 8, y, Fit(canvas, ActionName(action), area.width - key_width - 18), color, main);
 			// The keys are darker while they are for the player.
-			canvas.SmallText(area.x + area.width - key_width - 8, y, key, enabled && (pointing || !host.KeysNeedPointer()) ? GRAY : DISABLED);
+			canvas.SmallText(area.x + area.width - key_width - 8, y, key, main ? ON_ACCENT : enabled && (pointing || !host.KeysNeedPointer()) ? GRAY : DISABLED);
 		}
 		spots.push_back({ area, [this, action] { Do(action); if (open) ReadLists(); }, ActionHelp(action) });
 	}
@@ -1050,18 +1060,10 @@ namespace hli
 		}
 		ReadLists();
 
-		// The buttons are in as few rows as their texts allow. That changes the height, and the width doesn't depend on it.
-		int longest = 0;
-		for (int i = 0; i < BUTTON_COUNT; ++i) {
-			const auto action = static_cast<Action>(static_cast<int>(FIRST_BUTTON) + i);
-			longest = std::max(longest, canvas.TextWidth(ActionName(action)) + canvas.SmallTextWidth(KeyText(action)) + 24);
-		}
-		Place(canvas, 1);
-		int columns = BUTTON_COUNT;
-		while (columns > 1 && (panel.width - 2 * GAP) / columns < longest)
-			--columns;
-		const int button_rows = (BUTTON_COUNT + columns - 1) / columns;
-		Place(canvas, button_rows);
+		// The buttons are at the bottom of the two columns. Only the tab with the monsters has them, but the room is counted
+		// for every tab, so that the window keeps its size.
+		const int buttons_height = BUTTON_ROWS * (row_height + BUTTON_GAP);
+		Place(canvas, buttons_height);
 		spots.clear();
 
 		canvas.Fill(panel, BACKGROUND, ROUND);
@@ -1070,7 +1072,7 @@ namespace hli
 		const Area top{ panel.x, panel.y, panel.width, TitleHeight(canvas) };
 		const int text_down = (row_height - canvas.line) / 2;
 		canvas.Fill(top, TITLE, ROUND);
-		canvas.Text(top.x + 10, top.y + (top.height - canvas.line) / 2, "HLInspect", WHITE, true);
+		canvas.Text(top.x + 10, top.y + (top.height - canvas.line) / 2, "HLinspect", WHITE, true);
 		spots.push_back({ top, [this] {
 			drag = Drag::MOVE;
 			drag_start = panel;
@@ -1092,37 +1094,66 @@ namespace hli
 		int y = panel.y + top.height + GAP;
 		const auto tabs = host.Tabs();
 		for (int i = 0; i < static_cast<int>(tabs.size()); ++i) {
-			const int width = canvas.TextWidth(tabs[i]) + 2 * GAP;
-			button({ x, y, width, row_height - 1 }, tabs[i], !searching && i == tab, [this, i] { ShowTab(i); }, "");
-			x += width + GAP / 2;
+			const Area area{ x, y, canvas.TextWidth(tabs[i]) + 4 * GAP, row_height - 1 };
+			const bool chosen = !searching && i == tab;
+			if (chosen) {
+				canvas.Fill(area, TAB);
+				canvas.Fill({ area.x, area.y + area.height - 2, area.width, 2 }, ACCENT);
+			} else if (pointing && choices.empty() && area.Has(mouse_x, mouse_y)) {
+				canvas.Fill(area, CONTROL);
+			}
+			canvas.Text(area.x + 2 * GAP, y + text_down, tabs[i], chosen ? ACCENT : WHITE);
+			spots.push_back({ area, [this, i] { ShowTab(i); }, "" });
+			x += area.width;
 		}
-		const int right = panel.x + panel.width - GAP, field = std::min(right - x - GAP, 260);
+		const int right = panel.x + panel.width - GAP, field = std::min(right - x - GAP, 200);
 		if (field > 60) {
+			const Area area{ right - field, y, field, row_height - 1 };
+			canvas.Fill(area, { BACKGROUND.r * 0.7f, BACKGROUND.g * 0.7f, BACKGROUND.b * 0.7f, 1 }, 4);
+			canvas.Border(area, searching ? ACCENT : pointing && area.Has(mouse_x, mouse_y) ? GRAY : BORDER, 4);
 			const auto key = KeyText(Action::SEARCH);
-			button({ right - field, y, field, row_height - 1 }, searching ? query + "_" : "Search" + (key.empty() ? "" : " " + key), searching, [this] { Do(Action::SEARCH); },
-				ActionHelp(Action::SEARCH));
+			canvas.Text(area.x + 7, y + text_down, Fit(canvas, searching ? query + "_" : "Search" + (key.empty() ? "" : " (" + key + ")"), field - 14), searching ? WHITE : GRAY);
+			spots.push_back({ area, [this] { Do(Action::SEARCH); }, ActionHelp(Action::SEARCH) });
 		}
 
-		// The lists.
+		// The columns.
 		y += row_height + GAP;
-		const int height = panel.height - other_height, count = static_cast<int>(lists.size());
-		for (int i = 0; i < count; ++i) {
-			const int width = (panel.width - GAP * (count + 1)) / count;
-			lists[i].area = { panel.x + GAP + i * (width + GAP), y, width, height };
+		const bool with_buttons = !searching && tab == 0;
+		const int region = panel.height - (other_height - buttons_height), count = static_cast<int>(lists.size());
+		const int footer = panel.y + panel.height - FooterHeight(canvas);
+		const int inside = panel.width - 2 * GAP;
+		const int left = count > 1 ? static_cast<int>(inside * LEFT_SHARE) : inside;
+		const Area columns[] = { { panel.x + GAP, y, left, region }, { panel.x + GAP + left + 11, y, inside - left - 11, region } };
+		for (int i = 0; i < count && i < 2; ++i) {
+			const int height = region - (with_buttons ? buttons_height : 0);
+			lists[i].area = { columns[i].x, y, columns[i].width, height };
 			lists[i].count = height / row_height;
 			lists[i].Scroll(lists[i].first);
 			DrawList(canvas, i);
-			if (i > 0)
-				canvas.Fill({ lists[i].area.x - GAP / 2, y, 1, height }, DIVIDER);
 		}
+		if (count > 1)
+			canvas.Fill({ panel.x + GAP + left + 5, y - GAP / 2, 1, footer - y + GAP / 2 }, DIVIDER);
 
-		// The buttons.
-		y += height + GAP;
-		const int button_width = (panel.width - 2 * GAP + 4) / columns;
-		for (int i = 0; i < BUTTON_COUNT; ++i)
-			DrawButton(canvas, { panel.x + GAP + i % columns * button_width, y + i / columns * (row_height + 4), button_width - 4, row_height },
-				static_cast<Action>(static_cast<int>(FIRST_BUTTON) + i));
-		y += button_rows * (row_height + 4) + GAP / 2;
+		// The buttons, at the bottom of their column.
+		if (with_buttons) {
+			// From and to are parts of the width of the column.
+			const auto place = [&](int column, int row, float from, float to, Action action, bool important = false) {
+				const auto& in = columns[column];
+				const int whole = in.width + BUTTON_GAP, start = static_cast<int>(whole * from), end = static_cast<int>(whole * to);
+				const Area area{ in.x + start, footer - GAP - buttons_height + row * (row_height + BUTTON_GAP) + BUTTON_GAP, end - start - BUTTON_GAP, row_height };
+				DrawButton(canvas, area, action, important);
+			};
+			place(0, 0, 0, 1, Action::PICK, true);
+			place(0, 1, 0, 0.5f, Action::TRACK_ALL);
+			place(0, 1, 0.5f, 1, Action::HIDE);
+			const int side = count > 1 ? 1 : 0;
+			place(side, 0, 0, 0.33f, Action::TRACK);
+			place(side, 0, 0.33f, 0.67f, Action::TRACK_TYPE);
+			place(side, 0, 0.67f, 1, Action::RENAME);
+			// The one with a key needs more room.
+			place(side, 1, 0, 0.45f, Action::STOP_ALL);
+			place(side, 1, 0.45f, 1, Action::KEEP_POINTER);
+		}
 
 		// Help.
 		auto text = Hint();
@@ -1136,7 +1167,6 @@ namespace hli
 		} else if (text.empty()) {
 			text = "Click a setting for its next value, and right click it for the one before. Click a monster in the level to track it, and right click it to stop that.";
 		}
-		const int footer = panel.y + panel.height - FooterHeight(canvas);
 		canvas.Fill({ panel.x, footer, panel.width, 1 }, DIVIDER);
 		DrawWrapped(canvas, panel.x + 10, footer + 4, panel.width - 20 - CORNER, text, *color);
 		canvas.Border(panel, BORDER, ROUND);

@@ -36,7 +36,7 @@ namespace hli
 
 		Row Switch(const std::string& text, bool on, const std::string& help, const std::function<void(bool on)>& set)
 		{
-			Row row{ Kind::VALUE, text, on ? "on" : "off", help, &WHITE, on ? &GREEN : &GRAY };
+			Row row{ Kind::VALUE, text, on ? "on" : "off", help, &WHITE, on ? &WHITE : &GRAY };
 			row.toggle = true;
 			row.on = on;
 			row.change = [on, set](bool) { set(!on); };
@@ -148,7 +148,7 @@ namespace hli
 		{
 			const bool all = On(cvars.track_all), on = monster.tracked;
 			Row row{ Kind::VALUE, "  " + NumberAndText(monster), on ? (all ? "hide" : "remove") : all ? "show" : "track",
-				"Click it to see what it's doing. A right click shows what you can do.", on || !all ? &WHITE : &GRAY, on ? &GRAY : &GREEN };
+				"Click it to see what it's doing. A right click shows what you can do.", on || !all ? &WHITE : &GRAY, on ? &GRAY : &WHITE };
 			row.follows = true;
 			row.change = [monster](bool) { pages::Select(monster); };
 			row.press = [monster, on] { Track(monster, !on); };
@@ -174,7 +174,7 @@ namespace hli
 		Row TypeRow(const std::string& type, size_t count, const std::string& value, bool on)
 		{
 			Row row{ Kind::VALUE, type + " (" + std::to_string(count) + ")", value,
-				on ? "All monsters like that, also the ones that appear later." : "No monsters like that anymore, also the ones that appear later.", &ACCENT, on ? &GREEN : &GRAY };
+				on ? "All monsters like that, also the ones that appear later." : "No monsters like that anymore, also the ones that appear later.", &ACCENT, on ? &WHITE : &GRAY };
 			row.change = [type, on](bool) { TrackType(type, on); };
 			row.press = [type, on] { TrackType(type, on); };
 			return row;
@@ -344,7 +344,7 @@ namespace hli
 			const auto name = preset.name;
 			const bool loaded = presets::IsLoaded(preset), here = presets::IsFor(preset, map);
 			Row row{ Kind::VALUE, name + (preset.map.empty() || SameName(name, preset.map) ? "" : " (" + preset.map + ")"), loaded ? "load again" : "load",
-				"Click it to see what it has. A right click shows what you can do.", here ? &ACCENT : &WHITE, loaded ? &GRAY : &GREEN };
+				"Click it to see what it has. A right click shows what you can do.", here ? &ACCENT : &WHITE, loaded ? &GRAY : &WHITE };
 			row.follows = true;
 			row.selected = SameName(name, selected_preset);
 			row.change = [name](bool) { selected_preset = name; };

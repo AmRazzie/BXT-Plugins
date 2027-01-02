@@ -247,10 +247,10 @@ namespace hli
 		std::string Hint() const;
 		std::string KeyText(Action action);
 
-		void Place(Canvas& canvas, int button_rows);
+		void Place(Canvas& canvas, int buttons_height);
 		void DrawList(Canvas& canvas, size_t number);
 		void DrawRow(Canvas& canvas, const Row& row, const Area& area, bool hovered, bool focused);
-		void DrawButton(Canvas& canvas, const Area& area, Action action);
+		void DrawButton(Canvas& canvas, const Area& area, Action action, bool important = false);
 		void DrawChoices(Canvas& canvas);
 	};
 
