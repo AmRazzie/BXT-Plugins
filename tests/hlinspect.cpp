@@ -938,6 +938,9 @@ namespace
 		Press(K_F9);
 		Frame();
 		Check(hli::menu.IsOpen() && pointer_shown, "the menu opens with the shared pointer");
+		const auto titles = [] { return std::count_if(texts.begin(), texts.end(), [](const auto& text) { return text.text == "HLInspect"; }); };
+		Fire(BXT_EVENT_LABELS); // For a view of a camera.
+		Check(titles() == 1, "the menu is only on the screen, not in each view");
 		game_keys.clear();
 		Press('w');
 		Press(K_TAB);

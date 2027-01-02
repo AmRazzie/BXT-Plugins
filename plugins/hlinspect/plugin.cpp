@@ -6,6 +6,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdint>
+#include <utility>
 
 #include "demo.hpp"
 #include "filter.hpp"
@@ -165,12 +166,16 @@ namespace hli
 			return true;
 		}
 
+		// The labels right after the HUD are the ones of the screen. The camera plugin asks for more, for each of its views.
+		bool screen_labels = false;
+
 		void Labels()
 		{
 			show::Labels();
 			if (input::PointerOut())
 				pick::FindInView();
-			input::DrawOverlay();
+			if (std::exchange(screen_labels, false))
+				input::DrawOverlay();
 		}
 
 		void Handle(bxt_event event, const char* text)
@@ -187,6 +192,7 @@ namespace hli
 					demo::Record();
 				}
 				show::Hud();
+				screen_labels = true;
 				break;
 			case BXT_EVENT_KEY:
 				input::Key(text);
