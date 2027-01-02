@@ -1,5 +1,5 @@
 {
-	"version": "3.0",
+	"version": "3.0.1",
 	"author": "BunnymodXT-Plugin",
 	"description": "A camera you place in the level, with its view in a corner of the screen.",
 	"api": 11,
