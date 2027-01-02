@@ -647,6 +647,7 @@ static struct
 {
 	std::string text, calls;
 	std::map<std::string, std::pair<float, float>> places; // Where each text was drawn the last time.
+	std::map<std::string, std::pair<float, float>> first; // And first in this frame, which is in the menu itself.
 	bool shows = false;
 	int shown = 0, frames = 0;
 	float x = 0, y = 0, width = 1280, height = 720;
@@ -681,7 +682,7 @@ static void AddSharedMenus(bxt_api& api)
 		++(open ? shared.bar_opens : shared.bar_closes);
 		return 1;
 	};
-	api.menu_begin = [](bxt_plugin*) { shared.calls.clear(); shared.text.clear(); return 1; };
+	api.menu_begin = [](bxt_plugin*) { shared.calls.clear(); shared.text.clear(); shared.first.clear(); return 1; };
 	api.menu_end = [](bxt_plugin*) { ++shared.frames; };
 	api.menu_fill = [](bxt_plugin*, float x, float y, float w, float h, const float* color, float radius) {
 		Record("fill", x, y, w, h, color, radius);
@@ -694,6 +695,7 @@ static void AddSharedMenus(bxt_api& api)
 	api.menu_text = [](bxt_plugin*, float x, float y, float w, float h, const char* text, const float* color, bxt_font font, bxt_align) {
 		shared.text += std::string(text) + "\n";
 		shared.places[text] = { x, y };
+		shared.first.emplace(text, std::pair<float, float>{ x, y });
 		Record("text", x, y, w, h, color, static_cast<float>(font));
 		shared.calls += std::string(" ") + text + "\n";
 	};
@@ -5699,6 +5701,11 @@ static void TestSharedLook()
 		key(K_MOUSE1, 0);
 		DrawFrame();
 	};
+	// For the tabs of the menu, which what's beside it can also have.
+	const auto tab = [&](const std::string& text) {
+		shared.places[text] = shared.first.at(text);
+		click(text);
+	};
 	RemoveCameras();
 	// Without the key for the pointer, the open menu always has the mouse.
 	UseWholeMenu();
@@ -5750,10 +5757,38 @@ static void TestSharedLook()
 		CHECK(shows("Studio\n") && shared.calls == before_walking);
 	}
 	game_key = 0;
-	click("Demos");
-	CHECK(game_key == 0 && !shows("New camera\n"));
-	click("Cameras");
-	CHECK(game_key == 0 && shows("New camera\n"));
+	tab("Demos");
+	CHECK(game_key == 0 && !shows("Field of view\n"));
+	tab("Cameras");
+	CHECK(game_key == 0 && shows("Field of view\n"));
+
+	// The button menus are beside the open menu, with no buttons in it. They close with it, unless they're pinned. The
+	// one for demos is hidden on their tab, which has the same.
+	fake.cvars["bxt_camera_demos_position"] = "";
+	fake.cvars["bxt_camera_buttons_layout"] = "1";
+	DrawFrame();
+	CHECK(shows("Pinned menus\n") && shows("Freecam\n") && shows("There are no demos yet.\n"));
+	tab("Demos");
+	CHECK(!shows("There are no demos yet.\n"));
+	tab("Cameras");
+	click("Pinned menus");
+	CHECK(shows("Pinned stay on screen\n") && shows("Demo menu\n"));
+	click("Controls");
+	CHECK(!fake.cvars["bxt_camera_controls_position"].empty());
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(shows("Freecam\n") && !shows("Studio\n") && !shows("There are no demos yet.\n"));
+	Command("bxt_camera_menu");
+	DrawFrame();
+	click("Pinned menus");
+	click("Controls (pinned)");
+	CHECK(fake.cvars["bxt_camera_controls_position"].empty());
+	Command("bxt_camera_menu");
+	DrawFrame();
+	CHECK(!shows("Freecam\n") && !shows("Studio\n"));
+	Command("bxt_camera_menu");
+	DrawFrame();
+	fake.cvars["bxt_camera_buttons_layout"] = "0";
 	key(K_ESCAPE, 1);
 	key(K_ESCAPE, 0);
 	DrawFrame();

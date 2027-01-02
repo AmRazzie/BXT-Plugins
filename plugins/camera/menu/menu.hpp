@@ -574,6 +574,19 @@ namespace camera
 		void ShowPage(MenuPage page);
 		// The one with the demos doesn't have values, and clicks start or open something.
 		bool ShowsDemos() const { return open && tab == MenuTab::DEMOS; }
+		// With the shared look, the button menus are beside the open menu, pinned or not.
+		bool Beside() const { return open && mouse_when_open; }
+		bool HasTabPiece() const { return tab_detached || Beside(); }
+		bool HasControlsPiece() const { return controls_detached || Beside(); }
+		// The tab with the demos has them already.
+		bool HasDemoPiece() const { return Beside() ? !ShowsDemos() : demos_detached; }
+		// Pinned ones also stay while the menu is closed.
+		bool Pinned(Piece::What what) const;
+		// For pinning one that's beside the menu.
+		void KeepPlace(Piece::What what, float& x, float& y) const;
+		void PlaceBeside(Canvas& canvas, std::vector<Piece>& waiting);
+		void DropForPinned();
+		Area pinned_button = {};
 		// What the list at the side has: the cameras, or the tree of the tab for options.
 		std::vector<std::string> Names() const;
 		int SelectedName() const;
