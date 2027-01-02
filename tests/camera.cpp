@@ -5683,12 +5683,13 @@ static void TestSharedLook()
 	DrawFrame();
 	CHECK(!shows("Studio\n") && !shared.shows);
 
-	// With the key, the menu opens without the pointer, but takes it once to close other menus.
+	// With a key for the pointer, the open menu still has the pointer all the time, as the other plugins' menus do. The key
+	// is then only for pinned things.
 	fake.cvars["bxt_camera_menu_keys"] = "pointer=ALT";
 	const int before = shared.shown;
 	Command("bxt_camera_menu");
 	DrawFrame();
-	CHECK(shared.shown > before && !shared.shows && shows("Studio\n"));
+	CHECK(shared.shown > before && shared.shows && shows("Studio\n"));
 	key(K_ALT, 1);
 	DrawFrame();
 	CHECK(shared.shows);
@@ -5696,10 +5697,10 @@ static void TestSharedLook()
 		std::ofstream(file) << shared.calls;
 	key(K_ALT, 0);
 	DrawFrame();
-	CHECK(!shared.shows);
+	CHECK(shared.shows);
 	Command("bxt_camera_menu");
 	DrawFrame();
-	CHECK(!shows("Studio\n"));
+	CHECK(!shows("Studio\n") && !shared.shows);
 
 	// With the bar for switching menus, the plugin system is told while the whole menu is open, and it stays below the bar.
 	version = 12;
@@ -5708,7 +5709,7 @@ static void TestSharedLook()
 	Command("bxt_camera_menu");
 	DrawFrame();
 	CHECK(shared.bar && shows("Studio\n") && shared.places.at("Studio").second >= 100);
-	// Another menu opens, also while Studio doesn't have the pointer.
+	// Another menu opens.
 	camera::MenuMouseLost(nullptr, "", nullptr);
 	DrawFrame();
 	CHECK(!shared.bar && !shows("Studio\n"));

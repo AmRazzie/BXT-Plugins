@@ -1082,7 +1082,7 @@ namespace camera
 		if (pick::Active())
 			return true;
 		if (menu.IsOpen())
-			return pointer_key || !menu.HasPointerKey();
+			return pointer_key || !menu.OpenNeedsPointerKey();
 		return pointer_key && (menu.Detached() || view->HasGrid()) && !NoHud();
 	}
 
@@ -1239,7 +1239,7 @@ namespace camera
 		bool ForMenu(int key)
 		{
 			// Names and new keys can have any key.
-			return MenuOpen() && (menu.Typing() || !menu.HasPointerKey() || (pointer_key && IsFixed(key)));
+			return MenuOpen() && (menu.Typing() || !menu.OpenNeedsPointerKey() || (pointer_key && IsFixed(key)));
 		}
 
 		bool Closes(int key)
@@ -1323,9 +1323,10 @@ namespace camera
 			menu_frames = 0;
 			++menu_uses;
 			UpdateSettings();
+			menu.mouse_when_open = HasSharedMenus();
 			menu.Open();
 			SyncBar();
-			// This closes the menu of another plugin. Without the key for the pointer, it's given back right away.
+			// This closes the menu of another plugin.
 			if (HasSharedMenus() && !shared_pointer)
 				shared_pointer = api->mouse_show(plugin, 0) != 0;
 			SyncPointer();
@@ -1401,7 +1402,7 @@ namespace camera
 				return true;
 			}
 			const bool open = MenuOpen(), detached = menu.Detached() && !PluginHidden(), all = Enabled(cvars.game_keys);
-			const bool shares = menu.HasPointerKey();
+			const bool shares = open ? menu.OpenNeedsPointerKey() : menu.HasPointerKey();
 			if ((open || detached || all || (view->HasGrid() && !PluginHidden())) && PressPointer(key))
 				return true;
 			const usage::Doing by(MenuOpen() ? "the menu with " + KeyName(key) : "a pinned menu or a key of the menu with " + KeyName(key));

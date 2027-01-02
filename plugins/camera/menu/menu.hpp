@@ -356,6 +356,9 @@ namespace camera
 		std::string PointedButton();
 		// If the player chose one, the menu only gets the mouse and the keys while it's held. The game has them before that.
 		bool HasPointerKey();
+		// With the shared pointer, the whole menu has the mouse while it's open, and the key is only for pinned things.
+		bool mouse_when_open = false;
+		bool OpenNeedsPointerKey() { return !mouse_when_open && HasPointerKey(); }
 		// The player holds it, or lets go of it.
 		void Point(bool on);
 		// The same in the middle of the screen, for something that isn't on a menu.
@@ -558,7 +561,7 @@ namespace camera
 		int Key(MenuTab tab, MenuAction action) const;
 		int PointerKey() const { return Key(MenuTab::CAMERAS, MenuAction::POINTER); }
 		// Whether the mouse and the keys are for the menu or the detached buttons now.
-		bool Active() const { return pointing || (open && !PointerKey()); }
+		bool Active() const { return pointing || (open && (mouse_when_open || !PointerKey())); }
 		bool KeysWork() const { return Active() || !actions.KeysNeedPointer(); }
 		MenuAction FindAction(int key) const;
 		void ChangeKey(int key);
