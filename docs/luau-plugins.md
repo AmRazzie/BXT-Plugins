@@ -107,6 +107,20 @@ While a menu is open, there's a bar at the top of the screen for switching to th
 3. On `"mouse_lost"`, close the menu. It also comes when another menu opens, even if your plugin doesn't have the pointer.
 4. Keep the menu below the bar, which is `bxt.menu.look().top` units high (`top * scale` pixels).
 
+### Windows of menus
+
+Since API 13 the plugin system can draw the window of your menu, with its frame, title, close button, moving and resizing:
+
+```lua
+local x, y, width, height = bxt.menu.window({ title = "My menu", width = 400, height = 300, footer = true })
+if x then
+	-- Draw inside of the window.
+	bxt.menu.window_end("The help text at the bottom.")
+end
+```
+
+It's optional, and you can still draw a design of your own. [The plugin system's guide](https://github.com/AmRazzie/BunnymodXT-Plugin/blob/plugin-system/plugins/README.md#windows) has all of its settings.
+
 ### Entities
 
 These need a running server, so they return `nil` or an empty list in demos and on other servers.
